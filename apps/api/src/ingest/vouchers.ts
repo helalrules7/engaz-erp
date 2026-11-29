@@ -91,15 +91,24 @@ function pick<T>(schema: z.ZodType<T>, value: unknown): T | null {
 }
 
 /** Whatever was valid in a bad op, field by field, so the held row shows the device its number and reason. */
-function quarantinedValues(ctx: IngestContext, merged: Record<string, unknown>, reason: QuarantineReason, keepNumber: boolean): VoucherValues {
+function quarantinedValues(
+  ctx: IngestContext,
+  existing: StoredVoucher | null,
+  merged: Record<string, unknown>,
+  reason: QuarantineReason,
+  keepNumber: boolean,
+): VoucherValues {
   const shape = paymentVoucherRowSchema.shape;
   const createdAt = pick(shape.created_at, merged.created_at);
   const docDate = pick(shape.doc_date, merged.doc_date);
   const seq = pick(shape.seq, merged.seq);
   const docNumber = pick(shape.doc_number, merged.doc_number);
   const sent = merged.status;
-  // Anything but a draft or a discard is treated as posted, so it can never be edited again.
-  const heldStatus = sent === 'draft' || sent === 'discarded' ? sent : 'posted';
+  // An open held draft stays a draft when the op's status is not a device status; anything else invalid is treated as posted, so it can never be edited again.
+  const heldStatus =
+    sent === 'draft' || sent === 'discarded' || sent === 'posted'
+      ? sent
+      : existing?.status === 'quarantined' && existing.heldStatus === 'draft' ? 'draft' : 'posted';
   // Review M2: keep a number only when it is this device's own series, so a junk number never collides with another held row.
   // Like a stored draft, a held draft or discard never keeps a number.
   const ownNumber =
@@ -140,12 +149,12 @@ async function numberTaken(tx: Tx, ctx: IngestContext, id: string, docNumber: st
 }
 
 /** Insert when no row is visible; otherwise update only this device's open draft (held or not), and only with a newer rev. */
-async function writeVoucher(tx: Tx, ctx: IngestContext, id: string, existing: StoredVoucher | null, next: VoucherValues): Promise<void> {
+export async function writeVoucher(tx: Tx, ctx: IngestContext, id: string, existing: StoredVoucher | null, next: VoucherValues): Promise<void> {
   if (!existing) {
     await tx.insert(paymentVouchers).values({ id, ...next });
     return;
   }
-  await tx
+  const updated = await tx
     .update(paymentVouchers)
     .set(next)
     .where(
@@ -155,7 +164,10 @@ async function writeVoucher(tx: Tx, ctx: IngestContext, id: string, existing: St
         eq(paymentVouchers.deviceId, ctx.deviceId),
         lt(paymentVouchers.rev, next.rev ?? 0),
       ),
-    );
+    )
+    .returning({ id: paymentVouchers.id });
+  // Never report a write that did not happen: the savepoint rolls back and the device retries on the 5xx.
+  if (updated.length === 0) throw new Error(`writeVoucher: no row updated for ${id}`);
 }
 
 /**
@@ -179,7 +191,7 @@ async function hold(
       reason === 'invalid_payload' && existing?.status === 'quarantined' && existing.quarantineReason !== null && existing.quarantineReason !== 'invalid_payload'
         ? (existing.quarantineReason as QuarantineReason)
         : reason;
-    const next = quarantinedValues(ctx, merged, kept, keepNumber);
+    const next = quarantinedValues(ctx, existing, merged, kept, keepNumber);
     const mine = existing !== null && existing.deviceId === ctx.deviceId && isOpenDraft(existing) && (next.rev ?? 0) > existing.rev;
     if (!existing || mine) {
       // A number another voucher already has (a reused counter) would fail the unique index and lose the held row.

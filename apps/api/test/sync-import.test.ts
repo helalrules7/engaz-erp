@@ -132,7 +132,7 @@ describe('sync file import', () => {
     const ops: CrudOp[] = [
       { ...put!, data: { ...put!.data, status: 'draft', rev: 1 } } as CrudOp,
       { op: 'PATCH', table: 'payment_vouchers', id, data: { memo: 'edited', rev: 2 } },
-      { op: 'PATCH', table: 'payment_vouchers', id, data: { status: 'posted', rev: 3 } },
+      { op: 'PATCH', table: 'payment_vouchers', id, data: { status: 'posted', doc_number: formatDocNumber('PV', revoked.code, 2026, 1), seq: 1, rev: 3 } },
     ];
     await env.db.update(devices).set({ revokedAt: new Date(), revokedReason: 'admin' }).where(eq(devices.id, revoked.deviceId));
     const file = fileFrom(revoked, ops);
@@ -143,6 +143,8 @@ describe('sync file import', () => {
     // Task 13: the held voucher is one stored row that took every newer op; a replay's revs are not newer, so it is a no-op.
     const [voucher] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id));
     expect([voucher?.status, voucher?.heldStatus, voucher?.memo, voucher?.rev]).toEqual(['quarantined', 'posted', 'edited', 3]);
+    // The posting PATCH carries its own-series number and nothing else holds it, so the held row keeps it.
+    expect([voucher?.docNumber, voucher?.seq]).toEqual([formatDocNumber('PV', revoked.code, 2026, 1), 1]);
     expect((await importAs(accountant, file)).json()).toEqual({ applied: 3, quarantined: 0 });
     expect(await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, id))).toHaveLength(3);
   });

@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { paymentVouchers, syncQuarantine, withTenant } from '@engaz/db';
 import { DEV_COMPANY_ID, newId } from '@engaz/domain';
 import { encryptSyncFile } from '@engaz/sync';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app';
 import { canFallBackToMinimalRow, recordQuarantine } from '../src/ingest/quarantine';
 import type { IngestContext } from '../src/ingest/types';
@@ -78,6 +78,7 @@ describe('quarantine rows (M0 report task 1.8)', () => {
   });
 
   it('keeps full identifiers in the fallback row and stores two fallback rows that differ after character 128', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = ingestContext();
     const prefix = 'b'.repeat(200);
     for (const suffix of ['1', '2']) {
@@ -89,9 +90,12 @@ describe('quarantine rows (M0 report task 1.8)', () => {
     expect(rows).toHaveLength(2);
     expect(rows.map((row) => (row.payload as { rowId: string }).rowId).sort()).toEqual([prefix + '1', prefix + '2']);
     expect(rows[0]?.payload).toMatchObject({ error: 'TypeError' });
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('survives a database data error on the full row: savepoint keeps the request alive and a minimal row is stored', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await env.pool.query("ALTER TABLE sync_quarantine ADD CONSTRAINT poison_ck CHECK (NOT (payload ? 'poison'))");
     try {
       const voucherId = newId();
@@ -127,12 +131,15 @@ describe('quarantine rows (M0 report task 1.8)', () => {
       const rows = await env.db.select().from(syncQuarantine).where(sql`${syncQuarantine.payload}->>'rowId' = ${poisonId}`);
       expect(rows).toHaveLength(1);
       expect(rows[0]?.payload).toMatchObject({ unstorable: true, sqlstate: '23514', tableName: 'nope', error: 'Error' });
+      expect(warn).toHaveBeenCalled();
     } finally {
+      warn.mockRestore();
       await env.pool.query('ALTER TABLE sync_quarantine DROP CONSTRAINT IF EXISTS poison_ck');
     }
   });
 
   it('falls back to a minimal row when the payload cannot be stored', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = ingestContext();
     await withTenant(env.db, seeded.companyId, (tx) =>
       recordQuarantine(tx, ctx, { tableName: 'payment_vouchers', rowId: 'r-bigint', op: 'PUT', payload: { amount: 10n }, reason: 'invalid_payload' }),
@@ -141,6 +148,8 @@ describe('quarantine rows (M0 report task 1.8)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.payload).toMatchObject({ unstorable: true, tableName: 'payment_vouchers', rowId: 'r-bigint' });
     expect(rows[0]?.reason).toBe('invalid_payload');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('falls back only for bad data, never for a transient fault (review M1)', () => {

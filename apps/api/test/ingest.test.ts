@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
-import { devices, journalEntries, journalLines, paymentVouchers, periods, syncQuarantine } from '@engaz/db';
+import { devices, journalEntries, withTenant, journalLines, paymentVouchers, periods, syncQuarantine } from '@engaz/db';
 import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
+import { writeVoucher } from '../src/ingest/vouchers';
 import { encryptSyncFile, type CrudOp } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addCashBox, loginAs, seedTestCompany, startTestEnv, type SeededCompany, type TestEnv, type TestSession } from './helpers';
@@ -504,5 +505,60 @@ describe('per-device ingest serialization', () => {
     expect((await upload([draft, post])).json()).toEqual({ applied: 2, quarantined: 0 });
     expect((await importFile([draft])).json()).toEqual({ applied: 1, quarantined: 0 });
     await expectPostedOnce(id, number);
+  });
+});
+
+describe('Task 13 polish (fix round 1)', () => {
+  it('keeps a held draft open when a later op carries an invalid status', async () => {
+    const id = newId();
+    expect((await upload([put(id, voucherData({ amount: '0' }))])).json()).toEqual({ applied: 0, quarantined: 1 });
+    expect((await upload([patch(id, { status: 'quarantined', rev: 2 })])).json()).toEqual({ applied: 0, quarantined: 1 });
+    const held = await stored(id);
+    expect([held?.status, held?.heldStatus, held?.rev]).toEqual(['quarantined', 'draft', 2]);
+    expect((await upload([patch(id, { amount: '100.00', rev: 3 })])).json()).toEqual({ applied: 1, quarantined: 0 });
+    const fixed = await stored(id);
+    expect([fixed?.status, fixed?.heldStatus, fixed?.quarantineReason, fixed?.amount]).toEqual(['draft', null, null, '100.00']);
+  });
+
+  it('applies a held draft on a newer valid rev, then posts it with one journal entry', async () => {
+    const id = newId();
+    expect((await upload([put(id, voucherData({ amount: '0' }))])).json()).toEqual({ applied: 0, quarantined: 1 });
+    expect((await stored(id))?.quarantineReason).toBe('invalid_payload');
+    expect((await upload([patch(id, { amount: '100.00', rev: 2 })])).json()).toEqual({ applied: 1, quarantined: 0 });
+    const draft = await stored(id);
+    expect([draft?.status, draft?.quarantineReason, draft?.heldStatus]).toEqual(['draft', null, null]);
+    const number = formatDocNumber('PV', device.code, 2026, 80);
+    expect((await upload([patch(id, { status: 'posted', doc_number: number, seq: 80, rev: 3 })])).json()).toEqual({ applied: 1, quarantined: 0 });
+    expect((await stored(id))?.status).toBe('posted');
+    expect(await entriesOf(id)).toHaveLength(1);
+  });
+
+  it('ignores server-owned columns echoed from a downloaded row', async () => {
+    const id = newId();
+    const response = await upload([
+      put(id, voucherData({ held_status: 'posted', quarantine_reason: 'period_closed', received_at: '2020-01-01T00:00:00.000Z' })),
+    ]);
+    expect(response.json()).toEqual({ applied: 1, quarantined: 0 });
+    const row = await stored(id);
+    expect([row?.status, row?.heldStatus, row?.quarantineReason]).toEqual(['draft', null, null]);
+    expect(row?.receivedAt?.getUTCFullYear()).not.toBe(2020);
+  });
+
+  it('writeVoucher throws when the guarded update matches no row', async () => {
+    const id = newId();
+    const number = formatDocNumber('PV', device.code, 2026, 81);
+    expect((await upload([put(id, posted(81))])).json()).toEqual({ applied: 1, quarantined: 0 });
+    const existing = (await stored(id))!;
+    expect(number).toBe(existing.docNumber);
+    const ctx = {
+      companyId: device.companyId,
+      deviceId: device.deviceId,
+      deviceCode: device.code,
+      principal: { userId: device.userId, companyId: device.companyId, deviceId: device.deviceId, role: 'treasurer' as const, projectIds: [], approvalLimit: '0.00' },
+      holdReason: null,
+    };
+    const next = { ...existing, rev: existing.rev + 1 };
+    delete (next as { id?: string }).id;
+    await expect(withTenant(env.db, device.companyId, (tx) => writeVoucher(tx, ctx, id, existing, next))).rejects.toThrow();
   });
 });
