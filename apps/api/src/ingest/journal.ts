@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { journalEntries, journalLines, paymentVouchers, type Tx } from '@engaz/db';
-import { compareMoney, toMoney } from '@engaz/domain';
+import { compareMoney } from '@engaz/domain';
 import type { ApplyResult, CrudOpInput, IngestContext } from './types';
 
 const entryOpSchema = z.object({
@@ -21,12 +21,12 @@ const lineOpSchema = z.object({
   credit: z.string(),
 });
 
-const held = (reason: 'append_only' | 'invalid_payload' | 'entry_mismatch'): ApplyResult => ({ kind: 'quarantined', reason });
+const held = (reason: 'append_only' | 'invalid_payload' | 'entry_mismatch' | 'company_mismatch'): ApplyResult => ({ kind: 'quarantined', reason });
 const APPLIED: ApplyResult = { kind: 'applied' };
 
 function sameMoney(a: string, b: string): boolean {
   try {
-    return compareMoney(toMoney(a), toMoney(b)) === 0;
+    return compareMoney(a, b) === 0;
   } catch {
     return false;
   }
@@ -36,7 +36,8 @@ function sameMoney(a: string, b: string): boolean {
 export async function applyJournalEntryOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
   if (op.op !== 'PUT') return held('append_only');
   const parsed = entryOpSchema.safeParse(op.data ?? {});
-  if (!parsed.success || parsed.data.company_id !== ctx.companyId) return held('invalid_payload');
+  if (!parsed.success) return held('invalid_payload');
+  if (parsed.data.company_id !== ctx.companyId) return held('company_mismatch');
   const device = parsed.data;
   const [stored] = await tx.select().from(journalEntries).where(eq(journalEntries.id, op.id)).limit(1);
   if (stored) {
@@ -44,6 +45,9 @@ export async function applyJournalEntryOp(tx: Tx, ctx: IngestContext, op: CrudOp
     return same ? APPLIED : held('entry_mismatch');
   }
   const [document] = await tx.select({ status: paymentVouchers.status }).from(paymentVouchers).where(eq(paymentVouchers.id, device.document_id)).limit(1);
+  // Order dependency: "entry not on server, voucher not posted -> applied" holds only if the device sent the
+  // voucher's posting op before its journal rows (packages/data finalizeVoucher does this today). A journal row
+  // that arrives first is accepted here, but never stored: the server posts from the voucher.
   // Posted on the server means its entry exists under the deterministic id; a device entry with another id differs.
   return document?.status === 'posted' ? held('entry_mismatch') : APPLIED;
 }
@@ -51,7 +55,8 @@ export async function applyJournalEntryOp(tx: Tx, ctx: IngestContext, op: CrudOp
 export async function applyJournalLineOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
   if (op.op !== 'PUT') return held('append_only');
   const parsed = lineOpSchema.safeParse(op.data ?? {});
-  if (!parsed.success || parsed.data.company_id !== ctx.companyId) return held('invalid_payload');
+  if (!parsed.success) return held('invalid_payload');
+  if (parsed.data.company_id !== ctx.companyId) return held('company_mismatch');
   const device = parsed.data;
   const [stored] = await tx.select().from(journalLines).where(eq(journalLines.id, op.id)).limit(1);
   if (stored) {

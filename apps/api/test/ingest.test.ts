@@ -127,9 +127,17 @@ describe('sync upload', () => {
     expect(await quarantineReasons(id)).toEqual(['immutable_document']);
   });
 
-  it('ignores client journal rows because the server recomputes postings', async () => {
-    const response = await upload([{ op: 'PUT', table: 'journal_entries', id: newId(), data: { company_id: device.companyId, document_id: newId(), posting_version: 1, entry_date: '2026-11-28' } }]);
+  it('accepts, without storing, a well-formed entry for a document the server lacks', async () => {
+    const entryId = newId();
+    const response = await upload([{ op: 'PUT', table: 'journal_entries', id: entryId, data: { company_id: device.companyId, document_id: newId(), posting_version: 1, entry_date: '2026-11-28' } }]);
     expect(response.json()).toEqual({ applied: 1, quarantined: 0 });
+    expect(await env.db.select().from(journalEntries).where(eq(journalEntries.id, entryId))).toHaveLength(0);
+  });
+
+  it('holds a malformed journal entry row as invalid_payload', async () => {
+    const entryId = newId();
+    expect((await upload([{ op: 'PUT', table: 'journal_entries', id: entryId, data: { company_id: device.companyId, posting_version: 1 } }])).json()).toEqual({ applied: 0, quarantined: 1 });
+    expect(await quarantineReasons(entryId)).toEqual(['invalid_payload']);
   });
 
   it('holds writes to read-only tables and unknown tables', async () => {
@@ -463,6 +471,32 @@ describe('permissions and ownership in ingest (spec 8.1, 5.4)', () => {
   });
 });
 
+describe('held import and the append-only tables', () => {
+  it('quarantines journal and audit ops from a device revoked without wipe and applies none', async () => {
+    const retired = await loginAs(env.app, seeded, 'treasurer');
+    const entryId = newId();
+    const lineId = newId();
+    const auditId = newId();
+    const ops: CrudOp[] = [
+      { op: 'PUT', table: 'journal_entries', id: entryId, data: { company_id: DEV_COMPANY_ID, document_id: newId(), posting_version: 1, entry_date: '2026-11-28' } },
+      { op: 'PUT', table: 'journal_lines', id: lineId, data: { company_id: DEV_COMPANY_ID, entry_id: entryId, line_no: 1, account: '1101-SITE', project_id: null, debit: '1.00', credit: '0.00' } },
+      {
+        op: 'PUT',
+        table: 'audit_log',
+        id: auditId,
+        data: { company_id: DEV_COMPANY_ID, user_id: retired.userId, device_id: retired.deviceId, action: 'pv.create', table_name: 'payment_vouchers', row_id: newId(), before: null, after: null, device_at: '2026-11-28T08:00:00.000Z', server_at: null },
+      },
+    ];
+    const file = encryptSyncFile({ v: 2, companyId: DEV_COMPANY_ID, deviceId: retired.deviceId, exportedAt: new Date().toISOString(), ops }, retired.syncFileKeyHex);
+    await env.db.update(devices).set({ revokedAt: new Date(), revokedReason: 'admin' }).where(eq(devices.id, retired.deviceId));
+    const hq = await loginAs(env.app, seeded, 'accountant', 'desktop');
+    const response = await env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${hq.token}` }, payload: { file } });
+    expect(response.json()).toEqual({ applied: 0, quarantined: 3 });
+    for (const id of [entryId, lineId, auditId]) expect(await quarantineReasons(id)).toEqual(['device_revoked']);
+    expect(await env.db.select().from(auditLog).where(eq(auditLog.id, auditId))).toHaveLength(0);
+  });
+});
+
 describe('per-device ingest serialization', () => {
   let hq: TestSession | undefined;
 
@@ -614,11 +648,68 @@ describe('device journal rows (spec 5.5, M0 report task 1.10)', () => {
   });
 
   it('refuses to update or delete journal rows', async () => {
+    const lineId = newId();
+    const entryId = newId();
     const response = await upload([
-      { op: 'PATCH', table: 'journal_lines', id: newId(), data: { debit: '1.00' } },
-      { op: 'DELETE', table: 'journal_entries', id: newId() },
+      { op: 'PATCH', table: 'journal_lines', id: lineId, data: { debit: '1.00' } },
+      { op: 'DELETE', table: 'journal_entries', id: entryId },
     ]);
     expect(response.json()).toEqual({ applied: 0, quarantined: 2 });
+    expect(await quarantineReasons(lineId)).toEqual(['append_only']);
+    expect(await quarantineReasons(entryId)).toEqual(['append_only']);
+  });
+
+  it('compares money exactly: 48600 equals 48600.00', async () => {
+    const id = newId();
+    const data = posted(63);
+    expect((await upload([put(id, data), ...journalOps(id, data, (lines) => { lines[0]!.debit = '48600'; })])).json()).toEqual({ applied: 4, quarantined: 0 });
+  });
+
+  it('does not round a device amount into a match: 48600.004 is a mismatch', async () => {
+    const id = newId();
+    const data = posted(64);
+    expect((await upload([put(id, data), ...journalOps(id, data, (lines) => { lines[0]!.debit = '48600.004'; })])).json()).toEqual({ applied: 3, quarantined: 1 });
+    expect(await quarantineReasons(journalLineId(journalEntryId(id, 1), 1))).toEqual(['entry_mismatch']);
+  });
+
+  it('holds a journal entry header that differs from the server entry', async () => {
+    const id = newId();
+    const data = posted(65);
+    const ops = journalOps(id, data) as { data: Record<string, unknown> }[];
+    ops[0]!.data.entry_date = '2026-11-01';
+    expect((await upload([put(id, data), ...ops])).json()).toEqual({ applied: 3, quarantined: 1 });
+    expect(await quarantineReasons(journalEntryId(id, 1))).toEqual(['entry_mismatch']);
+  });
+
+  it('holds a device entry with a non-deterministic id for a posted voucher', async () => {
+    const id = newId();
+    const entryId = newId();
+    const data = posted(66);
+    const response = await upload([put(id, data), { op: 'PUT', table: 'journal_entries', id: entryId, data: { company_id: device.companyId, document_id: id, posting_version: 1, entry_date: '2026-11-28' } }]);
+    expect(response.json()).toEqual({ applied: 1, quarantined: 1 });
+    expect(await quarantineReasons(entryId)).toEqual(['entry_mismatch']);
+  });
+
+  it('holds an unknown line on a known entry', async () => {
+    const id = newId();
+    const data = posted(67);
+    const lineId = newId();
+    const extra = { op: 'PUT', table: 'journal_lines', id: lineId, data: { company_id: device.companyId, entry_id: journalEntryId(id, 1), line_no: 3, account: '1101-SITE', project_id: null, debit: '1.00', credit: '0.00' } };
+    expect((await upload([put(id, data), extra])).json()).toEqual({ applied: 1, quarantined: 1 });
+    expect(await quarantineReasons(lineId)).toEqual(['entry_mismatch']);
+  });
+
+  it('reports company_mismatch for a journal row of another company', async () => {
+    const entryId = newId();
+    const lineId = newId();
+    const other = newId();
+    const response = await upload([
+      { op: 'PUT', table: 'journal_entries', id: entryId, data: { company_id: other, document_id: newId(), posting_version: 1, entry_date: '2026-11-28' } },
+      { op: 'PUT', table: 'journal_lines', id: lineId, data: { company_id: other, entry_id: entryId, line_no: 1, account: '1101-SITE', project_id: null, debit: '1.00', credit: '0.00' } },
+    ]);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 2 });
+    expect(await quarantineReasons(entryId)).toEqual(['company_mismatch']);
+    expect(await quarantineReasons(lineId)).toEqual(['company_mismatch']);
   });
 });
 
@@ -673,6 +764,19 @@ describe('audit log from devices (spec 8.3)', () => {
   it('accepts an audit op carrying the device-only server_at key', async () => {
     const id = newId();
     expect((await upload([auditOp(id, { server_at: '2026-11-28T08:00:01.000Z' })])).json()).toEqual({ applied: 1, quarantined: 0 });
+  });
+
+  it('refuses a replay with another device_at', async () => {
+    const id = newId();
+    await upload([auditOp(id)]);
+    expect((await upload([auditOp(id, { device_at: '2026-11-28T09:00:00.000Z' })])).json()).toEqual({ applied: 0, quarantined: 1 });
+    expect(await quarantineReasons(id)).toEqual(['immutable_document']);
+  });
+
+  it('refuses an entry carrying another device id', async () => {
+    const id = newId();
+    expect((await upload([auditOp(id, { device_id: newId() })])).json()).toEqual({ applied: 0, quarantined: 1 });
+    expect(await quarantineReasons(id)).toEqual(['device_mismatch']);
   });
 
   it('refuses an entry written for another user', async () => {

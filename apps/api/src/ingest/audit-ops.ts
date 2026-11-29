@@ -17,6 +17,7 @@ export async function applyAuditOp(tx: Tx, ctx: IngestContext, op: CrudOpInput):
   if (entry.device_id !== ctx.deviceId || entry.user_id !== ctx.principal.userId) return { kind: 'quarantined', reason: 'device_mismatch' };
   const before = sanitizeForPg(entry.before) as Record<string, unknown> | null;
   const after = sanitizeForPg(entry.after) as Record<string, unknown> | null;
+  const deviceAt = new Date(entry.device_at);
   const inserted = await tx
     .insert(auditLog)
     .values({
@@ -29,7 +30,7 @@ export async function applyAuditOp(tx: Tx, ctx: IngestContext, op: CrudOpInput):
       rowId: entry.row_id,
       before,
       after,
-      deviceAt: new Date(entry.device_at),
+      deviceAt,
     })
     .onConflictDoNothing()
     .returning({ id: auditLog.id });
@@ -42,6 +43,7 @@ export async function applyAuditOp(tx: Tx, ctx: IngestContext, op: CrudOpInput):
     stored.deviceId === entry.device_id &&
     stored.tableName === entry.table_name &&
     stored.rowId === entry.row_id &&
+    stored.deviceAt?.getTime() === deviceAt.getTime() &&
     stableStringify(stored.before) === stableStringify(before) &&
     stableStringify(stored.after) === stableStringify(after);
   return same ? { kind: 'applied' } : { kind: 'quarantined', reason: 'immutable_document' };
