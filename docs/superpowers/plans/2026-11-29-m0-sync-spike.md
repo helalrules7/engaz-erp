@@ -1000,7 +1000,7 @@ PG_STORAGE_USER=powersync_storage
 PG_STORAGE_PASSWORD=powersync_storage_dev_password
 PG_STORAGE_DB=powersync_storage
 # PowerSync
-POWERSYNC_TAG=latest
+POWERSYNC_TAG=1.29.1
 PS_PORT=8080
 POWERSYNC_URL=http://localhost:8080
 # HS256 secret shared by the API and PowerSync (base64url of 32 random bytes)
@@ -3939,7 +3939,7 @@ PG_DB=alatif
 PG_STORAGE_USER=powersync_storage
 PG_STORAGE_PASSWORD=generate-me
 PG_STORAGE_DB=powersync_storage
-POWERSYNC_TAG=latest
+POWERSYNC_TAG=1.29.1
 PS_JWT_SECRET_B64URL=generate-me
 SYNC_FILE_KEY_HEX=generate-me
 DEV_ROUTES_SECRET=generate-me
@@ -4130,7 +4130,7 @@ git commit -m "chore(infra): staging adjustments from first deploy" || echo "not
 
 Run:
 ```bash
-docker image inspect journeyapps/powersync-service:latest --format '{{index .RepoDigests 0}}'
+docker image inspect journeyapps/powersync-service:1.29.1 --format '{{index .RepoDigests 0}}'
 pnpm test
 pnpm --filter @alatif/spike converge | tail -n 25
 ```
