@@ -13,13 +13,14 @@ import {
   createTokenManager,
   exportPendingOps,
   finalizeVoucher,
+  getSession,
   trialBalance,
   type LoginResponse,
   type TokenManager,
 } from '@engaz/data';
 import { AppSchema } from '@engaz/db/client-schema';
 import { DEV_COMPANY_ID, DEV_USER_EMAILS, compareMoney, formatDocNumber, newId, sumMoney, toMoney } from '@engaz/domain';
-import { encryptSyncFile } from '@engaz/sync';
+import { encryptSyncFile, type SyncFilePayload } from '@engaz/sync';
 
 const API_URL = process.env.SPIKE_API_URL ?? 'http://localhost:3000';
 const POWERSYNC_URL = process.env.POWERSYNC_URL ?? 'http://localhost:8080';
@@ -27,7 +28,12 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const PASSWORD = process.env.DEV_SEED_PASSWORD ?? '';
 if (!DATABASE_URL) throw new Error('DATABASE_URL is required');
 if (!PASSWORD) throw new Error('DEV_SEED_PASSWORD is required (the value seed:dev used)');
+if (PASSWORD === 'generate-me') throw new Error('DEV_SEED_PASSWORD is still the .env.example placeholder: set your own value in infra/dev/.env and run seed:dev');
 const PER_DEVICE = 20;
+/** The checks this script must run; a run with fewer or more rows fails even when every row passed. */
+const EXPECTED_CHECKS = 36;
+/** The longest single backoff sleep, whatever Retry-After says, so one odd header cannot hang the run. */
+const MAX_BACKOFF_MS = 60_000;
 
 const api = createApiClient(API_URL);
 const pool = new pg.Pool({ connectionString: DATABASE_URL });
@@ -84,7 +90,7 @@ async function withBackoff<T>(call: () => Promise<T>, attempts = 6): Promise<T> 
     } catch (error) {
       const transient = error instanceof ApiError && ((error.status === 429 && error.code === 'rate_limited') || (error.status === 503 && error.code === 'busy'));
       if (!transient || attempt >= attempts) throw error;
-      await sleep(((error.retryAfterSeconds ?? 1) + 1) * 1000);
+      await sleep(Math.min(((error.retryAfterSeconds ?? 1) + 1) * 1000, MAX_BACKOFF_MS));
     }
   }
 }
@@ -134,11 +140,27 @@ async function localCount(client: Client, sql: string, params: unknown[] = []): 
   return (await client.db.get<{ n: number }>(sql, params)).n;
 }
 
-async function workOffline(client: Client, count: number, docDate: string, cashBoxId: string, projectId: string | null): Promise<void> {
+/** Posts count vouchers on the device and returns their ids. */
+async function workOffline(client: Client, count: number, docDate: string, cashBoxId: string, projectId: string | null): Promise<string[]> {
+  const ids: string[] = [];
   for (let i = 1; i <= count; i += 1) {
     const id = await createDraftVoucher(client.db, { docDate, amount: `${100 * i}.25`, cashBoxId, expenseAccount: '5201-LABOR', projectId, memo: `${client.name} #${i}` });
     await finalizeVoucher(client.db, id);
+    ids.push(id);
   }
+  return ids;
+}
+
+async function localIds(client: Client, table: 'payment_vouchers' | 'cash_boxes'): Promise<string[]> {
+  return (await client.db.getAll<{ id: string }>(`SELECT id FROM ${table}`)).map((row) => row.id);
+}
+
+/** Exact set comparison of a device's whole local table against the ids it should hold. */
+function compareIds(local: readonly string[], expected: ReadonlySet<string>): { same: boolean; detail: string } {
+  const held = new Set(local);
+  const missing = [...expected].filter((id) => !held.has(id)).length;
+  const extra = [...held].filter((id) => !expected.has(id)).length;
+  return { same: missing === 0 && extra === 0, detail: `${held.size} local, ${expected.size} expected, ${missing} missing, ${extra} extra` };
 }
 
 const runId = Date.now().toString(36);
@@ -149,6 +171,16 @@ const sameMoney = (x: string, y: string): boolean => compareMoney(toMoney(x), to
 const setOctober = async (status: 'open' | 'closed'): Promise<void> => {
   await pool.query('UPDATE periods SET status = $2 WHERE company_id = $1 AND year = 2026 AND month = 10', [DEV_COMPANY_ID, status]);
 };
+
+/** Opens 2026-10 for fn and closes it again whatever happens, so a crash never leaves the dev company with October open. */
+async function whileOctoberOpen<T>(fn: () => Promise<T>): Promise<T> {
+  await setOctober('open');
+  try {
+    return await fn();
+  } finally {
+    await setOctober('closed');
+  }
+}
 
 try {
   await check('precondition: periods 2026-10 and 2026-11 exist, 2026-11 open', async () => {
@@ -177,38 +209,37 @@ try {
   // The owner gives each paying device its own box (spec 5.4, A12).
   const giveBox = async (kind: 'cash' | 'custody', client: Client, projectId: string | null): Promise<string> => {
     const accountCode = `${kind === 'cash' ? '1101' : '1301'}-${client.code}`;
-    const { id } = await api.createCashBox(owner.accessToken, { name: `${kind} ${client.code} ${runId}`, kind, accountCode, projectId });
-    await api.setCashBoxOwner(owner.accessToken, id, client.deviceId);
+    const token = await ownerToken();
+    const { id } = await api.createCashBox(token, { name: `${kind} ${client.code} ${runId}`, kind, accountCode, projectId });
+    await api.setCashBoxOwner(token, id, client.deviceId);
     return id;
   };
   // October opens before the boxes are created (WAL order), so every checkpoint that carries a box also carries
   // October = open, and device A waits until it sees it open before going offline (spec 5.8, review I3 / R-I1).
-  await setOctober('open');
-  const boxA = await giveBox('custody', a, p1);
-  const boxB = await giveBox('cash', b, null);
-  const boxC = await giveBox('custody', c, p2);
-
   // The first login is online (spec 5.12): each paying device syncs its box once, then goes offline. The server closes
   // October right after, so device A learns "open" and posts into it offline.
-  for (const [client, boxId] of [
-    [a, boxA],
-    [b, boxB],
-    [c, boxC],
-  ] as const) {
-    await connect(client);
-    await waitFor(`${client.name} receives its cash box`, async () => (await localCount(client, 'SELECT count(*) AS n FROM cash_boxes WHERE id = ?', [boxId])) === 1);
-    if (client === a) {
-      await waitFor(`${client.name} sees 2026-10 open`, async () => (await localCount(client, "SELECT count(*) AS n FROM periods WHERE year = 2026 AND month = 10 AND status = 'open'", [])) === 1);
+  const [boxA, boxB, boxC] = await whileOctoberOpen(async () => {
+    const boxes = [await giveBox('custody', a, p1), await giveBox('cash', b, null), await giveBox('custody', c, p2)] as const;
+    for (const [client, boxId] of [
+      [a, boxes[0]],
+      [b, boxes[1]],
+      [c, boxes[2]],
+    ] as const) {
+      await connect(client);
+      await waitFor(`${client.name} receives its cash box`, async () => (await localCount(client, 'SELECT count(*) AS n FROM cash_boxes WHERE id = ?', [boxId])) === 1);
+      if (client === a) {
+        await waitFor(`${client.name} sees 2026-10 open`, async () => (await localCount(client, "SELECT count(*) AS n FROM periods WHERE year = 2026 AND month = 10 AND status = 'open'", [])) === 1);
+      }
+      await client.db.disconnect();
     }
-    await client.db.disconnect();
-  }
-  await setOctober('closed');
+    return boxes;
+  });
 
   // 1) Offline work. A also posts into October, which the server closed after A last synced.
-  await workOffline(a, PER_DEVICE, '2026-11-20', boxA, p1);
+  const aCreated = await workOffline(a, PER_DEVICE, '2026-11-20', boxA, p1);
   await workOffline(b, PER_DEVICE, '2026-11-21', boxB, null);
-  await workOffline(c, PER_DEVICE, '2026-11-22', boxC, p2);
-  await workOffline(a, 1, '2026-10-31', boxA, p1);
+  const cCreated = await workOffline(c, PER_DEVICE, '2026-11-22', boxC, p2);
+  aCreated.push(...(await workOffline(a, 1, '2026-10-31', boxA, p1)));
   const aOpsBeforeSync = await exportPendingOps(a.db);
 
   // 2) C never gets internet: HQ imports its sync file.
@@ -224,14 +255,24 @@ try {
     const outcome = await refusal(api.upload(await a.tokens.getAccessToken(), b.deviceId, []));
     return { pass: outcome === '403 device_mismatch', detail: outcome };
   });
-  await check('a sync file forged with another device key is refused', async () => {
-    const forged = encryptSyncFile({ v: 2, companyId: DEV_COMPANY_ID, deviceId: c.deviceId, exportedAt: new Date().toISOString(), ops: [] }, a.login.syncFileKeyHex);
-    const outcome = await refusal(api.importSyncFile(await hq.tokens.getAccessToken(), forged));
-    return { pass: outcome === '400 invalid_sync_file', detail: outcome };
+  await check('a sync file forged with another device key is refused (the same file with its own key is accepted)', async () => {
+    const payload: SyncFilePayload = { v: 2, companyId: DEV_COMPANY_ID, deviceId: c.deviceId, exportedAt: new Date().toISOString(), ops: [] };
+    const outcome = await refusal(api.importSyncFile(await hq.tokens.getAccessToken(), encryptSyncFile(payload, a.login.syncFileKeyHex)));
+    // Positive control: only the key differs, so the 400 above comes from the forgery, not from the payload.
+    const control = await api.importSyncFile(await hq.tokens.getAccessToken(), encryptSyncFile(payload, c.login.syncFileKeyHex));
+    return {
+      pass: outcome === '400 invalid_sync_file' && control.applied === 0 && control.quarantined === 0,
+      detail: `forged: ${outcome}; own key: ${JSON.stringify(control)}`,
+    };
   });
-  await check('an engineer cannot import sync files (A13: owner, accountant and treasurer only)', async () => {
-    const outcome = await refusal(api.importSyncFile(await a.tokens.getAccessToken(), cFile));
-    return { pass: outcome === '403 forbidden', detail: outcome };
+  await check('an engineer, a storekeeper or an auditor cannot import sync files (A13: owner, accountant and treasurer only)', async () => {
+    const storekeeper = await login(DEV_USER_EMAILS.storekeeper, 'web');
+    const outcomes = {
+      engineer: await refusal(api.importSyncFile(await a.tokens.getAccessToken(), cFile)),
+      storekeeper: await refusal(api.importSyncFile(storekeeper.accessToken, cFile)),
+      auditor: await refusal(api.importSyncFile(await aud.tokens.getAccessToken(), cFile)),
+    };
+    return { pass: Object.values(outcomes).every((outcome) => outcome === '403 forbidden'), detail: JSON.stringify(outcomes) };
   });
   await check('an auditor voucher is held as forbidden', async () => {
     const id = newId();
@@ -271,33 +312,22 @@ try {
     });
   }
 
-  // 5) Each role holds exactly its scope (spec 5.9, A8).
+  // 5) The treasurer, accountant and auditor hold every voucher of this run (spec 5.9, A8). A and C are checked in 8.
   const placeholders = runDevices.map(() => '?').join(', ');
-  const scopes: [Client, number, string][] = [
-    [a, PER_DEVICE + 1, 'only its own P1 vouchers'],
-    [c, PER_DEVICE, 'only its own P2 vouchers'],
-    [b, PER_DEVICE * 3 + 1, 'every voucher (treasury)'],
-    [hq, PER_DEVICE * 3 + 1, 'every voucher (full)'],
-    [aud, PER_DEVICE * 3 + 1, 'every voucher (read-only)'],
+  const scopes: [Client, string][] = [
+    [b, 'every voucher (treasury)'],
+    [hq, 'every voucher (full)'],
+    [aud, 'every voucher (read-only)'],
   ];
-  for (const [client, expected, why] of scopes) {
+  const runVouchers = PER_DEVICE * 3 + 1;
+  for (const [client, why] of scopes) {
     await check(`${client.name} holds ${why}`, async () => {
       let n = -1;
-      await waitFor(`${client.name} holds ${expected} vouchers of this run`, async () => {
+      await waitFor(`${client.name} holds ${runVouchers} vouchers of this run`, async () => {
         n = await localCount(client, `SELECT count(*) AS n FROM payment_vouchers WHERE device_id IN (${placeholders})`, runDevices);
-        return n === expected;
+        return n === runVouchers;
       });
-      return { pass: n === expected, detail: `${n} vouchers (expected ${expected})` };
-    });
-  }
-  for (const client of [a, b, c]) {
-    await check(`${client.name} holds no ledger rows`, async () => {
-      let n = -1;
-      await waitFor(`${client.name} journal_lines empty`, async () => {
-        n = await localCount(client, 'SELECT count(*) AS n FROM journal_lines');
-        return n === 0;
-      });
-      return { pass: n === 0, detail: `${n} journal lines` };
+      return { pass: n === runVouchers, detail: `${n} vouchers (expected ${runVouchers})` };
     });
   }
 
@@ -379,7 +409,52 @@ try {
     });
   }
 
-  // 8) Replaying old uploads creates nothing new (rev ordering, M0 report task 1.3).
+  // 8) Site scope, once sync has settled: hq and aud now hold every voucher of the run and the whole ledger. Each engineer's
+  // whole local table (no device filter) must be exactly the vouchers it made plus its projects' vouchers, and its boxes
+  // exactly the ones its user owns (sync streams site, own_device_vouchers and own_cash_boxes; A8, A9).
+  for (const [client, created, runBox] of [
+    [a, aCreated, boxA],
+    [c, cCreated, boxC],
+  ] as const) {
+    await check(`${client.name} holds exactly its own and its projects' vouchers and its own boxes`, async () => {
+      const userId = client.login.user.id;
+      const projectVouchers = await serverRows<{ id: string }>(
+        'SELECT v.id FROM payment_vouchers v JOIN user_projects up ON up.project_id = v.project_id WHERE v.company_id = $1 AND up.user_id = $2',
+        [DEV_COMPANY_ID, userId],
+      );
+      const ownBoxes = await serverRows<{ id: string }>('SELECT id FROM cash_boxes WHERE company_id = $1 AND owner_user_id = $2', [DEV_COMPANY_ID, userId]);
+      const expectedVouchers = new Set([...created, ...projectVouchers.map((row) => row.id)]);
+      const expectedBoxes = new Set(ownBoxes.map((row) => row.id));
+      // Wait only for expected rows to arrive; an extra row fails at once instead of being waited out.
+      await waitFor(`${client.name} has every expected voucher and box`, async () => {
+        const vouchers = new Set(await localIds(client, 'payment_vouchers'));
+        const boxes = new Set(await localIds(client, 'cash_boxes'));
+        return [...expectedVouchers].every((id) => vouchers.has(id)) && [...expectedBoxes].every((id) => boxes.has(id));
+      });
+      const vouchers = compareIds(await localIds(client, 'payment_vouchers'), expectedVouchers);
+      const boxes = compareIds(await localIds(client, 'cash_boxes'), expectedBoxes);
+      return {
+        pass: vouchers.same && boxes.same && expectedBoxes.has(runBox),
+        detail: `vouchers: ${vouchers.detail}; boxes: ${boxes.detail}, run box ${expectedBoxes.has(runBox) ? 'included' : 'missing'}`,
+      };
+    });
+  }
+  // The ledger reached hq and aud above, so it is flowing; a, b and c must hold none of it. finalizeVoucher also writes
+  // the entry locally, and those rows go once the device applies a checkpoint after its upload: wait for that, bounded.
+  for (const client of [a, b, c]) {
+    await check(`${client.name} holds no ledger rows`, async () => {
+      let entries = -1;
+      let lines = -1;
+      await waitFor(`${client.name} holds no journal rows`, async () => {
+        entries = await localCount(client, 'SELECT count(*) AS n FROM journal_entries');
+        lines = await localCount(client, 'SELECT count(*) AS n FROM journal_lines');
+        return entries === 0 && lines === 0;
+      });
+      return { pass: entries === 0 && lines === 0, detail: `${entries} journal entries, ${lines} journal lines` };
+    });
+  }
+
+  // 9) Replaying old uploads creates nothing new (rev ordering, M0 report task 1.3).
   await check('replaying old uploads creates no duplicates and no false quarantine', async () => {
     const before = await countEntries(runDevices);
     const replay = await api.upload(await a.tokens.getAccessToken(), a.deviceId, aOpsBeforeSync);
@@ -387,7 +462,7 @@ try {
     return { pass: replay.applied === aOpsBeforeSync.length && replay.quarantined === 0 && after === before, detail: `${JSON.stringify(replay)} for ${aOpsBeforeSync.length} ops; entries ${before} -> ${after}` };
   });
 
-  // 9) Remote wipe (A6).
+  // 10) Remote wipe (A6).
   await check('a revoked device is told to wipe and can no longer upload', async () => {
     const d = await login(DEV_USER_EMAILS.storekeeper, 'web');
     await api.revokeDevice(await ownerToken(), d.device.id, true);
@@ -395,11 +470,55 @@ try {
     const uploaded = await refusal(api.upload(d.accessToken, d.device.id, []));
     return { pass: refreshed === '403 device_revoked wipe=true' && uploaded === '403 device_revoked wipe=true', detail: `refresh: ${refreshed}; upload: ${uploaded}` };
   });
+
+  // 11) Sync files from devices that are no longer active (A6, A7, Ahmed's round-2 decision). Each uses a fresh treasurer
+  // device that syncs its own box once, then posts one voucher offline and exports its file.
+  const offlineFileDevice = async (label: string): Promise<{ client: Client; voucherId: string; ops: number; file: string }> => {
+    const client = await makeClient(`${label}-${runId}`, DEV_USER_EMAILS.treasurer, 'desktop');
+    const boxId = await giveBox('cash', client, null);
+    await connect(client);
+    await waitFor(`${client.name} receives its cash box`, async () => (await localCount(client, 'SELECT count(*) AS n FROM cash_boxes WHERE id = ?', [boxId])) === 1);
+    await client.db.disconnect();
+    const [voucherId] = await workOffline(client, 1, '2026-11-24', boxId, null);
+    return { client, voucherId: voucherId!, ops: (await exportPendingOps(client.db)).length, file: await buildSyncFile(client.db) };
+  };
+  const entriesFor = async (voucherId: string): Promise<number> =>
+    Number((await serverRows<{ n: string }>('SELECT count(*)::text AS n FROM journal_entries WHERE document_id = $1', [voucherId]))[0]!.n);
+  await check('a sync file from a device revoked without wipe is stored, every op held as device_revoked', async () => {
+    const held = await offlineFileDevice('revoked-treasurer');
+    const revoked = await api.revokeDevice(await ownerToken(), held.client.deviceId, false);
+    const imported = await api.importSyncFile(await hq.tokens.getAccessToken(), held.file);
+    const [voucher] = await serverRows<{ status: string; quarantine_reason: string | null }>('SELECT status, quarantine_reason FROM payment_vouchers WHERE id = $1', [held.voucherId]);
+    const reasons = await serverRows<{ reason: string; n: string }>('SELECT reason, count(*)::text AS n FROM sync_quarantine WHERE device_id = $1 GROUP BY reason', [held.client.deviceId]);
+    const entries = await entriesFor(held.voucherId);
+    const everyOpHeld = reasons.length === 1 && reasons[0]!.reason === 'device_revoked' && Number(reasons[0]!.n) === held.ops;
+    return {
+      pass:
+        revoked.wipe === false && imported.applied === 0 && imported.quarantined === held.ops && everyOpHeld && voucher?.status === 'quarantined' && voucher.quarantine_reason === 'device_revoked' && entries === 0,
+      detail: `revoke ${JSON.stringify(revoked)}; import ${JSON.stringify(imported)} for ${held.ops} ops; quarantine ${JSON.stringify(reasons)}; voucher ${JSON.stringify(voucher ?? null)}; ${entries} entries`,
+    };
+  });
+  await check('a sync file from a signed-out device is applied and posted (its user is active)', async () => {
+    const out = await offlineFileDevice('signedout-treasurer');
+    const session = await getSession(out.client.db);
+    if (!session) throw new Error(`${out.client.name} has no local session`);
+    await withBackoff(() => api.logout(session.refreshToken, out.client.deviceId));
+    const [device] = await serverRows<{ revoked_reason: string | null }>('SELECT revoked_reason FROM devices WHERE id = $1', [out.client.deviceId]);
+    const imported = await api.importSyncFile(await hq.tokens.getAccessToken(), out.file);
+    const [voucher] = await serverRows<{ status: string; doc_number: string | null }>('SELECT status, doc_number FROM payment_vouchers WHERE id = $1', [out.voucherId]);
+    const entries = await entriesFor(out.voucherId);
+    const expectedNumber = formatDocNumber('PV', out.client.code, 2026, 1);
+    return {
+      pass: device?.revoked_reason === 'signed_out' && imported.applied === out.ops && imported.quarantined === 0 && voucher?.status === 'posted' && voucher.doc_number === expectedNumber && entries === 1,
+      detail: `device ${device?.revoked_reason ?? 'missing'}; import ${JSON.stringify(imported)} for ${out.ops} ops; voucher ${JSON.stringify(voucher ?? null)} expected ${expectedNumber}; ${entries} entries`,
+    };
+  });
 } catch (error) {
   record('script completed', false, String(error));
 } finally {
   console.table(results);
-  console.log(`${results.filter((result) => result.pass).length}/${results.length} PASS`);
+  const passed = results.filter((result) => result.pass).length;
+  console.log(`${passed}/${results.length} PASS${results.length === EXPECTED_CHECKS ? '' : ` (expected ${EXPECTED_CHECKS} checks)`}`);
   for (const client of clients) {
     try {
       await client.db.disconnect();
@@ -418,5 +537,5 @@ try {
     /* keep cleaning up */
   }
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
-  process.exit(results.length > 0 && results.every((result) => result.pass) ? 0 : 1);
+  process.exit(results.length === EXPECTED_CHECKS && passed === EXPECTED_CHECKS ? 0 : 1);
 }

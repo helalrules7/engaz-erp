@@ -3,10 +3,31 @@ import { companies, createDb, periods, projects, userCredentials, userProjects, 
 import { DEV_COMPANY_ID, DEV_USER_EMAILS, newId, syncScopeFor, type Role } from '@engaz/domain';
 import { hashPassword } from '../src/auth/passwords';
 
+/** infra/dev publishes Postgres on the loopback interface only (127.0.0.1:${PG_PORT}) and .env.example points at localhost. */
+const LOCAL_DB_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '::1']);
+
+/** This seed gives every role one shared, known password: it only ever runs against the local dev database. */
+function assertLocalDevDatabase(url: string): void {
+  if ((process.env.NODE_ENV ?? '').trim().toLowerCase() === 'production') throw new Error('seed:dev refuses to run with NODE_ENV=production');
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('DATABASE_URL is not a valid URL');
+  }
+  // node-postgres lets a ?host= parameter override the URL host, so every host it names must be local.
+  const hosts = [parsed.hostname.replace(/^\[(.*)\]$/, '$1'), ...parsed.searchParams.getAll('host')].map((host) => host.toLowerCase());
+  if (!hosts.every((host) => LOCAL_DB_HOSTS.has(host))) {
+    throw new Error(`seed:dev only runs against a local database (localhost, 127.0.0.1 or ::1), not ${hosts.map((host) => host || '(no host)').join(', ')}`);
+  }
+}
+
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is required');
+assertLocalDevDatabase(databaseUrl);
 const password = process.env.DEV_SEED_PASSWORD ?? '';
 if (password.length < 10) throw new Error('DEV_SEED_PASSWORD (10+ characters) is required in infra/dev/.env');
+if (password === 'generate-me') throw new Error('DEV_SEED_PASSWORD is still the .env.example placeholder: set your own value in infra/dev/.env');
 
 const PEOPLE: { key: keyof typeof DEV_USER_EMAILS; role: Role; displayName: string; project?: 'P1' | 'P2' }[] = [
   { key: 'owner', role: 'owner', displayName: 'صاحب الشركة' },
