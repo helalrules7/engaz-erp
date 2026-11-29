@@ -1,12 +1,13 @@
 import type { PowerSyncDatabase } from '@powersync/node';
 import { afterEach, describe, expect, it } from 'vitest';
 import { unwrapDbKey, unwrapDbKeyWithEscrow, wrapDbKey, wrapDbKeyWithEscrow } from '../src/key-wrap';
-import { hasPin, isAcceptablePin, PIN_KDF, setPin, unlockPinAfterPasswordLogin, verifyPin, WeakPinError } from '../src/pin';
+import { hasPin, isAcceptablePin, normalizePinInput, PIN_KDF, setPin, unlockPinAfterPasswordLogin, verifyPin, WeakPinError } from '../src/pin';
 import { openTestDb } from './helpers';
 
 /** Production params cost ~19 MiB per guess; tests use the smallest valid ones. */
 const TEST_KDF = { t: 1, m: 64, p: 1 };
 const DB_KEY = 'ab'.repeat(32);
+const noop = (): void => undefined;
 
 let db: PowerSyncDatabase | undefined;
 
@@ -18,7 +19,32 @@ afterEach(async () => {
 describe('PIN (A4, A5)', () => {
   it('accepts six digits and rejects weak PINs', () => {
     expect(isAcceptablePin('482917')).toBe(true);
-    for (const weak of ['000000', '111111', '123456', '654321', '12345', '1234567', 'abcdef']) expect(isAcceptablePin(weak), weak).toBe(false);
+    for (const weak of ['000000', '111111', '123456', '654321', '012345', '987654', '543210', '12345', '1234567', 'abcdef']) expect(isAcceptablePin(weak), weak).toBe(false);
+  });
+
+  it('treats Arabic-Indic and Persian digits as the same PIN', async () => {
+    expect(normalizePinInput('٤٨٢٩١٧')).toBe('482917');
+    expect(normalizePinInput('۴۸۲۹۱۷')).toBe('482917');
+    expect(normalizePinInput('a٠۹-')).toBe('a09-');
+    expect(isAcceptablePin('٤٨٢٩١٧')).toBe(true);
+    expect(isAcceptablePin('١١١١١١')).toBe(false);
+    expect(isAcceptablePin('۱۲۳۴۵۶')).toBe(false);
+    db = await openTestDb();
+    await setPin(db, '٤٨٢٩١٧', TEST_KDF);
+    expect(await verifyPin(db, '482917')).toEqual({ ok: true });
+    const wrapped = await wrapDbKey(DB_KEY, '٤٨٢٩١٧', TEST_KDF);
+    expect(await unwrapDbKey(wrapped, '482917', noop)).toMatchObject({ ok: true, dbKeyHex: DB_KEY });
+    expect(await unwrapDbKey(wrapped, '۴۸۲۹۱۷', noop)).toMatchObject({ ok: true, dbKeyHex: DB_KEY });
+    await expect(wrapDbKey(DB_KEY, '١١١١١١', TEST_KDF)).rejects.toBeInstanceOf(WeakPinError);
+  });
+
+  it('parallel wrong PINs each get their own count and the row ends locked', async () => {
+    db = await openTestDb();
+    await setPin(db, '482917', TEST_KDF);
+    for (let i = 0; i < 3; i += 1) await verifyPin(db, '000001');
+    const results = await Promise.all([verifyPin(db, '000001'), verifyPin(db, '000001'), verifyPin(db, '000001')]);
+    expect(results).toEqual([{ ok: false, locked: false, attemptsLeft: 1 }, { ok: false, locked: true }, { ok: false, locked: true }]);
+    expect(await db.get('SELECT failed_attempts, locked FROM local_auth')).toEqual({ failed_attempts: 5, locked: 1 });
   });
 
   it('verifies the right PIN and counts wrong ones', async () => {
@@ -73,25 +99,62 @@ describe('PIN (A4, A5)', () => {
 describe('web database key behind the PIN (A16)', () => {
   it('round-trips the key with the right PIN', async () => {
     const wrapped = await wrapDbKey(DB_KEY, '482917', TEST_KDF);
-    expect(await unwrapDbKey(wrapped, '482917')).toEqual({ ok: true, dbKeyHex: DB_KEY, next: { ...wrapped, failedAttempts: 0 } });
+    expect(await unwrapDbKey(wrapped, '482917', noop)).toEqual({ ok: true, dbKeyHex: DB_KEY, next: { ...wrapped, failedAttempts: 0 } });
   });
 
   it('counts wrong PINs and locks after five', async () => {
     let wrapped = await wrapDbKey(DB_KEY, '482917', TEST_KDF);
     for (let i = 1; i <= 4; i += 1) {
-      const result = await unwrapDbKey(wrapped, '000001');
+      const result = await unwrapDbKey(wrapped, '000001', noop);
       expect(result).toMatchObject({ ok: false, locked: false, attemptsLeft: 5 - i });
       wrapped = result.next;
     }
-    const last = await unwrapDbKey(wrapped, '000001');
+    const last = await unwrapDbKey(wrapped, '000001', noop);
     expect(last).toMatchObject({ ok: false, locked: true, attemptsLeft: 0 });
-    expect(await unwrapDbKey(last.next, '482917')).toMatchObject({ ok: false, locked: true });
+    expect(await unwrapDbKey(last.next, '482917', noop)).toMatchObject({ ok: false, locked: true });
   });
 
   it('fails on a tampered blob', async () => {
     const wrapped = await wrapDbKey(DB_KEY, '482917', TEST_KDF);
     const flipped = { ...wrapped, data: (wrapped.data[0] === '0' ? '1' : '0') + wrapped.data.slice(1) };
-    expect(await unwrapDbKey(flipped, '482917')).toMatchObject({ ok: false });
+    expect(await unwrapDbKey(flipped, '482917', noop)).toMatchObject({ ok: false });
+  });
+
+  it('hands persistAttempt the incremented count before the derive finishes', async () => {
+    const wrapped = await wrapDbKey(DB_KEY, '482917', { t: 3, m: 8192, p: 1 });
+    const seen: number[] = [];
+    let settled = false;
+    const pending = unwrapDbKey(wrapped, '000001', (p) => void seen.push(p.failedAttempts)).finally(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen).toEqual([1]);
+    expect(settled).toBe(false);
+    expect(await pending).toMatchObject({ ok: false, attemptsLeft: 4 });
+  });
+
+  it('rejects derive and parse errors instead of calling them a wrong PIN', async () => {
+    const wrapped = await wrapDbKey(DB_KEY, '482917', TEST_KDF);
+    await expect(unwrapDbKey({ ...wrapped, salt: 'nothex' }, '482917', noop)).rejects.toThrow();
+    await expect(unwrapDbKey({ ...wrapped, kdf: { t: 0, m: 0, p: 0 } }, '482917', noop)).rejects.toThrow();
+  });
+
+  it('treats a malformed blob as locked, never NaN', async () => {
+    const wrapped = await wrapDbKey(DB_KEY, '482917', TEST_KDF);
+    for (const bad of [{ v: 2 }, { failedAttempts: Number.NaN }, { failedAttempts: -1 }, { failedAttempts: 1.5 }, { failedAttempts: '2' }, { failedAttempts: undefined }]) {
+      const calls: number[] = [];
+      const result = await unwrapDbKey({ ...wrapped, ...bad } as never, '482917', (p) => void calls.push(p.failedAttempts));
+      expect(result, JSON.stringify(bad)).toMatchObject({ ok: false, locked: true, attemptsLeft: 0 });
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it('returns null for an escrow blob with another version or a flipped ciphertext bit', () => {
+    const escrow = 'cd'.repeat(32);
+    const copy = wrapDbKeyWithEscrow(DB_KEY, escrow, 'dev');
+    expect(unwrapDbKeyWithEscrow({ ...copy, v: 2 } as never, escrow)).toBeNull();
+    const first = Number.parseInt(copy.data.slice(0, 2), 16) ^ 1;
+    expect(unwrapDbKeyWithEscrow({ ...copy, data: first.toString(16).padStart(2, '0') + copy.data.slice(2) }, escrow)).toBeNull();
   });
 
   it('never stores the raw key', async () => {

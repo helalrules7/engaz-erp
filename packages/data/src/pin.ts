@@ -19,10 +19,18 @@ export class WeakPinError extends Error {
   override name = 'WeakPinError';
 }
 
+export const WEAK_PIN_MESSAGE = `The PIN must be ${PIN_LENGTH} digits, not repeated and not sequential`;
+
+/** Maps Arabic-Indic (U+0660-0669) and Persian (U+06F0-06F9) digits to ASCII 0-9; everything else is unchanged. */
+export function normalizePinInput(input: string): string {
+  return input.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (ch) => String((ch.charCodeAt(0) - 0x0660) % 0x90 % 10));
+}
+
 /** A4: six digits, not one repeated digit, not a straight run up or down. */
-export function isAcceptablePin(pin: string): boolean {
-  if (!/^\d{6}$/.test(pin)) return false;
-  if (/^(\d)\1{5}$/.test(pin)) return false;
+export function isAcceptablePin(input: string): boolean {
+  const pin = normalizePinInput(input);
+  if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) return false;
+  if (new RegExp(`^(\\d)\\1{${PIN_LENGTH - 1}}$`).test(pin)) return false;
   const digits = [...pin].map(Number);
   const steps = digits.slice(1).map((digit, index) => digit - digits[index]!);
   return !(steps.every((step) => step === 1) || steps.every((step) => step === -1));
@@ -39,8 +47,9 @@ function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
-export async function setPin(db: AbstractPowerSyncDatabase, pin: string, params: PinKdfParams = PIN_KDF): Promise<void> {
-  if (!isAcceptablePin(pin)) throw new WeakPinError('The PIN must be 6 digits, not repeated and not sequential');
+export async function setPin(db: AbstractPowerSyncDatabase, input: string, params: PinKdfParams = PIN_KDF): Promise<void> {
+  const pin = normalizePinInput(input);
+  if (!isAcceptablePin(pin)) throw new WeakPinError(WEAK_PIN_MESSAGE);
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const hash = await derivePinKey(pin, salt, params);
   await db.writeTransaction(async (tx) => {
@@ -70,17 +79,18 @@ interface LocalAuthRow {
  * count. A correct PIN then clears the counter. The pre-count runs in one write transaction, so parallel guesses cannot
  * share a count either.
  */
-export async function verifyPin(db: AbstractPowerSyncDatabase, pin: string): Promise<PinCheck> {
+export async function verifyPin(db: AbstractPowerSyncDatabase, input: string): Promise<PinCheck> {
+  const pin = normalizePinInput(input);
   const counted = await db.writeTransaction(async (tx) => {
     const row = await tx.getOptional<LocalAuthRow>('SELECT id, pin_hash, pin_salt, kdf, failed_attempts, locked FROM local_auth LIMIT 1');
     if (!row) throw new Error('No PIN is set on this device');
-    if (row.locked) return { row, locked: true as const, failed: row.failed_attempts };
+    if (row.locked) return { row, wasLocked: true as const, locked: true, failed: row.failed_attempts };
     const failed = row.failed_attempts + 1;
     const locked = failed >= PIN_MAX_ATTEMPTS;
     await tx.execute('UPDATE local_auth SET failed_attempts = ?, locked = ? WHERE id = ?', [failed, locked ? 1 : 0, row.id]);
-    return { row, locked, failed };
+    return { row, wasLocked: false as const, locked, failed };
   });
-  if (counted.row.locked) return { ok: false, locked: true };
+  if (counted.wasLocked) return { ok: false, locked: true };
   const { row } = counted;
   const candidate = await derivePinKey(pin, fromHex(row.pin_salt), JSON.parse(row.kdf) as PinKdfParams);
   if (equalBytes(candidate, fromHex(row.pin_hash))) {
