@@ -39,6 +39,76 @@ const journal_lines = new Table(
 
 const periods = new Table({ company_id: column.text, year: column.integer, month: column.integer, status: column.text });
 
+/** Carries the owner's role approval limits (A10), so the device checks canApproveAmount offline. */
+const companies = new Table({
+  name: column.text,
+  approval_limit_accountant: column.text,
+  approval_limit_treasurer: column.text,
+  approval_limit_storekeeper: column.text,
+  approval_limit_engineer: column.text,
+  approval_limits_set_at: column.text,
+  created_at: column.text,
+});
+
+const users = new Table({
+  company_id: column.text,
+  email: column.text,
+  phone: column.text,
+  display_name: column.text,
+  role: column.text,
+  sync_scope: column.text,
+  approval_limit: column.text,
+  disabled_at: column.text,
+  created_at: column.text,
+});
+
+const user_projects = new Table(
+  { company_id: column.text, user_id: column.text, project_id: column.text },
+  { indexes: { by_user: ['user_id'] } },
+);
+
+const projects = new Table({ company_id: column.text, code: column.text, name: column.text, created_at: column.text });
+
+const cash_boxes = new Table(
+  {
+    company_id: column.text,
+    name: column.text,
+    kind: column.text,
+    account_code: column.text,
+    project_id: column.text,
+    owner_device_id: column.text,
+    owner_user_id: column.text,
+    created_at: column.text,
+  },
+  { indexes: { by_owner_device: ['owner_device_id'] } },
+);
+
+const warehouses = new Table({
+  company_id: column.text,
+  name: column.text,
+  project_id: column.text,
+  owner_device_id: column.text,
+  owner_user_id: column.text,
+  created_at: column.text,
+});
+
+/** before/after are JSON text on the device and jsonb on the server. */
+const audit_log = new Table(
+  {
+    company_id: column.text,
+    user_id: column.text,
+    device_id: column.text,
+    action: column.text,
+    table_name: column.text,
+    row_id: column.text,
+    before: column.text,
+    after: column.text,
+    device_at: column.text,
+    server_at: column.text,
+  },
+  { indexes: { by_row: ['table_name', 'row_id'] } },
+);
+
 /** Never uploaded and never synced down: per-installation state. */
 const local_counters = new Table({ key: column.text, value: column.integer }, { localOnly: true, indexes: { by_key: ['key'] } });
 
@@ -49,7 +119,21 @@ const local_device = new Table(
 
 export const LOCAL_ONLY_TABLES = ['local_counters', 'local_device'] as const;
 
-export const clientTables = { payment_vouchers, journal_entries, journal_lines, periods, local_counters, local_device };
+export const clientTables = {
+  companies,
+  users,
+  user_projects,
+  projects,
+  cash_boxes,
+  warehouses,
+  periods,
+  payment_vouchers,
+  journal_entries,
+  journal_lines,
+  audit_log,
+  local_counters,
+  local_device,
+};
 
 export const AppSchema = new Schema(clientTables);
 

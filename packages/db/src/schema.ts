@@ -1,7 +1,20 @@
-import { date, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { check, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
-/** Tables replicated to devices through PowerSync. Must match migrations/0001_powersync_publication.sql. */
-export const SYNCED_TABLES = ['periods', 'payment_vouchers', 'journal_entries', 'journal_lines'] as const;
+/** Tables replicated to devices through PowerSync. Must match the powersync publication (migrations 0001 + 0003). */
+export const SYNCED_TABLES = [
+  'companies',
+  'users',
+  'user_projects',
+  'projects',
+  'cash_boxes',
+  'warehouses',
+  'periods',
+  'payment_vouchers',
+  'journal_entries',
+  'journal_lines',
+  'audit_log',
+] as const;
 
 export const devices = pgTable(
   'devices',
@@ -88,4 +101,161 @@ export const syncQuarantine = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('sync_quarantine_dedupe_uq').on(t.deviceId, t.tableName, t.rowId, t.op, t.reason)],
+);
+
+export const companies = pgTable(
+  'companies',
+  {
+    id: uuid('id').primaryKey(),
+    name: text('name').notNull(),
+    /** A10: the owner's limit per approving role. All null until the owner saves them; until then every non-owner is 0.00. */
+    approvalLimitAccountant: numeric('approval_limit_accountant', { precision: 18, scale: 2 }),
+    approvalLimitTreasurer: numeric('approval_limit_treasurer', { precision: 18, scale: 2 }),
+    approvalLimitStorekeeper: numeric('approval_limit_storekeeper', { precision: 18, scale: 2 }),
+    approvalLimitEngineer: numeric('approval_limit_engineer', { precision: 18, scale: 2 }),
+    approvalLimitsSetAt: timestamp('approval_limits_set_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // COALESCE: a NULL compared with >= is NULL, and a CHECK lets NULL through.
+    check(
+      'companies_approval_limits_ck',
+      sql`(${t.approvalLimitsSetAt} IS NULL AND num_nonnulls(${t.approvalLimitAccountant}, ${t.approvalLimitTreasurer}, ${t.approvalLimitStorekeeper}, ${t.approvalLimitEngineer}) = 0) OR (${t.approvalLimitsSetAt} IS NOT NULL AND COALESCE(${t.approvalLimitAccountant}, -1) >= 0 AND COALESCE(${t.approvalLimitTreasurer}, -1) >= 0 AND COALESCE(${t.approvalLimitStorekeeper}, -1) >= 0 AND COALESCE(${t.approvalLimitEngineer}, -1) >= 0)`,
+    ),
+  ],
+);
+
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').primaryKey(),
+    companyId: uuid('company_id').notNull().references(() => companies.id),
+    email: text('email'),
+    phone: text('phone'),
+    displayName: text('display_name').notNull(),
+    role: text('role').notNull(),
+    /** Kept equal to syncScopeFor(role) by the API and by users_sync_scope_ck; Sync Streams filter on it. */
+    syncScope: text('sync_scope').notNull(),
+    /** A10: this user's own override; null = the role limit from companies. Never set for the owner or the auditor. */
+    approvalLimit: numeric('approval_limit', { precision: 18, scale: 2 }),
+    disabledAt: timestamp('disabled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('users_email_uq').on(sql`lower(${t.email})`),
+    uniqueIndex('users_phone_uq').on(t.phone),
+    check('users_identifier_ck', sql`${t.email} IS NOT NULL OR ${t.phone} IS NOT NULL`),
+    check('users_role_ck', sql`${t.role} IN ('owner', 'accountant', 'treasurer', 'storekeeper', 'engineer', 'auditor')`),
+    check(
+      'users_sync_scope_ck',
+      sql`${t.syncScope} = CASE ${t.role} WHEN 'owner' THEN 'full' WHEN 'accountant' THEN 'full' WHEN 'auditor' THEN 'full' WHEN 'treasurer' THEN 'treasury' WHEN 'storekeeper' THEN 'stores' ELSE 'site' END`,
+    ),
+  ],
+);
+
+/** Never published to PowerSync: password hashes stay out of replication. */
+export const userCredentials = pgTable('user_credentials', {
+  userId: uuid('user_id').primaryKey().references(() => users.id),
+  companyId: uuid('company_id').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  failedAttempts: integer('failed_attempts').notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const refreshSessions = pgTable(
+  'refresh_sessions',
+  {
+    id: uuid('id').primaryKey(),
+    companyId: uuid('company_id').notNull(),
+    userId: uuid('user_id').notNull().references(() => users.id),
+    deviceId: uuid('device_id').notNull().references(() => devices.id),
+    /** sha256 hex of the opaque refresh token; the token itself is never stored. */
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    rotatedAt: timestamp('rotated_at', { withTimezone: true }),
+    /** The session this one rotated into; a retry within 60 s swaps it while it is still unused (review I4). */
+    replacedBy: uuid('replaced_by'),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('refresh_sessions_token_hash_uq').on(t.tokenHash)],
+);
+
+export const projects = pgTable(
+  'projects',
+  {
+    id: uuid('id').primaryKey(),
+    companyId: uuid('company_id').notNull(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('projects_company_code_uq').on(t.companyId, t.code)],
+);
+
+export const userProjects = pgTable(
+  'user_projects',
+  {
+    id: uuid('id').primaryKey(),
+    companyId: uuid('company_id').notNull(),
+    userId: uuid('user_id').notNull().references(() => users.id),
+    projectId: uuid('project_id').notNull().references(() => projects.id),
+  },
+  (t) => [uniqueIndex('user_projects_user_project_uq').on(t.userId, t.projectId)],
+);
+
+/** Cash boxes, banks and engineer custody (spec 5.4). Paying out is allowed from owner_device_id only. */
+export const cashBoxes = pgTable(
+  'cash_boxes',
+  {
+    id: uuid('id').primaryKey(),
+    companyId: uuid('company_id').notNull(),
+    name: text('name').notNull(),
+    kind: text('kind').notNull(),
+    accountCode: text('account_code').notNull(),
+    projectId: uuid('project_id').references(() => projects.id),
+    ownerDeviceId: uuid('owner_device_id').references(() => devices.id),
+    /** The owner device's user, copied at assignment so Sync Streams need no join. */
+    ownerUserId: uuid('owner_user_id').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('cash_boxes_kind_ck', sql`${t.kind} IN ('cash', 'bank', 'custody')`),
+    check('cash_boxes_owner_ck', sql`(${t.ownerDeviceId} IS NULL) = (${t.ownerUserId} IS NULL)`),
+  ],
+);
+
+export const warehouses = pgTable(
+  'warehouses',
+  {
+    id: uuid('id').primaryKey(),
+    companyId: uuid('company_id').notNull(),
+    name: text('name').notNull(),
+    projectId: uuid('project_id').references(() => projects.id),
+    ownerDeviceId: uuid('owner_device_id').references(() => devices.id),
+    ownerUserId: uuid('owner_user_id').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('warehouses_owner_ck', sql`(${t.ownerDeviceId} IS NULL) = (${t.ownerUserId} IS NULL)`)],
+);
+
+/** Append-only (spec 8.3): no UPDATE/DELETE grant for engaz_app and a trigger that refuses both for everyone. */
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: uuid('id').primaryKey(),
+    companyId: uuid('company_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    deviceId: uuid('device_id'),
+    action: text('action').notNull(),
+    tableName: text('table_name'),
+    rowId: text('row_id'),
+    before: jsonb('before'),
+    after: jsonb('after'),
+    /** Device time; null for server-side actions. Spec 8.3 asks for both times. */
+    deviceAt: timestamp('device_at', { withTimezone: true }),
+    serverAt: timestamp('server_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('audit_log_company_server_at_idx').on(t.companyId, t.serverAt)],
 );
