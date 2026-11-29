@@ -1,3 +1,16 @@
 .superpowers/
 .DS_Store
 node_modules/
+SERVER.md
+dist/
+.turbo/
+*.db
+*.db-wal
+*.db-shm
+.env
+infra/dev/.env
+infra/staging/.env
+apps/app/ios/
+apps/app/android/
+apps/app/public/@powersync/
+*.mp4
