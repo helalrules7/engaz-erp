@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { journalEntries } from '@alatif/db';
 import { DEV_COMPANY_ID, formatDocNumber, newId } from '@alatif/domain';
-import { encryptSyncFile, type CrudOp } from '@alatif/sync';
+import { encryptSyncFile, type CrudOp, type SyncFilePayload } from '@alatif/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestDevice, type TestEnv } from './helpers';
 
@@ -78,5 +78,42 @@ describe('sync file import', () => {
       payload: { file: fileFor(postedVoucherOps(newId()), '22'.repeat(32)) },
     });
     expect(response.statusCode).toBe(400);
+  });
+});
+
+describe('sync file import: malformed input', () => {
+  const post = (file: string) =>
+    env.app.inject({
+      method: 'POST',
+      url: '/api/sync/import-file',
+      headers: { authorization: `Bearer ${accountantToken}` },
+      payload: { file },
+    });
+  const encrypt = (overrides: Record<string, unknown>) =>
+    encryptSyncFile(
+      { v: 1, companyId: DEV_COMPANY_ID, deviceId: device.deviceId, exportedAt: new Date().toISOString(), ops: [], ...overrides } as unknown as SyncFilePayload,
+      testConfig.syncFileKeyHex,
+    );
+
+  it('returns 400 when ops is missing', async () => {
+    const response = await post(encrypt({ ops: undefined }));
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: 'invalid_sync_file' });
+  });
+
+  it('returns 400 when deviceId is not a uuid', async () => {
+    const response = await post(encrypt({ deviceId: 'not-a-uuid' }));
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: 'invalid_sync_file' });
+  });
+
+  it('returns 400 for garbage input', async () => {
+    expect((await post('garbage')).statusCode).toBe(400);
+  });
+
+  it('returns 403 for another company', async () => {
+    const response = await post(encrypt({ companyId: '00000000-0000-4000-8000-000000000002' }));
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'company_mismatch' });
   });
 });
