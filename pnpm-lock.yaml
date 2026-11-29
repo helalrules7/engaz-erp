@@ -406,6 +406,12 @@ importers:
       '@engaz/sync':
         specifier: workspace:*
         version: link:../sync
+      '@noble/ciphers':
+        specifier: ^2.4.0
+        version: 2.4.0
+      '@noble/hashes':
+        specifier: ^2.4.0
+        version: 2.4.0
       '@powersync/common':
         specifier: ^2.5.0
         version: 2.5.0

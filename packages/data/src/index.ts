@@ -8,3 +8,5 @@ export * from './session';
 export * from './token-manager';
 export * from './vouchers';
 export * from './wipe';
+export * from './key-wrap';
+export * from './pin';

@@ -137,7 +137,13 @@ const local_session = new Table(
   { localOnly: true },
 );
 
-export const LOCAL_ONLY_TABLES = ['local_counters', 'local_device', 'local_session'] as const;
+/** Never uploaded: the salted argon2id hash of the PIN (spec 5.12) and its attempt counter, inside the encrypted database. */
+const local_auth = new Table(
+  { pin_hash: column.text, pin_salt: column.text, kdf: column.text, failed_attempts: column.integer, locked: column.integer },
+  { localOnly: true },
+);
+
+export const LOCAL_ONLY_TABLES = ['local_counters', 'local_device', 'local_session', 'local_auth'] as const;
 
 export const clientTables = {
   companies,
@@ -154,6 +160,7 @@ export const clientTables = {
   local_counters,
   local_device,
   local_session,
+  local_auth,
 };
 
 export const AppSchema = new Schema(clientTables);
