@@ -12,5 +12,4 @@ infra/dev/.env
 infra/staging/.env
 apps/app/ios/
 apps/app/android/
-apps/app/public/@powersync/
 *.mp4

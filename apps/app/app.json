@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "Alatif ERP",
+    "slug": "alatif-erp",
+    "scheme": "alatif",
+    "version": "0.0.1",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "ios": { "bundleIdentifier": "com.alatif.erp.dev", "supportsTablet": true },
+    "android": { "package": "com.alatif.erp.dev" },
+    "web": { "bundler": "metro", "output": "single" },
+    "plugins": ["expo-router", "expo-secure-store"],
+    "experiments": { "typedRoutes": true }
+  }
+}
