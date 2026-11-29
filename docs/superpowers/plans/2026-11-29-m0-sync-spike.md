@@ -244,7 +244,7 @@ describe('money', () => {
 
   it('computes a line amount as quantity x unit price rounded to 2 decimals', () => {
     expect(lineAmount('1350', '210')).toBe('283500.00');
-    expect(lineAmount('12.375', '3400.5')).toBe('42081.69');
+    expect(lineAmount('12.375', '3400.5')).toBe('42081.19');
   });
 
   it('rejects values that are not numbers', () => {
