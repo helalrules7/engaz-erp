@@ -15,3 +15,13 @@ export function classifyDbError(error: unknown): QuarantineReason | null {
   if (code.startsWith('22') || code.startsWith('23')) return 'invalid_payload';
   return null;
 }
+
+/** Replaces NUL characters (rejected by Postgres text/jsonb) in every string, including object keys. */
+export function sanitizeForPg(value: unknown): unknown {
+  if (typeof value === 'string') return value.replaceAll('\u0000', '�');
+  if (Array.isArray(value)) return value.map(sanitizeForPg);
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [sanitizeForPg(key) as string, sanitizeForPg(entry)]));
+  }
+  return value;
+}

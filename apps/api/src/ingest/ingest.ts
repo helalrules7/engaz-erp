@@ -1,7 +1,7 @@
 import { syncQuarantine, type Db } from '@alatif/db';
 import { newId } from '@alatif/domain';
 import { crudOpSchema, type ApplyResult, type CrudOpInput, type IngestContext } from './types';
-import { classifyDbError } from './db-errors';
+import { classifyDbError, sanitizeForPg } from './db-errors';
 import { applyVoucherOp, type Tx } from './vouchers';
 
 async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
@@ -52,10 +52,10 @@ export async function ingestOps(db: Db, ctx: IngestContext, ops: readonly unknow
           id: newId(),
           companyId: ctx.companyId,
           deviceId: ctx.deviceId,
-          tableName: parsed.success ? parsed.data.table : str(rawRecord.table, 'unknown'),
-          rowId: parsed.success ? parsed.data.id : str(rawRecord.id, ''),
-          op: parsed.success ? parsed.data.op : str(rawRecord.op, 'unknown'),
-          payload: parsed.success ? (parsed.data.data ?? {}) : raw,
+          tableName: sanitizeForPg(parsed.success ? parsed.data.table : str(rawRecord.table, 'unknown')) as string,
+          rowId: sanitizeForPg(parsed.success ? parsed.data.id : str(rawRecord.id, '')) as string,
+          op: sanitizeForPg(parsed.success ? parsed.data.op : str(rawRecord.op, 'unknown')) as string,
+          payload: sanitizeForPg(parsed.success ? (parsed.data.data ?? {}) : (raw ?? { value: null })),
           reason: result.reason,
         })
         .onConflictDoNothing();

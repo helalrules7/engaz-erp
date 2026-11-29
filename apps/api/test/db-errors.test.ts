@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyDbError } from '../src/ingest/db-errors';
+import { classifyDbError, sanitizeForPg } from '../src/ingest/db-errors';
 
 describe('classifyDbError', () => {
   it('classifies data exceptions as invalid_payload', () => {
@@ -16,5 +16,19 @@ describe('classifyDbError', () => {
   });
   it('treats unknown errors as transient', () => {
     expect(classifyDbError(new Error('x'))).toBeNull();
+  });
+});
+
+describe('sanitizeForPg', () => {
+  it('replaces NUL in nested keys and values', () => {
+    expect(sanitizeForPg({ 'a\u0000b': { c: ['x\u0000y', 1] } })).toEqual({ 'a\uFFFDb': { c: ['x\uFFFDy', 1] } });
+  });
+  it('walks arrays of strings', () => {
+    expect(sanitizeForPg(['\u0000', 'ok'])).toEqual(['\uFFFD', 'ok']);
+  });
+  it('returns non-string primitives unchanged', () => {
+    expect(sanitizeForPg(5)).toBe(5);
+    expect(sanitizeForPg(true)).toBe(true);
+    expect(sanitizeForPg(null)).toBeNull();
   });
 });

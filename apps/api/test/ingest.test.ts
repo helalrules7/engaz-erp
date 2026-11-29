@@ -165,6 +165,9 @@ describe('sync upload', () => {
     const postedId = newId();
     const number = formatDocNumber('PV', device.code, 2026, 20);
     await upload([{ op: 'PUT', table: 'payment_vouchers', id: postedId, data: posted(20) }]);
+    const [setup] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, postedId));
+    expect(setup?.status).toBe('posted');
+    expect(setup?.docNumber).toBe(number);
     const draftId = newId();
     const response = await upload([{ op: 'PUT', table: 'payment_vouchers', id: draftId, data: voucherData({ doc_number: number, seq: 20 }) }]);
     expect(response.json()).toEqual({ applied: 1, quarantined: 0 });
@@ -222,6 +225,29 @@ describe('sync upload', () => {
     expect(row?.amount).toBe('48600.00');
     const rows = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, id));
     expect(rows.map((r) => r.reason)).toEqual(['company_mismatch']);
+  });
+
+  it('quarantines a null op and still applies the rest of the batch', async () => {
+    const good = newId();
+    const response = await upload([null, { op: 'PUT', table: 'payment_vouchers', id: good, data: voucherData() }]);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 1, quarantined: 1 });
+    expect(await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, good))).toHaveLength(1);
+    const rows = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, ''));
+    expect(rows.some((row) => row.reason === 'invalid_payload' && row.tableName === 'unknown')).toBe(true);
+  });
+
+  it('quarantines a NUL character in a draft without failing the batch', async () => {
+    const id = newId();
+    const response = await upload([{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData({ memo: 'a\u0000b' }) }]);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    expect(await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id))).toHaveLength(0);
+    expect(await quarantineReasons(id)).toEqual(['invalid_payload']);
+  });
+
+  it('quarantines a posted voucher dated before year 2000', async () => {
+    await expectInvalid(posted(15, { doc_date: '1999-12-31' }));
   });
 
   it('rejects uploads from unknown devices with 403', async () => {
