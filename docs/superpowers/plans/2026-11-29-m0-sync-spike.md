@@ -1779,6 +1779,8 @@ git commit -m "feat(api): add dev tokens, health and device registration"
 
 ### Task 9: الـ API: استقبال المزامنة (`/api/sync/upload`)
 
+> **ملاحظة التنفيذ:** الكود الفعلي (commits `011331f..114b763`) اختلف عن الكود اللي تحت: `sameBusinessContent` بيتجاهل الرقم والتسلسل لمسودة متعادة، و`ingestOps(db, ctx, ops: readonly unknown[])` بيفحص كل عملية لوحدها ويحجز الغلط (`invalid_payload`)، وكل عملية في savepoint مع `classifyDbError`، و`sanitizeForPg` قبل تسجيل الحجز، وفحص ملكية الصف (الشركة والجهاز) قبل الدمج، وحدود أدق للمبلغ والتسلسل والتاريخ. المرجع هو الكود.
+
 **Files:**
 - Create: `apps/api/src/ingest/types.ts`، `apps/api/src/ingest/vouchers.ts`، `apps/api/src/ingest/ingest.ts`، `apps/api/src/routes/sync-upload.ts`
 - Modify: `apps/api/src/app.ts`
@@ -2231,6 +2233,8 @@ git commit -m "feat(api): ingest uploads with server-side posting and quarantine
 ---
 
 ### Task 10: الـ API: استيراد ملف المزامنة + بيانات التطوير + التشغيل
+
+> **ملاحظة التنفيذ:** بسبب تعديلات Task 9، الـ route بيبعت `payload.ops` لـ `ingestOps` مباشرة من غير `z.array(crudOpSchema).parse`.
 
 **Files:**
 - Create: `apps/api/src/routes/sync-import.ts`، `apps/api/scripts/seed-dev.ts`، `apps/api/test/sync-import.test.ts`
