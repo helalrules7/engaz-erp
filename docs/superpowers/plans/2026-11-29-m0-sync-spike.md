@@ -3827,6 +3827,8 @@ git commit -m "feat(desktop): Electron shell serving the web build on a fixed lo
 
 ### Task 15: الـ staging على `fin.ahmedhelal.dev`
 
+> **قيم السيرفر:** `<hestia-user>` و`<backup-dir>` و`<other-site-1>` و`<other-site-2>` (والمواقع التانية اللي على نفس السيرفر) بتيجي من ملف `SERVER.md` المحلي، وهو مستثنى من git، زي عنوان السيرفر ومسار المفتاح بالظبط. الـ repo عام، فالقيم الحقيقية مابتتكتبش هنا.
+
 **Files:**
 - Create: `.dockerignore`، `infra/staging/docker-compose.yaml`، `infra/staging/.env.example`، `infra/staging/api.Dockerfile`
 - Create: `infra/staging/nginx/engaz-locations.conf`، `infra/staging/nginx/engaz-upgrade-map.conf`، `infra/staging/web.htaccess`
