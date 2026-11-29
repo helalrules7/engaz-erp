@@ -76,6 +76,24 @@ async function revokeDeviceSessions(tx: Tx, deviceId: string, now: Date): Promis
   await tx.update(refreshSessions).set({ revokedAt: now }).where(and(eq(refreshSessions.deviceId, deviceId), isNull(refreshSessions.revokedAt)));
 }
 
+/** Serializes refresh, theft sweeps and logout of one device, so a session minted meanwhile cannot slip past a sweep. */
+async function lockDevice(tx: Tx, deviceId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('refresh:' || ${deviceId}))`);
+}
+
+/** Two holders of one refresh chain: end every session of the device and leave an audit row. */
+async function revokeForReuse(tx: Tx, session: RefreshSession, now: Date): Promise<void> {
+  await revokeDeviceSessions(tx, session.deviceId, now);
+  await writeAudit(tx, {
+    companyId: session.companyId,
+    userId: session.userId,
+    deviceId: session.deviceId,
+    action: 'auth.refresh_reuse',
+    tableName: 'devices',
+    rowId: session.deviceId,
+  });
+}
+
 function retryAfterSeconds(lockedUntil: Date, now: Date): number {
   return Math.ceil((lockedUntil.getTime() - now.getTime()) / 1000);
 }
@@ -123,6 +141,10 @@ export async function login(
         .where(eq(userCredentials.userId, profile.id))
         .returning({ lockedUntil: userCredentials.lockedUntil });
       const lockedUntil = row?.lockedUntil ?? null;
+      // Only the attempt that sets the lock writes the row; later attempts see the same or an older lockedUntil.
+      if (lockedUntil && lockedUntil.getTime() === lockUntil.getTime()) {
+        await writeAudit(tx, { companyId: profile.companyId, userId: profile.id, deviceId: null, action: 'auth.locked', tableName: 'users', rowId: profile.id });
+      }
       return lockedUntil && lockedUntil > now ? { kind: 'locked', retryAfterSeconds: retryAfterSeconds(lockedUntil, now) } : { kind: 'invalid' };
     }
     // A parallel wrong guess may have locked the account while argon2 ran: clear the counter only if it is still unlocked.
@@ -199,6 +221,7 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
   });
   if (!found) return { kind: 'invalid' };
   return withTenant(db, found.company_id, async (tx): Promise<RefreshOutcome> => {
+    await lockDevice(tx, input.deviceId);
     const [session] = await tx.select().from(refreshSessions).where(eq(refreshSessions.id, found.session_id)).limit(1).for('update');
     if (!session || session.deviceId !== input.deviceId) return { kind: 'invalid' };
     const device = await loadDevice(tx, session.deviceId);
@@ -207,12 +230,12 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
     if (session.expiresAt <= now) return { kind: 'invalid' };
     if (session.revokedAt) {
       // A token revoked by a retry swap (or anything else) coming back means two holders: end the device's sessions (A3, review R-M2).
-      await revokeDeviceSessions(tx, session.deviceId, now);
+      await revokeForReuse(tx, session, now);
       return { kind: 'invalid' };
     }
     if (session.rotatedAt && !(await isRetry(tx, session, now))) {
       // A rotated token came back after the grace window, or after its successor was used: someone else holds a copy (A3).
-      await revokeDeviceSessions(tx, session.deviceId, now);
+      await revokeForReuse(tx, session, now);
       return { kind: 'invalid' };
     }
     const profile = await loadUserProfile(tx, session.userId);
@@ -235,8 +258,12 @@ export async function logout(db: Db, input: { refreshToken: string; deviceId: st
   });
   if (!found) return;
   await withTenant(db, found.company_id, async (tx) => {
-    const [session] = await tx.select().from(refreshSessions).where(eq(refreshSessions.id, found.session_id)).limit(1);
+    await lockDevice(tx, input.deviceId);
+    const [session] = await tx.select().from(refreshSessions).where(eq(refreshSessions.id, found.session_id)).limit(1).for('update');
     if (!session || session.deviceId !== input.deviceId) return;
+    // A stale token (revoked, expired, or rotated beyond the retry window) must not retire the device: answer as for an unknown token.
+    if (session.revokedAt || session.expiresAt <= now) return;
+    if (session.rotatedAt && now.getTime() - session.rotatedAt.getTime() > REFRESH_RETRY_GRACE_MS) return;
     await revokeDeviceSessions(tx, session.deviceId, now);
     await tx
       .update(devices)

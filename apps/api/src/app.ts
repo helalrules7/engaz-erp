@@ -15,9 +15,12 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): Fa
   // Fastify parses text/plain by default; this API only speaks JSON, so answer 415.
   app.removeContentTypeParser('text/plain');
   void app.register(cors, { origin: true });
-  void app.register(rateLimit, { global: false });
+  void app.register(rateLimit, { global: false, errorResponseBuilder: () => new HttpError(429, 'rate_limited') });
   app.setErrorHandler((error, request, reply) => {
-    if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.code });
+    if (error instanceof HttpError) {
+      if (error.retryAfterSeconds !== undefined) void reply.header('retry-after', String(error.retryAfterSeconds));
+      return reply.code(error.statusCode).send({ error: error.code });
+    }
     if (error instanceof ZodError) return reply.code(400).send({ error: 'invalid_request', issues: error.issues });
     const status = (error as { statusCode?: unknown }).statusCode;
     if (typeof status === 'number' && status >= 400 && status < 500) {

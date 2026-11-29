@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createArgon2Gate } from '../src/auth/argon2-gate';
+import { ARGON2_MAX_IN_FLIGHT, createArgon2Gate } from '../src/auth/argon2-gate';
 import { HttpError } from '../src/errors';
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -11,6 +11,10 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 describe('argon2 gate', () => {
+  it('leaves one libuv worker free (default 4 threads, so at most 3 verifies)', () => {
+    expect(ARGON2_MAX_IN_FLIGHT).toBe(3);
+  });
+
   it('runs at most maxInFlight tasks at once and starts queued ones in order as slots free', async () => {
     const gate = createArgon2Gate(2, 4);
     const started: number[] = [];

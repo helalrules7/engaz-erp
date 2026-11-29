@@ -1,7 +1,10 @@
 import { HttpError } from '../errors';
 
-/** Each argon2 verify holds 64 MiB on the libuv threadpool, so the login path runs at most this many at once. */
-export const ARGON2_MAX_IN_FLIGHT = 4;
+/**
+ * Each argon2 verify holds 64 MiB and one libuv worker. The pool has 4 by default, so at most 3 run at once
+ * and one worker always stays free for fs, dns and pg.
+ */
+export const ARGON2_MAX_IN_FLIGHT = 3;
 /** Logins waiting for a slot; past this the API answers 503 busy (a transient fault, never a failed attempt). */
 export const ARGON2_MAX_QUEUE = 16;
 
@@ -23,7 +26,7 @@ export function createArgon2Gate(maxInFlight: number = ARGON2_MAX_IN_FLIGHT, max
       if (inFlight < maxInFlight) {
         inFlight += 1;
       } else {
-        if (waiting.length >= maxQueue) throw new HttpError(503, 'busy');
+        if (waiting.length >= maxQueue) throw new HttpError(503, 'busy', 1);
         await new Promise<void>((resolve) => waiting.push(resolve));
       }
       try {

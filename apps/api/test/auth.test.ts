@@ -1,12 +1,12 @@
 import argon2 from 'argon2';
-import { and, eq } from 'drizzle-orm';
-import { createDb, auditLog, devices, refreshSessions, userCredentials, users } from '@engaz/db';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { createDb, auditLog, devices, refreshSessions, userCredentials, users, withTenant } from '@engaz/db';
 import { newId } from '@engaz/domain';
 import { deriveDeviceEscrowKey, deriveDeviceSyncKey } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app';
 import { ARGON2_MAX_IN_FLIGHT, ARGON2_MAX_QUEUE, argon2Gate } from '../src/auth/argon2-gate';
-import { hashRefreshToken, verifyAccessToken } from '../src/auth/tokens';
+import { hashRefreshToken, issueAccessToken, verifyAccessToken } from '../src/auth/tokens';
 import { seedTestCompany, startTestEnv, TEST_DEV_SECRET, TEST_PASSWORD, testConfig, type SeededCompany, type TestEnv } from './helpers';
 
 let env: TestEnv;
@@ -26,6 +26,12 @@ const login = (identifier: string, password = TEST_PASSWORD, device: { kind: Kin
   env.app.inject({ method: 'POST', url: '/api/auth/login', payload: { identifier, password, device } });
 const refresh = (refreshToken: string, deviceId: string) =>
   env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken, deviceId } });
+
+const staleRotation = (token: string) =>
+  env.db
+    .update(refreshSessions)
+    .set({ rotatedAt: new Date(Date.now() - 61_000) })
+    .where(eq(refreshSessions.tokenHash, hashRefreshToken(token)));
 
 interface LoginBody {
   accessToken: string;
@@ -101,6 +107,28 @@ describe('login', () => {
     expect((await login(company.emails.treasurer)).statusCode).toBe(429);
     await env.db.update(userCredentials).set({ lockedUntil: new Date(Date.now() - 1000) }).where(eq(userCredentials.userId, company.users.treasurer));
     expect((await login(company.emails.treasurer)).statusCode).toBe(200);
+  });
+
+  it('writes auth.locked to the audit log when an attempt sets the lockout', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    for (let i = 0; i < 5; i += 1) await login(company.emails.accountant, 'wrong-password');
+    // A further attempt while locked does not write a second row.
+    await login(company.emails.accountant, 'wrong-password');
+    const rows = await env.db.select().from(auditLog).where(and(eq(auditLog.userId, company.users.accountant), eq(auditLog.action, 'auth.locked')));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.companyId).toBe(company.companyId);
+  });
+
+  it('resets the failed-attempt counter on a successful login (4 wrong, 1 right, 4 wrong)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const wrong = async (): Promise<number[]> => {
+      const codes: number[] = [];
+      for (let i = 0; i < 4; i += 1) codes.push((await login(company.emails.engineer, 'wrong-password')).statusCode);
+      return codes;
+    };
+    expect(await wrong()).toEqual([401, 401, 401, 401]);
+    expect((await login(company.emails.engineer)).statusCode).toBe(200);
+    expect(await wrong()).toEqual([401, 401, 401, 401]);
   });
 
   it('counts parallel wrong passwords one by one, so the lock still comes (review I5)', async () => {
@@ -207,6 +235,68 @@ describe('refresh (A3)', () => {
     expect((await refresh(next.refreshToken, body.device.id)).statusCode).toBe(401);
   });
 
+  it('writes auth.refresh_reuse to the audit log when theft detection ends the device sessions', async () => {
+    const body = await loggedIn(seeded.emails.treasurer);
+    await refresh(body.refreshToken, body.device.id);
+    await staleRotation(body.refreshToken);
+    expect((await refresh(body.refreshToken, body.device.id)).statusCode).toBe(401);
+    const rows = await env.db.select().from(auditLog).where(and(eq(auditLog.deviceId, body.device.id), eq(auditLog.action, 'auth.refresh_reuse')));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.userId).toBe(seeded.users.treasurer);
+  });
+
+  it('with the same token sent concurrently, leaves exactly one returned refresh token working', async () => {
+    const body = await loggedIn(seeded.emails.treasurer);
+    const results = await Promise.all([refresh(body.refreshToken, body.device.id), refresh(body.refreshToken, body.device.id)]);
+    expect(results.map((r) => r.statusCode)).toEqual([200, 200]);
+    const tokens = results.map((r) => (r.json() as LoginBody).refreshToken);
+    const live = await env.db
+      .select()
+      .from(refreshSessions)
+      .where(and(eq(refreshSessions.deviceId, body.device.id), isNull(refreshSessions.revokedAt), isNull(refreshSessions.rotatedAt)));
+    expect(live).toHaveLength(1);
+    const working = tokens.filter((t) => hashRefreshToken(t) === live[0]?.tokenHash);
+    expect(working).toHaveLength(1);
+    expect((await refresh(working[0]!, body.device.id)).statusCode).toBe(200);
+  });
+
+  it('revokes a session minted concurrently while a stale token is presented (theft sweep is serialized per device)', async () => {
+    const body = await loggedIn(seeded.emails.treasurer);
+    await refresh(body.refreshToken, body.device.id);
+    await staleRotation(body.refreshToken);
+    const insertedId = newId();
+    let inserted!: () => void;
+    const insertedSignal = new Promise<void>((resolve) => {
+      inserted = resolve;
+    });
+    let commit!: () => void;
+    const commitSignal = new Promise<void>((resolve) => {
+      commit = resolve;
+    });
+    const manual = withTenant(env.db, seeded.companyId, async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('refresh:' || ${body.device.id}))`);
+      await tx.insert(refreshSessions).values({
+        id: insertedId,
+        companyId: seeded.companyId,
+        userId: seeded.users.treasurer,
+        deviceId: body.device.id,
+        tokenHash: hashRefreshToken(`manual-${insertedId}`),
+        expiresAt: new Date(Date.now() + 86_400_000),
+      });
+      inserted();
+      await commitSignal;
+    });
+    await insertedSignal;
+    const stale = refresh(body.refreshToken, body.device.id);
+    // Let the stale refresh reach the advisory lock (without the fix it finishes its sweep right here).
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    commit();
+    await manual;
+    expect((await stale).statusCode).toBe(401);
+    const [row] = await env.db.select().from(refreshSessions).where(eq(refreshSessions.id, insertedId));
+    expect(row?.revokedAt).not.toBeNull();
+  });
+
   it('treats the old token coming back inside the 60 s window, after its retry swap, as theft (review R-M2)', async () => {
     const body = await loggedIn(seeded.emails.treasurer);
     const first = (await refresh(body.refreshToken, body.device.id)).json() as LoginBody;
@@ -273,6 +363,38 @@ describe('logout (A7)', () => {
   });
 });
 
+describe('logout with stale tokens', () => {
+  const logoutWith = (token: string, deviceId: string) =>
+    env.app.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken: token, deviceId } });
+  const deviceRevoked = async (id: string) => (await env.db.select().from(devices).where(eq(devices.id, id)))[0]?.revokedAt ?? null;
+
+  it('answers 204 like an unknown token and keeps the device when the session was rotated outside the grace window', async () => {
+    const body = await loggedIn(seeded.emails.treasurer);
+    await refresh(body.refreshToken, body.device.id);
+    await staleRotation(body.refreshToken);
+    expect((await logoutWith(body.refreshToken, body.device.id)).statusCode).toBe(204);
+    expect(await deviceRevoked(body.device.id)).toBeNull();
+  });
+
+  it('keeps the device when the session is revoked or expired', async () => {
+    const revoked = await loggedIn(seeded.emails.treasurer);
+    await env.db.update(refreshSessions).set({ revokedAt: new Date() }).where(eq(refreshSessions.deviceId, revoked.device.id));
+    expect((await logoutWith(revoked.refreshToken, revoked.device.id)).statusCode).toBe(204);
+    expect(await deviceRevoked(revoked.device.id)).toBeNull();
+    const expired = await loggedIn(seeded.emails.treasurer);
+    await env.db.update(refreshSessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(refreshSessions.deviceId, expired.device.id));
+    expect((await logoutWith(expired.refreshToken, expired.device.id)).statusCode).toBe(204);
+    expect(await deviceRevoked(expired.device.id)).toBeNull();
+  });
+
+  it('still retires the device for a token rotated inside the grace window (lost response)', async () => {
+    const body = await loggedIn(seeded.emails.treasurer);
+    await refresh(body.refreshToken, body.device.id);
+    expect((await logoutWith(body.refreshToken, body.device.id)).statusCode).toBe(204);
+    expect(await deviceRevoked(body.device.id)).not.toBeNull();
+  });
+});
+
 describe('rate limit (A2)', () => {
   it('answers 429 past the per-minute limit', async () => {
     const app = buildApp({ db: env.db, cfg: { ...testConfig, authRateLimitPerMinute: 3 } });
@@ -286,21 +408,38 @@ describe('rate limit (A2)', () => {
   });
 
   it('keys the limit on the address the trusted proxy saw, not on a spoofed X-Forwarded-For (review I6)', async () => {
-    // inject() connects from 127.0.0.1, so 'loopback' plays the trusted proxy in front.
+    // inject() connects from 127.0.0.1, so 'loopback' plays the trusted proxy in front. IPv4 on purpose: the plugin keys IPv6 by /64.
     const app = buildApp({ db: env.db, cfg: { ...testConfig, authRateLimitPerMinute: 3, trustProxy: ['loopback'] } });
     await app.ready();
-    const statuses: number[] = [];
-    for (let i = 0; i < 4; i += 1) {
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/auth/login',
-        // The client writes the first entry; the proxy in front appends the address it really saw.
-        headers: { 'x-forwarded-for': `2001:db8::${i + 1}, 2001:db8::77` },
-        payload: { identifier: 'x@engaz.test', password: 'nope-nope-1', device: { kind: 'web' } },
-      });
-      statuses.push(response.statusCode);
-    }
-    expect(statuses).toEqual([401, 401, 401, 429]);
+    const post = async (forwarded: string): Promise<number> =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/auth/login',
+          headers: { 'x-forwarded-for': forwarded },
+          payload: { identifier: 'x@engaz.test', password: 'nope-nope-1', device: { kind: 'web' } },
+        })
+      ).statusCode;
+    // The client writes the first entry and varies it; the proxy-seen entry is constant, so one bucket.
+    const spoofed: number[] = [];
+    for (let i = 0; i < 4; i += 1) spoofed.push(await post(`198.51.${i + 1}.9, 203.0.113.77`));
+    expect(spoofed).toEqual([401, 401, 401, 429]);
+    // The proxy-seen entry varies (different real clients), so no shared bucket.
+    const distinct: number[] = [];
+    for (let i = 0; i < 4; i += 1) distinct.push(await post(`198.51.100.9, 203.0.${i + 1}.77`));
+    expect(distinct).toEqual([401, 401, 401, 401]);
+    await app.close();
+  });
+
+  it('answers a throttled request with the rate_limited code and Retry-After', async () => {
+    const app = buildApp({ db: env.db, cfg: { ...testConfig, authRateLimitPerMinute: 1 } });
+    await app.ready();
+    const payload = { identifier: 'x@engaz.test', password: 'nope-nope-1', device: { kind: 'web' } };
+    await app.inject({ method: 'POST', url: '/api/auth/login', payload });
+    const throttled = await app.inject({ method: 'POST', url: '/api/auth/login', payload });
+    expect(throttled.statusCode).toBe(429);
+    expect(throttled.json()).toEqual({ error: 'rate_limited' });
+    expect(Number(throttled.headers['retry-after'])).toBeGreaterThan(0);
     await app.close();
   });
 });
@@ -345,6 +484,21 @@ describe('device binding on authenticated routes (the device_id claim)', () => {
     expect((await upload(mine.accessToken, other.device.id)).statusCode).toBe(403);
   });
 
+  it('refuses upload and import with a token whose device_id belongs to another user of the company', async () => {
+    const theirs = await loggedIn(seeded.emails.treasurer);
+    const { token } = await issueAccessToken(testConfig, {
+      sub: seeded.users.owner,
+      company_id: seeded.companyId,
+      device_id: theirs.device.id,
+      role: 'owner',
+      project_ids: [],
+    });
+    const uploaded = await upload(token, theirs.device.id);
+    expect([uploaded.statusCode, uploaded.json()]).toEqual([403, { error: 'device_not_active' }]);
+    const imported = await importFile(token);
+    expect([imported.statusCode, imported.json()]).toEqual([403, { error: 'device_not_active' }]);
+  });
+
   it('refuses upload and import once the token device is revoked, while its access token is still valid', async () => {
     const body = await loggedIn(seeded.emails.accountant, 'desktop');
     expect((await upload(body.accessToken, body.device.id)).statusCode).toBe(200);
@@ -368,6 +522,7 @@ describe('argon2 gate (DoS hardening)', () => {
       const busy = await login(company.emails.engineer, 'wrong-password');
       expect(busy.statusCode).toBe(503);
       expect(busy.json()).toEqual({ error: 'busy' });
+      expect(busy.headers['retry-after']).toBe('1');
       // The unknown-user path waits for the same gate, so a busy answer reveals nothing about accounts.
       expect((await login(`nobody-${newId()}@engaz.test`)).statusCode).toBe(503);
     } finally {
