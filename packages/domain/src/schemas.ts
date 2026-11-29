@@ -54,6 +54,7 @@ const docNumberSchema = z
       isDeviceCode(device) &&
       /^\d{4}$/.test(year) &&
       Number(year) >= 2000 &&
+      Number(year) <= 2999 &&
       /^\d{6}$/.test(seq) &&
       Number(seq) >= 1
     );
@@ -97,29 +98,35 @@ export type PaymentVoucherRow = z.infer<typeof paymentVoucherRowSchema>;
 
 const MAX_JSON_CHARS = 20_000;
 
-/** Same rules as freeText, applied to every key and string of a JSON value; null when it holds a NUL. */
-function cleanJson(value: unknown): { value: unknown } | null {
+const MAX_JSON_DEPTH = 64;
+
+/**
+ * Same rules as freeText, applied to every key and string of a JSON value. Null when it holds a NUL, nests deeper
+ * than MAX_JSON_DEPTH, or two keys collide after surrogate cleaning (that would silently drop data).
+ */
+function cleanJson(value: unknown, depth = 0): { value: unknown } | null {
   if (typeof value === 'string') return hasNul(value) ? null : { value: toWellFormedText(value) };
+  if (value === null || typeof value !== 'object') return { value };
+  if (depth >= MAX_JSON_DEPTH) return null;
   if (Array.isArray(value)) {
     const items: unknown[] = [];
     for (const item of value) {
-      const clean = cleanJson(item);
+      const clean = cleanJson(item, depth + 1);
       if (!clean) return null;
       items.push(clean.value);
     }
     return { value: items };
   }
-  if (value !== null && typeof value === 'object') {
-    const entries: [string, unknown][] = [];
-    for (const [key, item] of Object.entries(value)) {
-      const cleanKey = cleanJson(key);
-      const clean = cleanJson(item);
-      if (!cleanKey || !clean) return null;
-      entries.push([cleanKey.value as string, clean.value]);
-    }
-    return { value: Object.fromEntries(entries) };
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    const cleanKey = cleanJson(key, depth + 1);
+    const clean = cleanJson(item, depth + 1);
+    if (!cleanKey || !clean) return null;
+    const k = cleanKey.value as string;
+    if (Object.hasOwn(out, k)) return null;
+    out[k] = clean.value;
   }
-  return { value };
+  return { value: out };
 }
 
 /**
@@ -144,7 +151,7 @@ const jsonObject = z.unknown().transform((input, ctx): Record<string, unknown> |
   }
   if (typeof parsed !== 'object' || Array.isArray(parsed)) return fail('expected a JSON object');
   const clean = cleanJson(parsed);
-  if (!clean) return fail('NUL is not allowed');
+  if (!clean) return fail('NUL, excessive nesting or colliding keys are not allowed');
   let size: number;
   try {
     size = JSON.stringify(clean.value).length;

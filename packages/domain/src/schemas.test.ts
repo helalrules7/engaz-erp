@@ -175,6 +175,35 @@ describe('auditEntryRowSchema', () => {
     expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: JSON.stringify(big) })).path).toEqual([field]);
   });
 
+  it.each(['before', 'after'] as const)('rejects %s nested deeper than 64 levels without throwing, in both forms', (field) => {
+    const text = '{"a":' + '['.repeat(9_900) + ']'.repeat(9_900) + '}';
+    expect(text.length).toBeLessThanOrEqual(20_000);
+    let deep: unknown = [];
+    for (let i = 0; i < 9_900; i++) deep = [deep];
+    const obj = { a: deep };
+    expect(() => auditEntryRowSchema.safeParse({ ...entry, [field]: text })).not.toThrow();
+    expect(() => auditEntryRowSchema.safeParse({ ...entry, [field]: obj })).not.toThrow();
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: text })).path).toEqual([field]);
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: obj })).path).toEqual([field]);
+  });
+
+  it.each(['before', 'after'] as const)('accepts %s nested up to 64 levels', (field) => {
+    let ok: unknown = 1;
+    for (let i = 0; i < 63; i++) ok = [ok];
+    expect(auditEntryRowSchema.safeParse({ ...entry, [field]: { a: ok } }).success).toBe(true);
+  });
+
+  it.each(['before', 'after'] as const)('rejects %s keys that collide after surrogate cleaning, in both forms', (field) => {
+    const value = { 'k\ud83d': 1, 'k\ud83e': 2 };
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: value })).path).toEqual([field]);
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: JSON.stringify(value) })).path).toEqual([field]);
+  });
+
+  it('rejects a document number with a year above 2999 (formatDocNumber cap)', () => {
+    expect(firstIssue(paymentVoucherRowSchema.safeParse({ ...row, doc_number: 'PV-M03-3000-000001' })).path).toEqual(['doc_number']);
+    expect(paymentVoucherRowSchema.safeParse({ ...row, doc_number: 'PV-M03-2999-000001' }).success).toBe(true);
+  });
+
   it('rejects a key the audit table does not have', () => {
     const issue = firstIssue(auditEntryRowSchema.safeParse({ ...entry, server_at: null }));
     expect(issue.code).toBe('unrecognized_keys');
