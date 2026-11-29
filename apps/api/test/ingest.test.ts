@@ -3,20 +3,22 @@ import { journalEntries, journalLines, paymentVouchers, periods, syncQuarantine 
 import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
 import { encryptSyncFile, type CrudOp } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { registerTestDevice, startTestEnv, tokenFor, type TestDevice, type TestEnv } from './helpers';
+import { loginAs, seedTestCompany, startTestEnv, type SeededCompany, type TestEnv, type TestSession } from './helpers';
 
 let env: TestEnv;
+let seeded: SeededCompany;
 let token: string;
-let device: TestDevice;
+let device: TestSession;
 
 beforeAll(async () => {
   env = await startTestEnv();
+  seeded = await seedTestCompany(env.db);
   await env.db.insert(periods).values([
     { id: newId(), companyId: DEV_COMPANY_ID, year: 2026, month: 10, status: 'closed' },
     { id: newId(), companyId: DEV_COMPANY_ID, year: 2026, month: 11, status: 'open' },
   ]);
-  token = await tokenFor(env.app, 'eng-karim');
-  device = await registerTestDevice(env.app, token, 'mobile');
+  device = await loginAs(env.app, seeded, 'treasurer');
+  token = device.token;
 });
 
 afterAll(async () => {
@@ -40,12 +42,12 @@ function voucherData(overrides: Record<string, unknown> = {}): Record<string, un
   };
 }
 
-async function upload(ops: unknown[], deviceId = device.deviceId) {
+async function upload(ops: unknown[], as: Pick<TestSession, 'token' | 'deviceId'> = device) {
   return env.app.inject({
     method: 'POST',
     url: '/api/sync/upload',
-    headers: { authorization: `Bearer ${token}` },
-    payload: { deviceId, ops },
+    headers: { authorization: `Bearer ${as.token}` },
+    payload: { deviceId: as.deviceId, ops },
   });
 }
 
@@ -99,7 +101,7 @@ describe('sync upload', () => {
   });
 
   it('quarantines rows that claim to come from another device and does not store them', async () => {
-    const other = await registerTestDevice(env.app, token, 'mobile');
+    const other = await loginAs(env.app, seeded, 'treasurer');
     const id = newId();
     const response = await upload([{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData({ device_id: other.deviceId }) }]);
     expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
@@ -193,11 +195,8 @@ describe('sync upload', () => {
   it('keeps a second device of the same company from overwriting a draft', async () => {
     const id = newId();
     await upload([{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData() }]);
-    const other = await registerTestDevice(env.app, token, 'mobile');
-    const response = await upload(
-      [{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData({ device_id: other.deviceId, amount: '1.00' }) }],
-      other.deviceId,
-    );
+    const other = await loginAs(env.app, seeded, 'treasurer');
+    const response = await upload([{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData({ device_id: other.deviceId, amount: '1.00' }) }], other);
     expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
     const [row] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id));
     expect(row?.amount).toBe('48600.00');
@@ -208,18 +207,12 @@ describe('sync upload', () => {
   it('keeps a device of another company from overwriting a row', async () => {
     const id = newId();
     await upload([{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData() }]);
-    const otherCompany = newId();
-    const otherToken = await tokenFor(env.app, 'eng-karim', otherCompany);
-    const otherDevice = await registerTestDevice(env.app, otherToken, 'mobile');
-    const response = await env.app.inject({
-      method: 'POST',
-      url: '/api/sync/upload',
-      headers: { authorization: `Bearer ${otherToken}` },
-      payload: {
-        deviceId: otherDevice.deviceId,
-        ops: [{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData({ company_id: otherCompany, device_id: otherDevice.deviceId, amount: '1.00' }) }],
-      },
-    });
+    const otherSeed = await seedTestCompany(env.db, newId());
+    const other = await loginAs(env.app, otherSeed, 'treasurer');
+    const response = await upload(
+      [{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData({ company_id: otherSeed.companyId, device_id: other.deviceId, amount: '1.00' }) }],
+      other,
+    );
     expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
     const [row] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id));
     expect(row?.companyId).toBe(DEV_COMPANY_ID);
@@ -284,7 +277,7 @@ describe('sync upload', () => {
   });
 
   it('rejects uploads from unknown devices with 403', async () => {
-    expect((await upload([], newId())).statusCode).toBe(403);
+    expect((await upload([], { token, deviceId: newId() })).statusCode).toBe(403);
   });
 });
 

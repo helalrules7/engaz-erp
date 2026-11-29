@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '@engaz/db';
 import { decryptSyncFile, deriveDeviceSyncKey, readSyncFileHeader, type SyncFileHeader, type SyncFilePayload } from '@engaz/sync';
-import { requireAuth } from '../auth';
+import { requireAuth } from '../auth/guard';
 import type { ApiConfig } from '../config';
 import { loadActiveDevice } from '../devices';
 import { ingestOps } from '../ingest/ingest';
@@ -13,6 +13,9 @@ export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
   app.post('/api/sync/import-file', async (request, reply) => {
     const claims = await requireAuth(request, deps.cfg);
     const { file } = bodySchema.parse(request.body);
+    // The importing device itself must still be active: the token's device_id claim binds the caller to it.
+    const importer = await loadActiveDevice(deps.db, claims.company_id, claims.device_id);
+    if (!importer || importer.userId !== claims.sub) return reply.code(403).send({ error: 'device_not_active' });
     let header: SyncFileHeader;
     try {
       header = readSyncFileHeader(file);

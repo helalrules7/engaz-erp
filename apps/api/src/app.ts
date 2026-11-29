@@ -1,19 +1,21 @@
 import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import type { Db } from '@engaz/db';
 import type { ApiConfig } from './config';
 import { HttpError } from './errors';
+import { authRoutes } from './routes/auth';
 import { devTokenRoutes } from './routes/dev-token';
-import { devicesRoutes } from './routes/devices';
-import { syncUploadRoutes } from './routes/sync-upload';
 import { syncImportRoutes } from './routes/sync-import';
+import { syncUploadRoutes } from './routes/sync-upload';
 
 export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 25 * 1024 * 1024, trustProxy: deps.cfg.trustProxy });
   // Fastify parses text/plain by default; this API only speaks JSON, so answer 415.
   app.removeContentTypeParser('text/plain');
   void app.register(cors, { origin: true });
+  void app.register(rateLimit, { global: false });
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.code });
     if (error instanceof ZodError) return reply.code(400).send({ error: 'invalid_request', issues: error.issues });
@@ -25,9 +27,12 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): Fa
     return reply.code(500).send({ error: 'internal_error' });
   });
   app.get('/api/health', async () => ({ ok: true }));
-  if (deps.cfg.devRoutes) devTokenRoutes(app, deps);
-  devicesRoutes(app, deps);
-  syncUploadRoutes(app, deps);
-  syncImportRoutes(app, deps);
+  // A plugin, so the rate-limit hook registered above is in place before these routes are added.
+  void app.register(async (scope) => {
+    authRoutes(scope, deps);
+    if (deps.cfg.devRoutes) devTokenRoutes(scope, deps);
+    syncUploadRoutes(scope, deps);
+    syncImportRoutes(scope, deps);
+  });
   return app;
 }

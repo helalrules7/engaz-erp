@@ -3,18 +3,20 @@ import { journalEntries } from '@engaz/db';
 import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
 import { deriveDeviceSyncKey, encryptSyncFile, type CrudOp, type SyncFilePayload } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestDevice, type TestEnv } from './helpers';
+import { loginAs, seedTestCompany, startTestEnv, testConfig, type SeededCompany, type TestEnv, type TestSession } from './helpers';
 
 let env: TestEnv;
+let seeded: SeededCompany;
 let engineerToken: string;
 let accountantToken: string;
-let device: TestDevice;
+let device: TestSession;
 
 beforeAll(async () => {
   env = await startTestEnv();
-  engineerToken = await tokenFor(env.app, 'eng-sami');
-  accountantToken = await tokenFor(env.app, 'acc-mahmoud');
-  device = await registerTestDevice(env.app, engineerToken, 'mobile');
+  seeded = await seedTestCompany(env.db);
+  device = await loginAs(env.app, seeded, 'engineer');
+  engineerToken = device.token;
+  accountantToken = (await loginAs(env.app, seeded, 'accountant', 'desktop')).token;
 });
 
 afterAll(async () => {
@@ -81,7 +83,7 @@ describe('sync file import', () => {
   });
 
   it('refuses a file whose header names another device, even with a valid key', async () => {
-    const other = await registerTestDevice(env.app, engineerToken, 'mobile');
+    const other = await loginAs(env.app, seeded, 'engineer');
     const response = await env.app.inject({
       method: 'POST',
       url: '/api/sync/import-file',

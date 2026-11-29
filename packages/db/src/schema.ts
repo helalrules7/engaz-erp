@@ -21,10 +21,15 @@ export const devices = pgTable(
   {
     id: uuid('id').primaryKey(),
     companyId: uuid('company_id').notNull(),
-    userId: text('user_id').notNull(),
+    userId: uuid('user_id').notNull().references(() => users.id),
     kind: text('kind').notNull(),
     code: text('code').notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /** 'admin' (owner revoked it) or 'signed_out' (the user logged out, A7). */
+    revokedReason: text('revoked_reason'),
+    /** Set when the owner chose "revoke and wipe" (A6); the device erases itself on its next contact. */
+    wipeRequestedAt: timestamp('wipe_requested_at', { withTimezone: true }),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('devices_company_code_uq').on(t.companyId, t.code)],
