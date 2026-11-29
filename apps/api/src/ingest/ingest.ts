@@ -1,6 +1,7 @@
 import { syncQuarantine, type Db } from '@alatif/db';
 import { newId } from '@alatif/domain';
-import type { ApplyResult, CrudOpInput, IngestContext } from './types';
+import { crudOpSchema, type ApplyResult, type CrudOpInput, type IngestContext } from './types';
+import { classifyDbError } from './db-errors';
 import { applyVoucherOp, type Tx } from './vouchers';
 
 async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
@@ -18,27 +19,43 @@ async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<App
   }
 }
 
-export async function ingestOps(db: Db, ctx: IngestContext, ops: CrudOpInput[]): Promise<{ applied: number; quarantined: number }> {
+function str(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+async function applyGuarded(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
+  try {
+    return await tx.transaction((savepoint) => applyOp(savepoint, ctx, op));
+  } catch (error) {
+    const reason = classifyDbError(error);
+    if (reason === null) throw error;
+    return { kind: 'quarantined', reason };
+  }
+}
+
+export async function ingestOps(db: Db, ctx: IngestContext, ops: readonly unknown[]): Promise<{ applied: number; quarantined: number }> {
   return db.transaction(async (tx) => {
     let applied = 0;
     let quarantined = 0;
-    for (const op of ops) {
-      const result = await applyOp(tx, ctx, op);
+    for (const raw of ops) {
+      const parsed = crudOpSchema.safeParse(raw);
+      const result: ApplyResult = parsed.success ? await applyGuarded(tx, ctx, parsed.data) : { kind: 'quarantined', reason: 'invalid_payload' };
       if (result.kind === 'applied') {
         applied += 1;
         continue;
       }
       quarantined += 1;
+      const rawRecord = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
       await tx
         .insert(syncQuarantine)
         .values({
           id: newId(),
           companyId: ctx.companyId,
           deviceId: ctx.deviceId,
-          tableName: op.table,
-          rowId: op.id,
-          op: op.op,
-          payload: op.data ?? {},
+          tableName: parsed.success ? parsed.data.table : str(rawRecord.table, 'unknown'),
+          rowId: parsed.success ? parsed.data.id : str(rawRecord.id, ''),
+          op: parsed.success ? parsed.data.op : str(rawRecord.op, 'unknown'),
+          payload: parsed.success ? (parsed.data.data ?? {}) : raw,
           reason: result.reason,
         })
         .onConflictDoNothing();

@@ -1,4 +1,4 @@
-import { toMoney } from '@alatif/domain';
+import { compareMoney, toMoney } from '@alatif/domain';
 import { z } from 'zod';
 
 export const crudOpSchema = z.object({
@@ -10,8 +10,15 @@ export const crudOpSchema = z.object({
 
 export const uploadBodySchema = z.object({
   deviceId: z.string().uuid(),
-  ops: z.array(crudOpSchema).max(1000),
+  ops: z.array(z.unknown()),
 });
+
+function isRealDate(value: string): boolean {
+  const [year, month, day] = value.split('-').map(Number) as [number, number, number];
+  if (year < 2000 || year > 2999) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 
 export type CrudOpInput = z.infer<typeof crudOpSchema>;
 
@@ -19,10 +26,14 @@ export const voucherRowSchema = z.object({
   company_id: z.string().uuid(),
   device_id: z.string().uuid(),
   doc_number: z.string().nullish().transform((value) => value ?? null),
-  seq: z.number().int().positive().nullish().transform((value) => value ?? null),
+  seq: z.number().int().min(1).max(999999).nullish().transform((value) => value ?? null),
   status: z.enum(['draft', 'posted']),
-  doc_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  amount: z.string().regex(/^-?\d+(\.\d{1,2})?$/).transform((value) => toMoney(value)),
+  doc_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate),
+  amount: z
+    .string()
+    .regex(/^\d{1,16}(\.\d{1,2})?$/)
+    .transform((value) => toMoney(value))
+    .refine((value) => compareMoney(value, '0.00') === 1),
   cash_account: z.string().min(1),
   expense_account: z.string().min(1),
   project_id: z.string().uuid().nullish().transform((value) => value ?? null),

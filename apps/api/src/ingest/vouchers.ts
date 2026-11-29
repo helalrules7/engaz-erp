@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { journalEntries, journalLines, paymentVouchers, periods, type Db } from '@alatif/db';
 import { formatDocNumber, postPaymentVoucher, type JournalEntry } from '@alatif/domain';
-import { voucherRowSchema, type ApplyResult, type CrudOpInput, type IngestContext, type VoucherRow } from './types';
+import { voucherRowSchema, type ApplyResult, type CrudOpInput, type IngestContext, type QuarantineReason, type VoucherRow } from './types';
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -35,7 +35,7 @@ function sameBusinessContent(stored: StoredVoucher, incoming: VoucherRow): boole
   return fields.every((field) => String(stored[field] ?? '') === String(incoming[field] ?? ''));
 }
 
-async function upsertVoucher(tx: Tx, id: string, row: VoucherRow, quarantineReason: string | null): Promise<void> {
+async function upsertVoucher(tx: Tx, id: string, row: VoucherRow, quarantineReason: QuarantineReason | null): Promise<void> {
   const fields = {
     companyId: row.company_id,
     deviceId: row.device_id,
@@ -78,10 +78,13 @@ async function insertEntry(tx: Tx, companyId: string, entry: JournalEntry): Prom
 export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
   const [existingRow] = await tx.select().from(paymentVouchers).where(eq(paymentVouchers.id, op.id)).limit(1);
   const existing = existingRow ? fromDb(existingRow) : null;
+  if (existing) {
+    if (existing.company_id !== ctx.companyId) return { kind: 'quarantined', reason: 'company_mismatch' };
+    if (existing.device_id !== ctx.deviceId) return { kind: 'quarantined', reason: 'device_mismatch' };
+  }
 
   if (op.op === 'DELETE') {
     if (!existing) return { kind: 'applied' };
-    if (existing.device_id !== ctx.deviceId) return { kind: 'quarantined', reason: 'device_mismatch' };
     if (existing.status !== 'draft') return { kind: 'quarantined', reason: 'immutable_document' };
     await tx.delete(paymentVouchers).where(eq(paymentVouchers.id, op.id));
     return { kind: 'applied' };
@@ -98,7 +101,7 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
   }
 
   if (row.status === 'draft') {
-    await upsertVoucher(tx, op.id, row, null);
+    await upsertVoucher(tx, op.id, { ...row, doc_number: null, seq: null }, null);
     return { kind: 'applied' };
   }
 

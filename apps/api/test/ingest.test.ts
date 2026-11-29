@@ -125,6 +125,105 @@ describe('sync upload', () => {
     expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
   });
 
+  async function quarantineReasons(id: string): Promise<string[]> {
+    const rows = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, id));
+    return rows.map((row) => row.reason);
+  }
+
+  async function expectInvalid(overrides: Record<string, unknown>): Promise<void> {
+    const id = newId();
+    const response = await upload([{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData(overrides) }]);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    expect(await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id))).toHaveLength(0);
+    expect(await env.db.select().from(journalEntries).where(eq(journalEntries.documentId, id))).toHaveLength(0);
+    expect(await quarantineReasons(id)).toEqual(['invalid_payload']);
+  }
+
+  const posted = (seq: number, overrides: Record<string, unknown> = {}) =>
+    voucherData({ status: 'posted', doc_number: formatDocNumber('PV', device.code, 2026, seq), seq, ...overrides });
+
+  it('quarantines zero and negative amounts', async () => {
+    await expectInvalid(posted(10, { amount: '0.00' }));
+    await expectInvalid(posted(11, { amount: '-5.00' }));
+  });
+
+  it('quarantines an out-of-range seq', async () => {
+    await expectInvalid({ status: 'posted', seq: 1000000, doc_number: 'PV-X' });
+  });
+
+  it('quarantines impossible calendar dates without a 500', async () => {
+    await expectInvalid(posted(12, { doc_date: '2026-02-30' }));
+    await expectInvalid(posted(13, { doc_date: '2026-13-01' }));
+  });
+
+  it('quarantines an amount with 17 integer digits', async () => {
+    await expectInvalid(posted(14, { amount: '12345678901234567.00' }));
+  });
+
+  it('stores a draft without a number even when it carries another voucher\'s number', async () => {
+    const postedId = newId();
+    const number = formatDocNumber('PV', device.code, 2026, 20);
+    await upload([{ op: 'PUT', table: 'payment_vouchers', id: postedId, data: posted(20) }]);
+    const draftId = newId();
+    const response = await upload([{ op: 'PUT', table: 'payment_vouchers', id: draftId, data: voucherData({ doc_number: number, seq: 20 }) }]);
+    expect(response.json()).toEqual({ applied: 1, quarantined: 0 });
+    const [draft] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, draftId));
+    expect(draft?.status).toBe('draft');
+    expect(draft?.docNumber).toBeNull();
+    expect(draft?.seq).toBeNull();
+  });
+
+  it('quarantines a malformed op and still applies the rest of the batch', async () => {
+    const good = newId();
+    const response = await upload([
+      { op: 'PUT', table: 'payment_vouchers', id: 'not-a-uuid', data: voucherData() },
+      { op: 'PUT', table: 'payment_vouchers', id: good, data: voucherData() },
+    ]);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 1, quarantined: 1 });
+    expect(await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, good))).toHaveLength(1);
+    expect(await quarantineReasons('not-a-uuid')).toEqual(['invalid_payload']);
+  });
+
+  it('keeps a second device of the same company from overwriting a draft', async () => {
+    const id = newId();
+    await upload([{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData() }]);
+    const other = await registerTestDevice(env.app, token, 'mobile');
+    const response = await upload(
+      [{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData({ device_id: other.deviceId, amount: '1.00' }) }],
+      other.deviceId,
+    );
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    const [row] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id));
+    expect(row?.amount).toBe('48600.00');
+    expect(row?.deviceId).toBe(device.deviceId);
+    expect(await quarantineReasons(id)).toEqual(['device_mismatch']);
+  });
+
+  it('keeps a device of another company from overwriting a row', async () => {
+    const id = newId();
+    await upload([{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData() }]);
+    const otherCompany = newId();
+    const otherToken = await tokenFor(env.app, 'eng-karim', otherCompany);
+    const otherDevice = await registerTestDevice(env.app, otherToken, 'mobile');
+    const response = await env.app.inject({
+      method: 'POST',
+      url: '/api/sync/upload',
+      headers: { authorization: `Bearer ${otherToken}` },
+      payload: {
+        deviceId: otherDevice.deviceId,
+        ops: [{ op: 'PUT', table: 'payment_vouchers', id, data: voucherData({ company_id: otherCompany, device_id: otherDevice.deviceId, amount: '1.00' }) }],
+      },
+    });
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    const [row] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id));
+    expect(row?.companyId).toBe(DEV_COMPANY_ID);
+    expect(row?.amount).toBe('48600.00');
+    const rows = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, id));
+    expect(rows.map((r) => r.reason)).toEqual(['company_mismatch']);
+  });
+
   it('rejects uploads from unknown devices with 403', async () => {
     expect((await upload([], newId())).statusCode).toBe(403);
   });
