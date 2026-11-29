@@ -1,0 +1,15 @@
+config:
+  edition: 3
+
+# M0: every device of the company gets all company rows. M1 narrows this per role.
+streams:
+  company_reference:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM periods WHERE company_id = auth.parameter('company_id')
+  company_documents:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM payment_vouchers WHERE company_id = auth.parameter('company_id')
+      - SELECT * FROM journal_entries WHERE company_id = auth.parameter('company_id')
+      - SELECT * FROM journal_lines WHERE company_id = auth.parameter('company_id')
