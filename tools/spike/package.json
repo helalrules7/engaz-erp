@@ -1,0 +1,23 @@
+{
+  "name": "@alatif/spike",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "converge": "tsx --env-file=../../infra/dev/.env src/converge.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@alatif/data": "workspace:*",
+    "@alatif/db": "workspace:*",
+    "@alatif/domain": "workspace:*",
+    "@powersync/node": "^1.3.1",
+    "better-sqlite3": "^13.2.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15"
+  }
+}
