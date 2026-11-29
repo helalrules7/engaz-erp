@@ -35,11 +35,18 @@ export async function issueAccessToken(cfg: TokenConfig, claims: AccessClaims, n
 }
 
 export async function verifyAccessToken(cfg: TokenConfig, token: string): Promise<AccessClaims> {
-  const { payload } = await jwtVerify(token, base64url.decode(cfg.jwtSecretB64Url), {
-    audience: cfg.jwtAudience,
-    algorithms: ['HS256'],
-    requiredClaims: ['exp', 'sub'],
-  });
+  let payload;
+  try {
+    const result = await jwtVerify(token, base64url.decode(cfg.jwtSecretB64Url), {
+      audience: cfg.jwtAudience,
+      algorithms: ['HS256'],
+      requiredClaims: ['exp', 'sub'],
+    });
+    if (result.protectedHeader.kid !== ACCESS_TOKEN_KID) throw new HttpError(401, 'invalid_token');
+    payload = result.payload;
+  } catch {
+    throw new HttpError(401, 'invalid_token');
+  }
   const { sub, company_id, device_id, role, project_ids } = payload;
   if (!isUuid(sub) || !isUuid(company_id) || !isUuid(device_id) || !isRole(role)) throw new HttpError(401, 'invalid_token');
   if (!Array.isArray(project_ids) || !project_ids.every(isUuid)) throw new HttpError(401, 'invalid_token');
