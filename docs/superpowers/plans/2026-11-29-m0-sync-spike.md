@@ -6,7 +6,7 @@
 
 **Architecture:** monorepo بـ pnpm + Turborepo. قواعد المحاسبة (الفلوس، الترقيم، الترحيل) في `packages/domain` كدوال صافية بتشتغل على الجهاز والسيرفر. الجهاز بيكتب في SQLite محلي مشفّر عن طريق PowerSync، وطابور الرفع بيروح لـ `POST /api/sync/upload` في Fastify، والسيرفر بيعيد حساب القيد ومابيرفضش أي بيانات (بيحجز المخالف ويرد 2xx). PowerSync بيرجّع البيانات للأجهزة بـ Sync Streams حسب `company_id` في التوكن.
 
-**Tech Stack:** Node 24، pnpm، Turborepo، TypeScript strict، Vitest، fast-check، decimal.js، uuid، @noble/ciphers، Fastify، jose، zod، Drizzle ORM + drizzle-kit، node-postgres، Testcontainers، PostgreSQL 18، PowerSync Service (`journeyapps/powersync-service`)، `@powersync/common` و`node` و`web` و`react-native` و`react`، Expo SDK 58 + Expo Router، OP-SQLite (SQLCipher)، Electron، HestiaCP + nginx + Cloudflare على السيرفر.
+**Tech Stack:** Node 24، pnpm، Turborepo، TypeScript strict، Vitest، fast-check، decimal.js، uuid، @noble/ciphers، Fastify، jose، zod، Drizzle ORM + drizzle-kit، node-postgres، Testcontainers، PostgreSQL 18، PowerSync Service (`journeyapps/powersync-service`)، `@powersync/common` و`node` و`web` و`react-native` و`react`، Expo SDK 58 + Expo Router، OP-SQLite (SQLCipher)، Electron، ولوحة التحكم + nginx + Cloudflare على السيرفر المشترك الحالي (التفاصيل في `SERVER.md` المحلي).
 
 **Spec:** `docs/superpowers/specs/2026-11-29-contracting-erp-design.md` · **Roadmap:** `docs/superpowers/plans/2026-11-29-roadmap.md`
 
@@ -3827,7 +3827,14 @@ git commit -m "feat(desktop): Electron shell serving the web build on a fixed lo
 
 ### Task 15: الـ staging على `fin.ahmedhelal.dev`
 
-> **قيم السيرفر:** `<hestia-user>` و`<backup-dir>` و`<other-site-1>` و`<other-site-2>` (والمواقع التانية اللي على نفس السيرفر) بتيجي من ملف `SERVER.md` المحلي، وهو مستثنى من git، زي عنوان السيرفر ومسار المفتاح بالظبط. الـ repo عام، فالقيم الحقيقية مابتتكتبش هنا.
+> **قيم السيرفر:** السيرفر هو السيرفر المشترك الحالي (التفاصيل في `SERVER.md` المحلي)، وعليه لوحة تحكم بتدير الدومينات وشهادات HTTPS وnginx. الأماكن دي في الأوامر بتتملى من `SERVER.md`، وهو مستثنى من git زي مسار المفتاح بالظبط:
+> - `<ssh-user>@<server>`: مستخدم SSH وعنوان السيرفر (قيمة `ENGAZ_SERVER`).
+> - `<panel-bin>/`: فولدر أوامر لوحة التحكم (CLI).
+> - `<panel-user>`: مستخدم لوحة التحكم اللي الدومين بيتضاف تحته.
+> - `<backup-dir>`: فولدر النسخ الاحتياطية.
+> - `<other-site-1>` و`<other-site-2>`: مواقع تانية على نفس السيرفر، بنتأكد إنها لسه شغالة.
+>
+> الـ repo عام، فالقيم الحقيقية مابتتكتبش هنا.
 
 **Files:**
 - Create: `.dockerignore`، `infra/staging/docker-compose.yaml`، `infra/staging/.env.example`، `infra/staging/api.Dockerfile`
@@ -4014,24 +4021,24 @@ git commit -m "chore(infra): add staging stack for fin.ahmedhelal.dev"
 
 القيم من `SERVER.md` (الملف ده مش في git):
 ```bash
-export ENGAZ_SERVER='root@<IP من SERVER.md>'
+export ENGAZ_SERVER='<ssh-user>@<server>'
 export ENGAZ_SSH_KEY="<مسار مفتاح SSH من SERVER.md>"
 SSH="ssh -i $ENGAZ_SSH_KEY $ENGAZ_SERVER"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-$SSH "mkdir -p <backup-dir>/engaz && tar czf <backup-dir>/engaz/nginx-hestia-before-$STAMP.tgz /etc/nginx /home/<hestia-user>/conf/web && ls -la <backup-dir>/engaz/"
+$SSH "mkdir -p <backup-dir>/engaz && tar czf <backup-dir>/engaz/nginx-panel-before-$STAMP.tgz /etc/nginx /home/<panel-user>/conf/web && ls -la <backup-dir>/engaz/"
 ```
-Expected: ملف `nginx-hestia-before-<STAMP>.tgz` حجمه أكبر من صفر.
+Expected: ملف `nginx-panel-before-<STAMP>.tgz` حجمه أكبر من صفر.
 
-- [ ] **Step 3: ضيف الدومين في Hestia وفعّل HTTPS**
+- [ ] **Step 3: ضيف الدومين في لوحة التحكم وفعّل HTTPS**
 
 Run:
 ```bash
-$SSH "/usr/local/hestia/bin/v-add-web-domain <hestia-user> fin.ahmedhelal.dev"
-$SSH "/usr/local/hestia/bin/v-delete-web-domain-alias <hestia-user> fin.ahmedhelal.dev www.fin.ahmedhelal.dev || true"
-$SSH "/usr/local/hestia/bin/v-add-letsencrypt-domain <hestia-user> fin.ahmedhelal.dev"
+$SSH "<panel-bin>/v-add-web-domain <panel-user> fin.ahmedhelal.dev"
+$SSH "<panel-bin>/v-delete-web-domain-alias <panel-user> fin.ahmedhelal.dev www.fin.ahmedhelal.dev || true"
+$SSH "<panel-bin>/v-add-letsencrypt-domain <panel-user> fin.ahmedhelal.dev"
 curl -sI https://fin.ahmedhelal.dev/ | head -1
 ```
-Expected: آخر أمر بيطبع `HTTP/2 200` (صفحة Hestia الافتراضية).
+Expected: آخر أمر بيطبع `HTTP/2 200` (صفحة لوحة التحكم الافتراضية).
 لو Let's Encrypt فشل بسبب Cloudflare: **وقّف وابعت لأحمد** يخلي سجل `fin` في Cloudflare "DNS only" مؤقتاً، وبعدين أعد الأمر التالت، ورجّع الـ proxy تاني.
 
 - [ ] **Step 4: ارفع الكود وشغّل الـ stack**
@@ -4039,7 +4046,7 @@ Expected: آخر أمر بيطبع `HTTP/2 200` (صفحة Hestia الافترا�
 Run:
 ```bash
 $SSH "mkdir -p /opt/engaz-staging/repo"
-rsync -az --delete --exclude=node_modules --exclude=.env --exclude-from=.dockerignore -e "ssh -i $ENGAZ_SSH_KEY" ./ "$ENGAZ_SERVER:/opt/engaz-staging/repo/"
+rsync -az --delete --exclude=node_modules --include=.env.example --exclude=.env --exclude='.env.*' --exclude-from=.dockerignore -e "ssh -i $ENGAZ_SSH_KEY" ./ "$ENGAZ_SERVER:/opt/engaz-staging/repo/"
 $SSH 'cd /opt/engaz-staging/repo/infra/staging && test -f .env || { cp .env.example .env &&
   sed -i "s|^PG_PASSWORD=.*|PG_PASSWORD=$(openssl rand -hex 16)|" .env &&
   sed -i "s|^PG_STORAGE_PASSWORD=.*|PG_STORAGE_PASSWORD=$(openssl rand -hex 16)|" .env &&
@@ -4064,8 +4071,8 @@ Expected: `migrations applied` و`dev periods seeded`.
 Run:
 ```bash
 scp -i "$ENGAZ_SSH_KEY" infra/staging/nginx/engaz-upgrade-map.conf "$ENGAZ_SERVER:/etc/nginx/conf.d/engaz-upgrade-map.conf"
-scp -i "$ENGAZ_SSH_KEY" infra/staging/nginx/engaz-locations.conf "$ENGAZ_SERVER:/home/<hestia-user>/conf/web/fin.ahmedhelal.dev/nginx.ssl.conf_engaz"
-scp -i "$ENGAZ_SSH_KEY" infra/staging/nginx/engaz-locations.conf "$ENGAZ_SERVER:/home/<hestia-user>/conf/web/fin.ahmedhelal.dev/nginx.conf_engaz"
+scp -i "$ENGAZ_SSH_KEY" infra/staging/nginx/engaz-locations.conf "$ENGAZ_SERVER:/home/<panel-user>/conf/web/fin.ahmedhelal.dev/nginx.ssl.conf_engaz"
+scp -i "$ENGAZ_SSH_KEY" infra/staging/nginx/engaz-locations.conf "$ENGAZ_SERVER:/home/<panel-user>/conf/web/fin.ahmedhelal.dev/nginx.conf_engaz"
 $SSH "nginx -t && systemctl reload nginx"
 curl -s https://fin.ahmedhelal.dev/api/health
 curl -s -o /dev/null -w '%{http_code}\n' https://fin.ahmedhelal.dev/powersync/probes/liveness
@@ -4082,9 +4089,9 @@ Run:
 DEV_SECRET=$($SSH "grep ^DEV_ROUTES_SECRET= /opt/engaz-staging/repo/infra/staging/.env | cut -d= -f2")
 (cd apps/app && EXPO_PUBLIC_API_URL=https://fin.ahmedhelal.dev EXPO_PUBLIC_POWERSYNC_URL=https://fin.ahmedhelal.dev/powersync EXPO_PUBLIC_DEV_SECRET="$DEV_SECRET" npx expo export --platform web)
 cp infra/staging/web.htaccess apps/app/dist/.htaccess
-$SSH "tar czf <backup-dir>/engaz/public_html-before-$STAMP.tgz -C /home/<hestia-user>/web/fin.ahmedhelal.dev public_html"
-rsync -az --delete -e "ssh -i $ENGAZ_SSH_KEY" apps/app/dist/ "$ENGAZ_SERVER:/home/<hestia-user>/web/fin.ahmedhelal.dev/public_html/"
-$SSH "chown -R <hestia-user>:<hestia-user> /home/<hestia-user>/web/fin.ahmedhelal.dev/public_html"
+$SSH "tar czf <backup-dir>/engaz/public_html-before-$STAMP.tgz -C /home/<panel-user>/web/fin.ahmedhelal.dev public_html"
+rsync -az --delete -e "ssh -i $ENGAZ_SSH_KEY" apps/app/dist/ "$ENGAZ_SERVER:/home/<panel-user>/web/fin.ahmedhelal.dev/public_html/"
+$SSH "chown -R <panel-user>:<panel-user> /home/<panel-user>/web/fin.ahmedhelal.dev/public_html"
 ```
 افتح `https://fin.ahmedhelal.dev` ← شاشة التجربة، واللمبة "متصل"، و"ترحيل" بيدّي رقم `PV-W..`.
 ملاحظة أمان: الـ dev secret بيبقى جوه ملف الويب، فأي حد يقدر يطلع توكن تطوير. ده مقبول في M0 لأن الـ staging فيه بيانات تجربة بس، وM1 بيبدّل التوكنات دي بدخول حقيقي.
@@ -4119,7 +4126,7 @@ git add infra/staging .dockerignore
 git commit -m "chore(infra): staging adjustments from first deploy" || echo "nothing to commit"
 ```
 
-**للرجوع (لو احتجنا):** `$SSH "cd /opt/engaz-staging/repo && $COMPOSE down"` ← `$SSH "rm /etc/nginx/conf.d/engaz-upgrade-map.conf /home/<hestia-user>/conf/web/fin.ahmedhelal.dev/nginx*_engaz && nginx -t && systemctl reload nginx"` ← `$SSH "/usr/local/hestia/bin/v-delete-web-domain <hestia-user> fin.ahmedhelal.dev"`.
+**للرجوع (لو احتجنا):** `$SSH "cd /opt/engaz-staging/repo && $COMPOSE down"` ← `$SSH "rm /etc/nginx/conf.d/engaz-upgrade-map.conf /home/<panel-user>/conf/web/fin.ahmedhelal.dev/nginx*_engaz && nginx -t && systemctl reload nginx"` ← `$SSH "<panel-bin>/v-delete-web-domain <panel-user> fin.ahmedhelal.dev"`.
 
 ---
 

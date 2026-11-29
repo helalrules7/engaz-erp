@@ -144,8 +144,8 @@ engaz/
 | الاختبارات | Vitest، fast-check، Testcontainers، Playwright، Maestro | |
 
 ### 4.3 السيرفر
-- **السيرفر:** السيرفر الحالي (Ubuntu 20.04 + HestiaCP، وnginx قدام apache). مشترك مع مواقع شغالة تانية، وطريقة الاتصال وقواعده في `SERVER.md` (ملف محلي مش في git).
-- **الدومين:** `fin.ahmedhelal.dev` ورا Cloudflare، والـ DNS جاهز. المسارات: `/` تطبيق الويب، و`/api/` الـ API، و`/powersync/` المزامنة. الـ HTTPS من Let's Encrypt عن طريق Hestia زي باقي الدومينات.
+- **السيرفر:** السيرفر المشترك الحالي (التفاصيل في `SERVER.md` المحلي، وهو مش في git). مشترك مع مواقع شغالة تانية، وطريقة الاتصال وقواعده في نفس الملف.
+- **الدومين:** `fin.ahmedhelal.dev` ورا Cloudflare، والـ DNS جاهز. المسارات: `/` تطبيق الويب، و`/api/` الـ API، و`/powersync/` المزامنة. الـ HTTPS من Let's Encrypt عن طريق لوحة التحكم زي باقي الدومينات.
 - **الخدمات:** Docker Compose project منفصل (`engaz-staging` في M0، وبعدين `engaz`)، وفيه `api` · `postgres` · `powersync` · `powersync-storage` · `minio` · `backup` (pgBackRest). كلها على `127.0.0.1` ببورتات مش مستخدمة (3110 و8110 و5442).
 - **قواعد السيرفر:** نسخة احتياطية قبل أي تعديل، وممنوع نلمس أي موقع أو كونتينر تاني، و`nginx -t` قبل أي reload.
 - **البيئات:** local (نفس الـ compose على جهاز أحمد)، وstaging ثم production على السيرفر.
@@ -504,9 +504,9 @@ https://claude.ai/artifact/NjbhgvkArLDKRwCGRmc2Mx: لوحة التحكم (غام
 ---
 
 ## 11. التشغيل والنشر
-- Docker Compose على السيرفر الحالي ورا nginx بتاع Hestia، ونفس الـ compose بيشتغل محلي.
+- Docker Compose على السيرفر الحالي ورا nginx بتاع لوحة التحكم، ونفس الـ compose بيشتغل محلي.
 - **الباك أب:** pgBackRest يومي + WAL (ترجع لأي لحظة خلال 14 يوم) على مكان تاني، ونسخة شهرية بتتحفظ سنة، والمرفقات بتتنسخ. تجربة استرجاع كل شهر.
-- **المراقبة:** Uptime Kuma + تتبع الأخطاء بـ GlitchTip (فيه نسخة شغالة على السيرفر).
+- **المراقبة:** Uptime Kuma + تتبع الأخطاء بأداة self-hosted (التفاصيل في `SERVER.md` المحلي).
 - **الديسكتوب:** ملف تسطيب Windows (electron-builder + Wine) + تحديث أوتوماتيك.
 - **الموبايل:** EAS Build لـ Android وiOS (محتاج حساب Apple Developer) + EAS Update.
 
@@ -563,4 +563,4 @@ https://claude.ai/artifact/NjbhgvkArLDKRwCGRmc2Mx: لوحة التحكم (غام
 | جهاز ضاع وعليه بيانات ماترفعتش | بيانات ضايعة وفجوة في الترقيم | تنبيه 7 أيام + ملف المزامنة + المحاسب شايف الأجهزة المتأخرة |
 | المشروع كبير على مطور واحد | تأخير | مراحل واضحة + TDD + Claude Code |
 | قوانين الضرايب بتتغير | حسابات المستخلصات | كل النسب في الإعدادات، مفيش نسبة مكتوبة في الكود |
-| السيرفر مشترك مع مواقع شغالة، وعليه Ubuntu 20.04 | أي غلطة ممكن توقع موقع تاني | compose project منفصل، وبورتات على localhost، ونسخة احتياطية قبل أي تعديل، و`nginx -t` قبل أي reload، وترقية السيرفر تتناقش قبل production |
+| السيرفر مشترك مع مواقع شغالة | أي غلطة ممكن توقع موقع تاني | compose project منفصل، وبورتات على localhost، ونسخة احتياطية قبل أي تعديل، و`nginx -t` قبل أي reload، ونظام السيرفر يتراجع قبل production |
