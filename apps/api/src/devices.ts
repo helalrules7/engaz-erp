@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { devices, type Db } from '@engaz/db';
+import { devices, withTenant, type Db } from '@engaz/db';
 import { deviceCodeFor, newId, type DeviceKind } from '@engaz/domain';
 
 export interface ActiveDevice {
@@ -9,7 +9,7 @@ export interface ActiveDevice {
 }
 
 export async function registerDevice(db: Db, input: { companyId: string; userId: string; kind: DeviceKind }): Promise<ActiveDevice> {
-  return db.transaction(async (tx) => {
+  return withTenant(db, input.companyId, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.companyId} || ':' || ${input.kind}))`);
     const rows = await tx
       .select({ count: sql<number>`count(*)::int` })
@@ -23,10 +23,12 @@ export async function registerDevice(db: Db, input: { companyId: string; userId:
 }
 
 export async function loadActiveDevice(db: Db, companyId: string, deviceId: string): Promise<ActiveDevice | null> {
-  const rows = await db
-    .select({ id: devices.id, code: devices.code, companyId: devices.companyId })
-    .from(devices)
-    .where(and(eq(devices.id, deviceId), eq(devices.companyId, companyId), isNull(devices.revokedAt)))
-    .limit(1);
-  return rows[0] ?? null;
+  return withTenant(db, companyId, async (tx) => {
+    const rows = await tx
+      .select({ id: devices.id, code: devices.code, companyId: devices.companyId })
+      .from(devices)
+      .where(and(eq(devices.id, deviceId), isNull(devices.revokedAt)))
+      .limit(1);
+    return rows[0] ?? null;
+  });
 }

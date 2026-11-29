@@ -10,7 +10,7 @@ import { syncUploadRoutes } from './routes/sync-upload';
 import { syncImportRoutes } from './routes/sync-import';
 
 export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): FastifyInstance {
-  const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 25 * 1024 * 1024 });
+  const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 25 * 1024 * 1024, trustProxy: deps.cfg.trustProxy });
   // Fastify parses text/plain by default; this API only speaks JSON, so answer 415.
   app.removeContentTypeParser('text/plain');
   void app.register(cors, { origin: true });
@@ -25,7 +25,7 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): Fa
     return reply.code(500).send({ error: 'internal_error' });
   });
   app.get('/api/health', async () => ({ ok: true }));
-  if (deps.cfg.enableDevRoutes) devTokenRoutes(app, deps);
+  if (deps.cfg.devRoutes) devTokenRoutes(app, deps);
   devicesRoutes(app, deps);
   syncUploadRoutes(app, deps);
   syncImportRoutes(app, deps);

@@ -1,18 +1,35 @@
 import { toWellFormedText } from '@engaz/domain';
 import type { QuarantineReason } from './types';
 
-function sqlState(error: unknown): string | null {
+function pgField(error: unknown, field: 'code' | 'constraint'): string | null {
   if (typeof error !== 'object' || error === null) return null;
-  const record = error as { code?: unknown; cause?: unknown };
-  if (typeof record.code === 'string') return record.code;
-  return record.cause !== undefined && record.cause !== error ? sqlState(record.cause) : null;
+  const record = error as Record<string, unknown> & { cause?: unknown };
+  if (typeof record[field] === 'string') return record[field] as string;
+  return record.cause !== undefined && record.cause !== error ? pgField(record.cause, field) : null;
+}
+
+export function sqlState(error: unknown): string | null {
+  return pgField(error, 'code');
+}
+
+/** True when any error in the cause chain is Postgres refusing a row under row-level security. */
+function isRlsRefusal(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 10 && typeof current === 'object' && current !== null; depth += 1) {
+    const message = (current as { message?: unknown }).message;
+    if (typeof message === 'string' && message.includes('row-level security')) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 /** Maps a permanent database error (bad data) to a quarantine reason; null means transient, so rethrow. */
 export function classifyDbError(error: unknown): QuarantineReason | null {
   const code = sqlState(error);
   if (code === null) return null;
-  if (code === '23505') return 'duplicate_number';
+  if (code === '23505') return pgField(error, 'constraint')?.endsWith('_pkey') ? 'id_conflict' : 'duplicate_number';
+  // Review M11: only an RLS refusal means another company's row. A missing GRANT is a server fault: 5xx, the device retries.
+  if (code === '42501') return isRlsRefusal(error) ? 'company_mismatch' : null;
   if (code.startsWith('22') || code.startsWith('23')) return 'invalid_payload';
   return null;
 }

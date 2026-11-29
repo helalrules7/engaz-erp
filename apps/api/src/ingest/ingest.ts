@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm';
-import { syncQuarantine, type Db } from '@engaz/db';
+import { syncQuarantine, withTenant, type Db, type Tx } from '@engaz/db';
 import { newId } from '@engaz/domain';
 import { crudOpSchema, type ApplyResult, type CrudOpInput, type IngestContext } from './types';
 import { classifyDbError, sanitizeForPg } from './db-errors';
-import { applyVoucherOp, type Tx } from './vouchers';
+import { applyVoucherOp } from './vouchers';
 
 async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
   switch (op.table) {
@@ -35,7 +35,7 @@ async function applyGuarded(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promis
 }
 
 export async function ingestOps(db: Db, ctx: IngestContext, ops: readonly unknown[]): Promise<{ applied: number; quarantined: number }> {
-  return db.transaction(async (tx) => {
+  return withTenant(db, ctx.companyId, async (tx) => {
     // One ingest per device at a time: a stale sync-file import must not interleave with the same device's upload.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${ctx.deviceId}))`);
     let applied = 0;

@@ -1,6 +1,8 @@
-import { compareMoney, toMoney } from '@engaz/domain';
+import { compareMoney, toMoney, type QuarantineReason } from '@engaz/domain';
 import { z } from 'zod';
 import { toWellFormedText } from './db-errors';
+
+export type { QuarantineReason };
 
 export const crudOpSchema = z.object({
   op: z.enum(['PUT', 'PATCH', 'DELETE']),
@@ -50,16 +52,5 @@ export interface IngestContext {
   deviceId: string;
   deviceCode: string;
 }
-
-export type QuarantineReason =
-  | 'invalid_payload'
-  | 'company_mismatch'
-  | 'device_mismatch'
-  | 'immutable_document'
-  | 'bad_number'
-  | 'duplicate_number'
-  | 'period_closed'
-  | 'read_only_table'
-  | 'unknown_table';
 
 export type ApplyResult = { kind: 'applied' } | { kind: 'quarantined'; reason: QuarantineReason };

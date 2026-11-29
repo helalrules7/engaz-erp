@@ -3,7 +3,7 @@ import { base64url, SignJWT } from 'jose';
 import { eq } from 'drizzle-orm';
 import { createDb, devices } from '@engaz/db';
 import { buildApp } from '../src/app';
-import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestEnv } from './helpers';
+import { registerTestDevice, startTestEnv, TEST_DEV_SECRET, testConfig, tokenFor, type TestEnv } from './helpers';
 
 let env: TestEnv;
 
@@ -23,26 +23,27 @@ describe('health', () => {
 });
 
 describe('dev token', () => {
-  it('requires x-dev-secret when a secret is configured', async () => {
-    const { db, pool } = createDb('postgres://unused:unused@127.0.0.1:1/unused');
-    const app = buildApp({ db, cfg: { ...testConfig, devRoutesSecret: 's3cret' } });
-    const payload = { userId: 'u1', companyId: '00000000-0000-4000-8000-000000000001' };
-    expect((await app.inject({ method: 'POST', url: '/api/dev/token', payload })).statusCode).toBe(401);
-    const ok = await app.inject({ method: 'POST', url: '/api/dev/token', payload, headers: { 'x-dev-secret': 's3cret' } });
-    expect(ok.statusCode).toBe(200);
+  const offlineDb = () => createDb('postgres://unused:unused@127.0.0.1:1/unused');
+  const payload = { userId: 'u1', companyId: '00000000-0000-4000-8000-000000000001' };
+
+  it('is not registered when dev routes are off', async () => {
+    const { db, pool } = offlineDb();
+    const app = buildApp({ db, cfg: { ...testConfig, devRoutes: null } });
+    expect((await app.inject({ method: 'POST', url: '/api/dev/token', payload })).statusCode).toBe(404);
     await app.close();
     await pool.end();
   });
 
-  it('rejects a wrong dev secret', async () => {
-    const { db, pool } = createDb('postgres://unused:unused@127.0.0.1:1/unused');
-    const app = buildApp({ db, cfg: { ...testConfig, devRoutesSecret: 's3cret' } });
-    const payload = { userId: 'u1', companyId: '00000000-0000-4000-8000-000000000001' };
-    for (const secret of ['wrong!', 's3cret-longer', 's']) {
-      const response = await app.inject({ method: 'POST', url: '/api/dev/token', payload, headers: { 'x-dev-secret': secret } });
+  it('always requires the x-dev-secret header', async () => {
+    const { db, pool } = offlineDb();
+    const app = buildApp({ db, cfg: testConfig });
+    for (const headers of [{}, { 'x-dev-secret': 'wrong!' }, { 'x-dev-secret': `${TEST_DEV_SECRET}x` }]) {
+      const response = await app.inject({ method: 'POST', url: '/api/dev/token', payload, headers });
       expect(response.statusCode).toBe(401);
       expect(response.json()).toEqual({ error: 'dev_secret_required' });
     }
+    const ok = await app.inject({ method: 'POST', url: '/api/dev/token', payload, headers: { 'x-dev-secret': TEST_DEV_SECRET } });
+    expect(ok.statusCode).toBe(200);
     await app.close();
     await pool.end();
   });

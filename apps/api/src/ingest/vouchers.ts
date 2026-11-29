@@ -1,9 +1,8 @@
 import { and, eq } from 'drizzle-orm';
-import { journalEntries, journalLines, paymentVouchers, periods, type Db } from '@engaz/db';
+import { journalEntries, journalLines, paymentVouchers, periods, type Tx } from '@engaz/db';
 import { formatDocNumber, postPaymentVoucher, type JournalEntry } from '@engaz/domain';
 import { voucherRowSchema, type ApplyResult, type CrudOpInput, type IngestContext, type QuarantineReason, type VoucherRow } from './types';
 
-export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 type StoredVoucher = Omit<VoucherRow, 'status'> & { status: string };
 
@@ -35,7 +34,7 @@ function sameBusinessContent(stored: StoredVoucher, incoming: VoucherRow): boole
   return fields.every((field) => String(stored[field] ?? '') === String(incoming[field] ?? ''));
 }
 
-async function upsertVoucher(tx: Tx, id: string, row: VoucherRow, quarantineReason: QuarantineReason | null): Promise<void> {
+async function upsertVoucher(tx: Tx, id: string, row: VoucherRow, quarantineReason: QuarantineReason | null, exists: boolean): Promise<void> {
   const fields = {
     companyId: row.company_id,
     deviceId: row.device_id,
@@ -50,11 +49,12 @@ async function upsertVoucher(tx: Tx, id: string, row: VoucherRow, quarantineReas
     memo: row.memo,
     quarantineReason,
   };
+  if (!exists) {
+    await tx.insert(paymentVouchers).values({ id, ...fields });
+    return;
+  }
   // Only a row still in draft may be overwritten; a posted or quarantined row is final.
-  await tx
-    .insert(paymentVouchers)
-    .values({ id, ...fields })
-    .onConflictDoUpdate({ target: paymentVouchers.id, set: fields, setWhere: eq(paymentVouchers.status, 'draft') });
+  await tx.update(paymentVouchers).set(fields).where(and(eq(paymentVouchers.id, id), eq(paymentVouchers.status, 'draft')));
 }
 
 async function insertEntry(tx: Tx, companyId: string, entry: JournalEntry): Promise<void> {
@@ -105,13 +105,13 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
   }
 
   if (row.status === 'draft') {
-    await upsertVoucher(tx, op.id, { ...row, doc_number: null, seq: null }, null);
+    await upsertVoucher(tx, op.id, { ...row, doc_number: null, seq: null }, null, existing !== null);
     return { kind: 'applied' };
   }
 
   const [year, month] = row.doc_date.split('-').map(Number) as [number, number];
   if (row.seq === null || row.doc_number !== formatDocNumber('PV', ctx.deviceCode, year, row.seq)) {
-    await upsertVoucher(tx, op.id, { ...row, doc_number: null }, 'bad_number');
+    await upsertVoucher(tx, op.id, { ...row, doc_number: null }, 'bad_number', existing !== null);
     return { kind: 'quarantined', reason: 'bad_number' };
   }
 
@@ -121,7 +121,7 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
     .where(and(eq(paymentVouchers.companyId, ctx.companyId), eq(paymentVouchers.docNumber, row.doc_number)))
     .limit(1);
   if (duplicate && duplicate.id !== op.id) {
-    await upsertVoucher(tx, op.id, { ...row, doc_number: null }, 'duplicate_number');
+    await upsertVoucher(tx, op.id, { ...row, doc_number: null }, 'duplicate_number', existing !== null);
     return { kind: 'quarantined', reason: 'duplicate_number' };
   }
 
@@ -131,11 +131,11 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
     .where(and(eq(periods.companyId, ctx.companyId), eq(periods.year, year), eq(periods.month, month)))
     .limit(1);
   if (period?.status === 'closed') {
-    await upsertVoucher(tx, op.id, row, 'period_closed');
+    await upsertVoucher(tx, op.id, row, 'period_closed', existing !== null);
     return { kind: 'quarantined', reason: 'period_closed' };
   }
 
-  await upsertVoucher(tx, op.id, row, null);
+  await upsertVoucher(tx, op.id, row, null, existing !== null);
   const entry = postPaymentVoucher({
     id: op.id,
     docDate: row.doc_date,

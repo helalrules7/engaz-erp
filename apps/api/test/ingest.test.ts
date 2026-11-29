@@ -225,7 +225,8 @@ describe('sync upload', () => {
     expect(row?.companyId).toBe(DEV_COMPANY_ID);
     expect(row?.amount).toBe('48600.00');
     const rows = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, id));
-    expect(rows.map((r) => r.reason)).toEqual(['company_mismatch']);
+    // RLS hides company A's row, so the insert hits the primary key: the id belongs to a row this company cannot see.
+    expect(rows.map((r) => r.reason)).toEqual(['id_conflict']);
   });
 
   it('quarantines a null op and still applies the rest of the batch', async () => {
