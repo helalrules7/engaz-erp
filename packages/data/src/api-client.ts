@@ -92,20 +92,55 @@ export function toApiError(status: number, text: string, retryAfter?: string | n
   return new ApiError(status, typeof body.error === 'string' ? body.error : 'http_error', body, parseRetryAfter(retryAfter));
 }
 
+/** The server did not answer in time. Not an ApiError, so the session layer treats it as transient (no sign-out). */
+export class RequestTimeoutError extends Error {
+  override name = 'RequestTimeoutError';
+
+  constructor(readonly timeoutMs: number) {
+    super(`No answer from the server within ${timeoutMs} ms`);
+  }
+}
+
+/** Long enough for a slow mobile link; short enough that a hung refresh cannot hold the engaz-refresh lock for good. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
 type Method = 'GET' | 'POST' | 'PUT';
 
-export function createApiClient(baseUrl: string, options: { devSecret?: string | null; fetchImpl?: typeof fetch } = {}) {
+export function createApiClient(baseUrl: string, options: { devSecret?: string | null; fetchImpl?: typeof fetch; timeoutMs?: number } = {}) {
   const fetchImpl = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
-  async function send<T>(method: Method, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  async function request<T>(signal: AbortSignal, method: Method, path: string, body: unknown, headers: Record<string, string>): Promise<T> {
     const response = await fetchImpl(`${baseUrl}${path}`, {
       method,
       headers: body === undefined ? headers : { 'content-type': 'application/json', ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal,
     });
     const text = await response.text();
     if (!response.ok) throw toApiError(response.status, text, response.headers.get('retry-after'));
     return (text ? JSON.parse(text) : {}) as T;
+  }
+
+  /**
+   * AbortController + setTimeout rather than AbortSignal.timeout, which React Native does not have everywhere. The race
+   * settles even when a fetch implementation ignores the abort signal.
+   */
+  async function send<T>(method: Method, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const error = new RequestTimeoutError(timeoutMs);
+        controller.abort(error);
+        reject(error);
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([request<T>(controller.signal, method, path, body, headers), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   const bearer = (token: string) => ({ authorization: `Bearer ${token}` });

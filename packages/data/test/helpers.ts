@@ -6,10 +6,11 @@ import { AppSchema } from '@engaz/db/client-schema';
 import { DEV_COMPANY_ID } from '@engaz/domain';
 import { saveLocalDevice } from '../src/device';
 
-export async function openTestDb(): Promise<PowerSyncDatabase> {
+/** A fresh database in a new temp folder, or the one already in dbLocation (to reopen it). */
+export async function openTestDb(dbLocation = mkdtempSync(join(tmpdir(), 'engaz-ps-'))): Promise<PowerSyncDatabase> {
   const db = new PowerSyncDatabase({
     schema: AppSchema,
-    database: { dbFilename: 'test.db', dbLocation: mkdtempSync(join(tmpdir(), 'engaz-ps-')) },
+    database: { dbFilename: 'test.db', dbLocation },
   });
   await db.init();
   return db;

@@ -1,5 +1,5 @@
 import type { AbstractPowerSyncDatabase, Transaction } from '@powersync/common';
-import { effectiveApprovalLimit, isRole, newId, type Principal, type Role, type RoleApprovalLimits } from '@engaz/domain';
+import { effectiveApprovalLimit, hasProjectScope, isRole, newId, type Principal, type Role, type RoleApprovalLimits } from '@engaz/domain';
 import type { LoginResponse, RefreshResponse } from './api-client';
 import { requireLocalDevice, writeLocalDevice, type LocalDevice } from './device';
 
@@ -106,7 +106,7 @@ export async function completeLogin(db: AbstractPowerSyncDatabase, apiUrl: strin
       projectIds: response.user.projectIds,
       refreshToken: response.refreshToken,
       refreshExpiresAt: response.refreshExpiresAt,
-      apiUrl,
+      apiUrl: normalizeApiUrl(apiUrl),
     });
   });
   return device;
@@ -135,27 +135,39 @@ function roleLimitsFromRow(row: CompanyLimitsRow): RoleApprovalLimits | null {
 }
 
 /**
- * Who is acting on this device, offline: the last profile the server sent. Once this user's row and the company row
- * have synced, the approval limit comes from them, so a change by the owner reaches the device without a new login
- * (A10). Ingest re-checks everything on upload.
+ * Who is acting on this device, offline: the last profile the server sent, narrowed by what has synced since, so a
+ * change by the owner reaches the device without a new login and stale session claims never widen permissions (A10).
+ * - Once this user's row has synced, its role wins, and the limit is computed for that role.
+ * - The limit comes from the user row and the company row once both are here. A changed role with no company row yet
+ *   gets only the user's own override (or 0.00), never the old role's limit.
+ * - An engineer keeps only the session projects that the synced user_projects links still grant. The `self` stream
+ *   brings the user row and its links in the same checkpoint, so a synced user row with no links means no projects.
+ * Ingest re-checks everything on upload.
  */
 export async function getLocalPrincipal(db: AbstractPowerSyncDatabase): Promise<Principal> {
   const [device, session] = await Promise.all([requireLocalDevice(db), getSession(db)]);
   if (!session) throw new NotSignedInError('This installation has no signed-in user');
-  const [user, company] = await Promise.all([
-    db.getOptional<{ approval_limit: string | null }>('SELECT approval_limit FROM users WHERE id = ?', [session.userId]),
+  const [user, company, links] = await Promise.all([
+    db.getOptional<{ role: string; approval_limit: string | null }>('SELECT role, approval_limit FROM users WHERE id = ?', [session.userId]),
     db.getOptional<CompanyLimitsRow>(
       'SELECT approval_limit_accountant, approval_limit_treasurer, approval_limit_storekeeper, approval_limit_engineer, approval_limits_set_at FROM companies WHERE id = ?',
       [session.companyId],
     ),
+    db.getAll<{ project_id: string }>('SELECT project_id FROM user_projects WHERE user_id = ?', [session.userId]),
   ]);
-  const approvalLimit = user && company ? effectiveApprovalLimit(session.role, user.approval_limit, roleLimitsFromRow(company)) : session.approvalLimit;
+  const role = user && isRole(user.role) ? user.role : session.role;
+  const approvalLimit =
+    user && (company || role !== session.role)
+      ? effectiveApprovalLimit(role, user.approval_limit, company ? roleLimitsFromRow(company) : null)
+      : session.approvalLimit;
+  const granted = new Set(links.map((link) => link.project_id));
+  const projectIds = user && hasProjectScope(role) ? session.projectIds.filter((id) => granted.has(id)) : session.projectIds;
   return {
     userId: session.userId,
     companyId: session.companyId,
     deviceId: device.deviceId,
-    role: session.role,
-    projectIds: session.projectIds,
+    role,
+    projectIds,
     approvalLimit,
   };
 }

@@ -22,10 +22,14 @@ function webRefreshLock(): RefreshLock | null {
 }
 
 export interface TokenManager {
-  /** A valid access token; refreshes (once, for all concurrent callers) when less than a minute is left. */
+  /**
+   * A valid access token; refreshes (once, for all concurrent callers) when less than a minute is left.
+   * After an auth failure was reported, rejects with the same error without asking the server, until setInitial.
+   */
   getAccessToken(): Promise<string>;
+  /** Starts from the tokens of a fresh login, and clears a latched auth failure. */
   setInitial(tokens: { accessToken: string; accessExpiresAt: string }): void;
-  /** Reacts to an API refusal; returns true when it was an auth failure the app must act on. */
+  /** Reacts to an API refusal; returns true when it was an auth failure the app must act on (and latches it). */
   handleApiError(error: unknown): boolean;
 }
 
@@ -44,22 +48,23 @@ export function createTokenManager(options: TokenManagerOptions): TokenManager {
   const now = options.now ?? Date.now;
   let access: { token: string; expiresAt: number } | null = null;
   let inflight: Promise<string> | null = null;
+  /** The error behind a reported auth failure: getAccessToken rejects with it, locally, until setInitial. */
+  let latched: { error: unknown } | null = null;
 
   const lock = options.lock ?? webRefreshLock();
 
+  function report(failure: AuthFailure, error: unknown): true {
+    latched = { error };
+    options.onAuthFailure(failure);
+    return true;
+  }
+
   function handleApiError(error: unknown): boolean {
     if (!(error instanceof ApiError)) return false; // offline or a server fault: keep working, retry later
-    if (error.status === 403 && error.code === 'device_revoked') {
-      options.onAuthFailure({ kind: 'device_revoked', wipe: error.body.wipe === true });
-      return true;
-    }
-    if (error.status === 403 && error.code === 'device_not_found') {
-      options.onAuthFailure({ kind: 'device_unknown' });
-      return true;
-    }
+    if (error.status === 403 && error.code === 'device_revoked') return report({ kind: 'device_revoked', wipe: error.body.wipe === true }, error);
+    if (error.status === 403 && error.code === 'device_not_found') return report({ kind: 'device_unknown' }, error);
     if ((error.status === 403 && error.code === 'user_disabled') || (error.status === 401 && error.code === 'invalid_refresh')) {
-      options.onAuthFailure({ kind: 'signed_out', reason: error.code });
-      return true;
+      return report({ kind: 'signed_out', reason: error.code }, error);
     }
     return false;
   }
@@ -72,8 +77,9 @@ export function createTokenManager(options: TokenManagerOptions): TokenManager {
   async function refreshOnce(): Promise<string> {
     const [device, session] = await Promise.all([requireLocalDevice(options.db), getSession(options.db)]);
     if (!session) {
-      options.onAuthFailure({ kind: 'signed_out', reason: 'no_session' });
-      throw new NotSignedInError('No session to refresh');
+      const error = new NotSignedInError('No session to refresh');
+      report({ kind: 'signed_out', reason: 'no_session' }, error);
+      throw error;
     }
     try {
       const response = await options.api.refresh(session.refreshToken, device.deviceId);
@@ -88,9 +94,11 @@ export function createTokenManager(options: TokenManagerOptions): TokenManager {
 
   return {
     setInitial(tokens) {
+      latched = null;
       access = { token: tokens.accessToken, expiresAt: Date.parse(tokens.accessExpiresAt) };
     },
     async getAccessToken() {
+      if (latched) throw latched.error;
       if (access && access.expiresAt - now() > REFRESH_MARGIN_MS) return access.token;
       inflight ??= refreshNow().finally(() => {
         inflight = null;

@@ -9,14 +9,38 @@ export class PendingWorkError extends Error {
   }
 }
 
+/** powersync_clear flags as disconnectAndClear builds them: bit 1 = clearLocal (local-only tables too); bit 2 = soft, unused. */
+const CLEAR_LOCAL = 1;
+
 /**
  * Spec 5.12 remote wipe and sign-out: deletes synced rows, the upload queue and every local-only table
  * (device, session, counters, PIN). The app then forgets the database key, so the file cannot be read again.
  * Refuses while ops wait to upload unless the caller passes discardPending: true, which the app does only after the
  * user exported a sync file and confirmed, or for the owner's revoke + wipe (A6).
+ *
+ * Does what db.disconnectAndClear({ clearLocal: true }) does (disconnect, `SELECT powersync_clear(1)` in a write
+ * transaction, re-read the offline sync status), but counts ps_crud inside that same write transaction, so an op
+ * written while sync shuts down is refused, not wiped. If that late check refuses, sync stays disconnected: the caller
+ * reconnects once the user has dealt with the pending work.
  */
 export async function wipeLocalData(db: AbstractPowerSyncDatabase, options: { discardPending?: boolean } = {}): Promise<void> {
-  const pending = (await db.getUploadQueueStats()).count;
-  if (pending > 0 && options.discardPending !== true) throw new PendingWorkError(pending);
-  await db.disconnectAndClear({ clearLocal: true });
+  const discard = options.discardPending === true;
+  const queued = (await db.getUploadQueueStats()).count; // fast refusal, before touching the connection
+  if (queued > 0 && !discard) throw new PendingWorkError(queued);
+  await db.disconnect();
+  await db.writeTransaction(async (tx) => {
+    const { pending } = await tx.get<{ pending: number }>('SELECT count(*) AS pending FROM ps_crud');
+    if (pending > 0 && !discard) throw new PendingWorkError(pending);
+    await tx.execute('SELECT powersync_clear(?)', [CLEAR_LOCAL]);
+  });
+  await resetSyncStatus(db);
+}
+
+/**
+ * disconnectAndClear's last step: re-reads powersync_offline_sync_status() so currentStatus stops reporting the
+ * cleared data as synced. The SDK keeps resolveOfflineSyncStatus protected (every platform database has it, from
+ * BasePowerSyncDatabase), so it is reached through a narrow structural type.
+ */
+async function resetSyncStatus(db: AbstractPowerSyncDatabase): Promise<void> {
+  await (db as unknown as { resolveOfflineSyncStatus?: () => Promise<void> }).resolveOfflineSyncStatus?.();
 }

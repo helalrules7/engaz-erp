@@ -1,7 +1,10 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { PowerSyncDatabase } from '@powersync/node';
-import { DEV_COMPANY_ID, newId } from '@engaz/domain';
+import { DEV_COMPANY_ID, newId, syncScopeFor, type Role } from '@engaz/domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, createApiClient, type LoginResponse } from '../src/api-client';
+import { ApiError, createApiClient, RequestTimeoutError, type LoginResponse } from '../src/api-client';
 import { EngazConnector } from '../src/connector';
 import { getLocalDevice } from '../src/device';
 import { completeLogin, getLocalPrincipal, getSession, normalizeApiUrl } from '../src/session';
@@ -33,7 +36,9 @@ const json = (status: number, body: unknown) => new Response(status === 204 ? nu
 let db: PowerSyncDatabase | undefined;
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   await db?.close();
   db = undefined;
 });
@@ -74,6 +79,72 @@ describe('completeLogin', () => {
     expect((await getLocalPrincipal(db)).approvalLimit).toBe('20000.00');
     await db.execute('UPDATE users SET approval_limit = ? WHERE id = ?', ['750.00', login.user.id]);
     expect((await getLocalPrincipal(db)).approvalLimit).toBe('750.00');
+  });
+
+  it('stores the API URL normalized, so a later startup compares like with like', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'HTTP://API.Test:80/', login);
+    expect((await getSession(db))?.apiUrl).toBe('http://api.test');
+  });
+});
+
+describe('getLocalPrincipal once the user row has synced', () => {
+  const roleLimits = ['100000.00', '20000.00', '0.00', '5000.00'] as const;
+  const syncCompany = (target: PowerSyncDatabase, limits: readonly string[] | null) =>
+    target.execute(
+      `INSERT INTO companies (id, name, approval_limit_accountant, approval_limit_treasurer, approval_limit_storekeeper, approval_limit_engineer, approval_limits_set_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [DEV_COMPANY_ID, 'dev', ...(limits ?? [null, null, null, null]), limits ? '2026-11-29T08:00:00.000Z' : null, '2026-11-01T00:00:00.000Z'],
+    );
+  const syncUser = (target: PowerSyncDatabase, role: Role) =>
+    target.execute('INSERT INTO users (id, company_id, email, display_name, role, sync_scope, approval_limit, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)', [
+      login.user.id,
+      DEV_COMPANY_ID,
+      'u@engaz.test',
+      'u',
+      role,
+      syncScopeFor(role),
+      '2026-11-01T00:00:00.000Z',
+    ]);
+  const syncProjectLink = (target: PowerSyncDatabase, projectId: string) =>
+    target.execute('INSERT INTO user_projects (id, company_id, user_id, project_id) VALUES (?, ?, ?, ?)', [newId(), DEV_COMPANY_ID, login.user.id, projectId]);
+  const asTreasurer: LoginResponse = { ...login, user: { ...login.user, role: 'treasurer', approvalLimit: '20000.00', projectIds: [] } };
+
+  it('uses the synced role, and the limit of that role, over a wider role the session still claims', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', asTreasurer);
+    await syncUser(db, 'engineer');
+    expect(await getLocalPrincipal(db)).toMatchObject({ role: 'engineer', approvalLimit: '0.00' });
+    await syncCompany(db, roleLimits);
+    expect(await getLocalPrincipal(db)).toMatchObject({ role: 'engineer', approvalLimit: '5000.00' });
+  });
+
+  it('keeps only the session projects that the synced links still grant an engineer, and the session list before they sync', async () => {
+    db = await openTestDb();
+    const [kept, dropped, added] = ['0193a0c4-0000-7000-8000-0000000000a1', '0193a0c4-0000-7000-8000-0000000000a2', '0193a0c4-0000-7000-8000-0000000000a3'];
+    await completeLogin(db, 'http://api.test', { ...login, user: { ...login.user, projectIds: [kept, dropped] } });
+    expect((await getLocalPrincipal(db)).projectIds).toEqual([kept, dropped]);
+    await syncUser(db, 'engineer');
+    expect((await getLocalPrincipal(db)).projectIds).toEqual([]);
+    await syncProjectLink(db, kept);
+    await syncProjectLink(db, added);
+    expect((await getLocalPrincipal(db)).projectIds).toEqual([kept]);
+  });
+
+  it('gives a non-owner 0.00 once the company row has synced without limits', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', asTreasurer);
+    await syncCompany(db, null);
+    await syncUser(db, 'treasurer');
+    expect((await getLocalPrincipal(db)).approvalLimit).toBe('0.00');
+  });
+
+  it('gives the owner no limit', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', { ...login, user: { ...login.user, role: 'owner', approvalLimit: null, projectIds: [] } });
+    await syncCompany(db, roleLimits);
+    await syncUser(db, 'owner');
+    expect(await getLocalPrincipal(db)).toMatchObject({ role: 'owner', approvalLimit: null });
   });
 });
 
@@ -154,6 +225,64 @@ describe('token manager', () => {
     const tokens = createTokenManager({ db, api, onAuthFailure: (failure) => failures.push(failure) });
     await expect(tokens.getAccessToken()).rejects.toThrow('HTTP 401: invalid_refresh');
     expect(failures).toEqual([{ kind: 'signed_out', reason: 'invalid_refresh' }]);
+  });
+
+  it('latches a definitive failure: later calls reject locally, without the server or a second report, until setInitial', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', login);
+    const failures: AuthFailure[] = [];
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json(401, { error: 'invalid_refresh' }));
+    const tokens = createTokenManager({ db, api: createApiClient('http://api.test', { fetchImpl }), onAuthFailure: (failure) => failures.push(failure) });
+    const first = await tokens.getAccessToken().catch((caught: unknown) => caught);
+    const second = await tokens.getAccessToken().catch((caught: unknown) => caught);
+    expect(first).toMatchObject({ status: 401, code: 'invalid_refresh' });
+    expect(second).toBe(first);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(failures).toEqual([{ kind: 'signed_out', reason: 'invalid_refresh' }]);
+    tokens.setInitial(login);
+    expect(await tokens.getAccessToken()).toBe('access-1');
+  });
+
+  it('latches a failure reported from an API refusal too, so a still-valid cached token is not handed out', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', login);
+    const failures: AuthFailure[] = [];
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json(500, { error: 'internal_error' }));
+    const tokens = createTokenManager({ db, api: createApiClient('http://api.test', { fetchImpl }), onAuthFailure: (failure) => failures.push(failure) });
+    tokens.setInitial(login);
+    const revoked = new ApiError(403, 'device_revoked', { error: 'device_revoked', wipe: true });
+    expect(tokens.handleApiError(revoked)).toBe(true);
+    await expect(tokens.getAccessToken()).rejects.toBe(revoked);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(failures).toEqual([{ kind: 'device_revoked', wipe: true }]);
+  });
+
+  it('gives up on a hung refresh after the request timeout, as a transient failure, and frees the refresh lock', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', login);
+    let chain: Promise<unknown> = Promise.resolve();
+    const lock: RefreshLock = {
+      run<T>(fn: () => Promise<T>): Promise<T> {
+        const next = chain.then(fn);
+        chain = next.catch(() => undefined);
+        return next;
+      },
+    };
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal);
+      if (signals.length === 1) return new Promise<Response>(() => undefined); // never answers, ignores the signal
+      return json(200, { ...login, accessToken: 'access-2', refreshToken: 'refresh-2', accessExpiresAt: new Date(Date.now() + 900_000).toISOString() });
+    });
+    const failures: AuthFailure[] = [];
+    const tokens = createTokenManager({ db, api: createApiClient('http://api.test', { fetchImpl, timeoutMs: 50 }), onAuthFailure: (failure) => failures.push(failure), lock });
+    const error = await tokens.getAccessToken().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(RequestTimeoutError);
+    expect(tokens.handleApiError(error)).toBe(false);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(failures).toEqual([]);
+    expect((await getSession(db))?.refreshToken).toBe('refresh-1');
+    expect(await tokens.getAccessToken()).toBe('access-2');
   });
 
   it.each([
@@ -246,6 +375,21 @@ describe('api client', () => {
     const error = await api.login('x@engaz.test', 'p', { kind: 'web', deviceId: 'd' }).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ status: 403, code: 'device_revoked', body: { wipe: false, dbKeyEscrowHex: 'ab' }, retryAfterSeconds: 1 });
   });
+
+  it('times a request out after 15 seconds by default', async () => {
+    vi.useFakeTimers();
+    const api = createApiClient('http://api.test', { fetchImpl: () => new Promise<Response>(() => undefined) });
+    let settled: unknown = 'pending';
+    const refresh = api.refresh('r', 'd').then(
+      () => 'resolved',
+      (caught: unknown) => caught,
+    );
+    void refresh.then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(settled).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await refresh).toBeInstanceOf(RequestTimeoutError);
+  });
 });
 
 describe('connector', () => {
@@ -288,6 +432,52 @@ describe('wipeLocalData', () => {
     expect(refused).toBeInstanceOf(PendingWorkError);
     expect((refused as PendingWorkError).pending).toBe(pending);
     expect((await db.getUploadQueueStats()).count).toBe(pending);
+    expect(await getLocalDevice(db)).not.toBeNull();
+  });
+
+  const insertPeriod = (target: PowerSyncDatabase, id: string) =>
+    target.execute("INSERT INTO periods (id, company_id, year, month, status) VALUES (?, ?, 2026, 12, 'open')", [id, DEV_COMPANY_ID]);
+
+  /** A write that lands while sync shuts down: after the fast pre-check, before the clear. */
+  function writeDuringDisconnect(target: PowerSyncDatabase, periodId: string): void {
+    const disconnect = target.disconnect.bind(target);
+    vi.spyOn(target, 'disconnect').mockImplementation(async () => {
+      await insertPeriod(target, periodId);
+      await disconnect();
+    });
+  }
+
+  it('checks the queue again under the write lock, so an op written while sync disconnects is not wiped', async () => {
+    db = await openRegisteredDb();
+    const periodId = newId();
+    writeDuringDisconnect(db, periodId);
+    expect((await db.getUploadQueueStats()).count).toBe(0);
+    const refused = await wipeLocalData(db).catch((caught: unknown) => caught);
+    expect(refused).toBeInstanceOf(PendingWorkError);
+    expect((refused as PendingWorkError).pending).toBe(1);
+    expect((await db.getUploadQueueStats()).count).toBe(1);
+    expect(await db.getOptional('SELECT id FROM periods WHERE id = ?', [periodId])).not.toBeNull();
+    expect(await getLocalDevice(db)).not.toBeNull();
+  });
+
+  it('with discardPending clears that op as well, resets the sync status like disconnectAndClear, and leaves the database usable', async () => {
+    const dbLocation = mkdtempSync(join(tmpdir(), 'engaz-ps-'));
+    const seeded = await openTestDb(dbLocation);
+    // A finished full sync, as the sync client records it (priority 2^31 - 1 = every bucket).
+    await seeded.execute('INSERT INTO ps_sync_state (priority, last_synced_at) VALUES (2147483647, unixepoch())');
+    await seeded.close();
+    db = await openTestDb(dbLocation);
+    expect(db.currentStatus.hasSynced).toBe(true);
+    await completeLogin(db, 'http://api.test', login);
+    writeDuringDisconnect(db, newId());
+    await wipeLocalData(db, { discardPending: true });
+    expect((await db.getUploadQueueStats()).count).toBe(0);
+    expect((await db.get<{ n: number }>('SELECT count(*) AS n FROM periods')).n).toBe(0);
+    expect(await getSession(db)).toBeNull();
+    expect(db.currentStatus.hasSynced).toBe(false);
+    await completeLogin(db, 'http://api.test', login);
+    await insertPeriod(db, newId());
+    expect((await db.getUploadQueueStats()).count).toBe(1);
     expect(await getLocalDevice(db)).not.toBeNull();
   });
 });
