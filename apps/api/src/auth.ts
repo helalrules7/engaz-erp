@@ -8,6 +8,8 @@ export interface TokenClaims {
   company_id: string;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 type AuthConfig = Pick<ApiConfig, 'jwtSecretB64Url' | 'jwtAudience'>;
 
 export async function issueToken(cfg: AuthConfig, claims: TokenClaims, ttlSeconds = 3600): Promise<string> {
@@ -21,8 +23,13 @@ export async function issueToken(cfg: AuthConfig, claims: TokenClaims, ttlSecond
 }
 
 export async function verifyToken(cfg: AuthConfig, token: string): Promise<TokenClaims> {
-  const { payload } = await jwtVerify(token, base64url.decode(cfg.jwtSecretB64Url), { audience: cfg.jwtAudience });
+  const { payload } = await jwtVerify(token, base64url.decode(cfg.jwtSecretB64Url), {
+    audience: cfg.jwtAudience,
+    algorithms: ['HS256'],
+    requiredClaims: ['exp', 'sub'],
+  });
   if (typeof payload.sub !== 'string' || typeof payload.company_id !== 'string') throw new HttpError(401, 'invalid_token');
+  if (!UUID_RE.test(payload.company_id)) throw new HttpError(401, 'invalid_token');
   return { sub: payload.sub, company_id: payload.company_id };
 }
 

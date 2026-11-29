@@ -7,12 +7,19 @@ import { HttpError } from './errors';
 import { devTokenRoutes } from './routes/dev-token';
 import { devicesRoutes } from './routes/devices';
 
-export function buildApp(deps: { db: Db; cfg: ApiConfig }): FastifyInstance {
-  const app = Fastify({ logger: false, bodyLimit: 25 * 1024 * 1024 });
+export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): FastifyInstance {
+  const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 25 * 1024 * 1024 });
+  // Fastify parses text/plain by default; this API only speaks JSON, so answer 415.
+  app.removeContentTypeParser('text/plain');
   void app.register(cors, { origin: true });
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) return reply.code(error.statusCode).send({ error: error.code });
     if (error instanceof ZodError) return reply.code(400).send({ error: 'invalid_request', issues: error.issues });
+    const status = (error as { statusCode?: unknown }).statusCode;
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      return reply.code(status).send({ error: (error as { code?: string }).code ?? 'bad_request' });
+    }
+    request.log.error(error);
     return reply.code(500).send({ error: 'internal_error' });
   });
   app.get('/api/health', async () => ({ ok: true }));

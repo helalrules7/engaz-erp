@@ -45,6 +45,7 @@ export async function startTestEnv(cfg: ApiConfig = testConfig): Promise<TestEnv
 
 export async function tokenFor(app: FastifyInstance, userId: string, companyId = DEV_COMPANY_ID): Promise<string> {
   const response = await app.inject({ method: 'POST', url: '/api/dev/token', payload: { userId, companyId } });
+  if (response.statusCode !== 200) throw new Error(`tokenFor failed: ${response.statusCode} ${response.body}`);
   return (response.json() as { token: string }).token;
 }
 
@@ -62,5 +63,6 @@ export async function registerTestDevice(app: FastifyInstance, token: string, ki
     headers: { authorization: `Bearer ${token}` },
     payload: { kind },
   });
+  if (response.statusCode !== 200) throw new Error(`registerTestDevice failed: ${response.statusCode} ${response.body}`);
   return response.json() as TestDevice;
 }
