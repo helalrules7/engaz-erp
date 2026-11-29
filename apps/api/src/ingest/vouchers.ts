@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
-import { journalEntries, journalLines, paymentVouchers, periods, type Db } from '@alatif/db';
-import { formatDocNumber, postPaymentVoucher, type JournalEntry } from '@alatif/domain';
+import { journalEntries, journalLines, paymentVouchers, periods, type Db } from '@engaz/db';
+import { formatDocNumber, postPaymentVoucher, type JournalEntry } from '@engaz/domain';
 import { voucherRowSchema, type ApplyResult, type CrudOpInput, type IngestContext, type QuarantineReason, type VoucherRow } from './types';
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];

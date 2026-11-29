@@ -1,5 +1,5 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { encryptSyncFile, type CrudOp } from '@alatif/sync';
+import { encryptSyncFile, type CrudOp } from '@engaz/sync';
 import { toCrudOps } from './crud';
 import { requireLocalDevice } from './device';
 

@@ -1,6 +1,6 @@
 import type { PowerSyncDatabase } from '@powersync/node';
-import { DEV_COMPANY_ID, newId } from '@alatif/domain';
-import { decryptSyncFile } from '@alatif/sync';
+import { DEV_COMPANY_ID, newId } from '@engaz/domain';
+import { decryptSyncFile } from '@engaz/sync';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildSyncFile, exportPendingOps, SyncFileTooLargeError } from '../src/export';
 import { trialBalance } from '../src/queries';

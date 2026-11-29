@@ -17,7 +17,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   return {
     databaseUrl: required('DATABASE_URL'),
     jwtSecretB64Url: required('PS_JWT_SECRET_B64URL'),
-    jwtAudience: env.JWT_AUDIENCE ?? 'alatif-dev',
+    jwtAudience: env.JWT_AUDIENCE ?? 'engaz-dev',
     powersyncUrl: env.POWERSYNC_URL ?? 'http://localhost:8080',
     syncFileKeyHex: required('SYNC_FILE_KEY_HEX'),
     enableDevRoutes: env.NODE_ENV !== 'production',

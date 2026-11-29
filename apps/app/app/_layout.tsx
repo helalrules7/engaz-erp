@@ -44,7 +44,7 @@ export default function RootLayout() {
   return (
     <PowerSyncContext.Provider value={db}>
       {/* iOS 26+ (Liquid Glass) defaults to a transparent header over the content; keep the content below it. */}
-      <Stack screenOptions={{ title: 'تجربة المزامنة', headerTransparent: false }} />
+      <Stack screenOptions={{ title: 'إنجاز', headerTransparent: false }} />
     </PowerSyncContext.Provider>
   );
 }

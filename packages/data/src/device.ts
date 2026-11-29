@@ -1,5 +1,5 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { newId } from '@alatif/domain';
+import { newId } from '@engaz/domain';
 
 export interface LocalDevice {
   deviceId: string;

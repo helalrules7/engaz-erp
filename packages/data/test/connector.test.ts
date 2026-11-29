@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AlatifConnector } from '../src/connector';
+import { EngazConnector } from '../src/connector';
 import { createDraftVoucher } from '../src/vouchers';
 import { openRegisteredDb, voucherInput } from './helpers';
 
@@ -7,7 +7,7 @@ function connectorReturning(status: number, body: unknown = { applied: 1, quaran
   const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
     return new Response(JSON.stringify(body), { status });
   });
-  const connector = new AlatifConnector({
+  const connector = new EngazConnector({
     apiUrl: 'http://api.test',
     powersyncUrl: 'http://ps.test',
     getToken: async () => 'token-1',
@@ -17,7 +17,7 @@ function connectorReturning(status: number, body: unknown = { applied: 1, quaran
   return { connector, fetchImpl };
 }
 
-describe('AlatifConnector', () => {
+describe('EngazConnector', () => {
   it('uploads one local transaction and completes it on 2xx', async () => {
     const db = await openRegisteredDb();
     await createDraftVoucher(db, voucherInput);

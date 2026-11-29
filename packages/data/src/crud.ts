@@ -1,5 +1,5 @@
 import type { CrudEntry } from '@powersync/common';
-import type { CrudOp } from '@alatif/sync';
+import type { CrudOp } from '@engaz/sync';
 
 export function toCrudOps(entries: CrudEntry[]): CrudOp[] {
   return entries.map((entry) => ({

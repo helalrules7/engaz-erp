@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
-import { journalEntries, journalLines, paymentVouchers, periods, syncQuarantine } from '@alatif/db';
-import { DEV_COMPANY_ID, formatDocNumber, newId } from '@alatif/domain';
+import { journalEntries, journalLines, paymentVouchers, periods, syncQuarantine } from '@engaz/db';
+import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerTestDevice, startTestEnv, tokenFor, type TestDevice, type TestEnv } from './helpers';
 

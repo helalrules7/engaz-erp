@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
-import { journalEntries } from '@alatif/db';
-import { DEV_COMPANY_ID, formatDocNumber, newId } from '@alatif/domain';
-import { encryptSyncFile, type CrudOp, type SyncFilePayload } from '@alatif/sync';
+import { journalEntries } from '@engaz/db';
+import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
+import { encryptSyncFile, type CrudOp, type SyncFilePayload } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestDevice, type TestEnv } from './helpers';
 

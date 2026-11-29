@@ -1,4 +1,4 @@
-import type { CrudOp } from '@alatif/sync';
+import type { CrudOp } from '@engaz/sync';
 
 export interface DeviceRegistration {
   deviceId: string;

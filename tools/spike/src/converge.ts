@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { PowerSyncDatabase, SyncStreamConnectionMethod } from '@powersync/node';
 import pg from 'pg';
 import {
-  AlatifConnector,
+  EngazConnector,
   buildSyncFile,
   createApiClient,
   createDraftVoucher,
@@ -12,9 +12,9 @@ import {
   finalizeVoucher,
   saveLocalDevice,
   trialBalance,
-} from '@alatif/data';
-import { AppSchema } from '@alatif/db/client-schema';
-import { DEV_COMPANY_ID, addMoney, compareMoney, formatDocNumber, toMoney } from '@alatif/domain';
+} from '@engaz/data';
+import { AppSchema } from '@engaz/db/client-schema';
+import { DEV_COMPANY_ID, addMoney, compareMoney, formatDocNumber, toMoney } from '@engaz/domain';
 
 const API_URL = process.env.SPIKE_API_URL ?? 'http://localhost:3000';
 const POWERSYNC_URL = process.env.POWERSYNC_URL ?? 'http://localhost:8080';
@@ -66,7 +66,7 @@ async function waitFor(label: string, check: () => Promise<boolean>, timeoutMs =
 async function makeClient(name: string, kind: 'desktop' | 'web' | 'mobile'): Promise<Client> {
   const token = await api.devToken(name, DEV_COMPANY_ID);
   const registration = await api.registerDevice(token, kind);
-  const dir = mkdtempSync(join(tmpdir(), `alatif-${name}-`));
+  const dir = mkdtempSync(join(tmpdir(), `engaz-${name}-`));
   tempDirs.push(dir);
   const db = new PowerSyncDatabase({
     schema: AppSchema,
@@ -100,7 +100,7 @@ async function workOffline(client: Client, count: number, docDate: string): Prom
 }
 
 async function connect(client: Client): Promise<void> {
-  const connector = new AlatifConnector({
+  const connector = new EngazConnector({
     apiUrl: API_URL,
     powersyncUrl: POWERSYNC_URL,
     getToken: () => api.devToken(client.name, DEV_COMPANY_ID),
@@ -124,7 +124,7 @@ try {
     const nov = rows.find((row) => row.month === 11)?.status;
     return {
       pass: oct === 'closed' && nov === 'open',
-      detail: `2026-10=${oct ?? 'missing'}, 2026-11=${nov ?? 'missing'}; if wrong run: pnpm --filter @alatif/api seed:dev`,
+      detail: `2026-10=${oct ?? 'missing'}, 2026-11=${nov ?? 'missing'}; if wrong run: pnpm --filter @engaz/api seed:dev`,
     };
   });
 

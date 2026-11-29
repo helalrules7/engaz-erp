@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { devices, type Db } from '@alatif/db';
-import { deviceCodeFor, newId, type DeviceKind } from '@alatif/domain';
+import { devices, type Db } from '@engaz/db';
+import { deviceCodeFor, newId, type DeviceKind } from '@engaz/domain';
 
 export interface ActiveDevice {
   id: string;

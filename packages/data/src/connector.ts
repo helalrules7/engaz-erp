@@ -9,7 +9,7 @@ export interface ConnectorOptions {
   fetchImpl?: typeof fetch;
 }
 
-export class AlatifConnector implements PowerSyncBackendConnector {
+export class EngazConnector implements PowerSyncBackendConnector {
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly options: ConnectorOptions) {

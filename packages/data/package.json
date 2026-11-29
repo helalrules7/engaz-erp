@@ -1,5 +1,5 @@
 {
-  "name": "@alatif/data",
+  "name": "@engaz/data",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,9 +11,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@alatif/db": "workspace:*",
-    "@alatif/domain": "workspace:*",
-    "@alatif/sync": "workspace:*",
+    "@engaz/db": "workspace:*",
+    "@engaz/domain": "workspace:*",
+    "@engaz/sync": "workspace:*",
     "@powersync/common": "^2.5.0"
   },
   "devDependencies": {

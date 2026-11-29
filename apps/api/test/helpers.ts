@@ -1,6 +1,6 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { createDb, migrateDb, type Db } from '@alatif/db';
-import { DEV_COMPANY_ID, type DeviceKind } from '@alatif/domain';
+import { createDb, migrateDb, type Db } from '@engaz/db';
+import { DEV_COMPANY_ID, type DeviceKind } from '@engaz/domain';
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { buildApp } from '../src/app';
@@ -9,7 +9,7 @@ import type { ApiConfig } from '../src/config';
 export const testConfig: ApiConfig = {
   databaseUrl: 'set-by-testcontainers',
   jwtSecretB64Url: 'ZGV2LXNlY3JldC1kZXYtc2VjcmV0LWRldi1zZWNyZXQtMTI',
-  jwtAudience: 'alatif-dev',
+  jwtAudience: 'engaz-dev',
   powersyncUrl: 'http://localhost:8080',
   syncFileKeyHex: '11'.repeat(32),
   enableDevRoutes: true,

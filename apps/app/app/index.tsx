@@ -1,5 +1,5 @@
 import { usePowerSync, useQuery, useStatus } from '@powersync/react';
-import { buildSyncFile, createDraftVoucher, finalizeVoucher, PeriodClosedError, VOUCHERS_SQL, type VoucherListRow } from '@alatif/data';
+import { buildSyncFile, createDraftVoucher, finalizeVoucher, PeriodClosedError, VOUCHERS_SQL, type VoucherListRow } from '@engaz/data';
 import { useEffect, useState } from 'react';
 import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -41,7 +41,7 @@ export default function SpikeScreen() {
     const url = URL.createObjectURL(new Blob([file], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `alatif-${Date.now()}.alsync`;
+    link.download = `engaz-${Date.now()}.ezsync`;
     link.click();
     URL.revokeObjectURL(url);
     setMessage('اتصدّر ملف المزامنة');

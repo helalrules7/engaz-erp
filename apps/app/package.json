@@ -1,12 +1,12 @@
 {
-  "name": "@alatif/app",
+  "name": "@engaz/app",
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@alatif/data": "workspace:*",
-    "@alatif/db": "workspace:*",
-    "@alatif/domain": "workspace:*",
-    "@alatif/sync": "workspace:*",
+    "@engaz/data": "workspace:*",
+    "@engaz/db": "workspace:*",
+    "@engaz/domain": "workspace:*",
+    "@engaz/sync": "workspace:*",
     "@azure/core-asynciterator-polyfill": "^1.0.2",
     "@expo/ui": "~58.0.30",
     "@journeyapps/wa-sqlite": "^2.0.10",

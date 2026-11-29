@@ -1,4 +1,4 @@
-import { createDb } from '@alatif/db';
+import { createDb } from '@engaz/db';
 import { buildApp } from './app';
 import { loadConfig } from './config';
 

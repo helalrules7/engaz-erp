@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { Db } from '@alatif/db';
+import type { Db } from '@engaz/db';
 import { requireAuth } from '../auth';
 import type { ApiConfig } from '../config';
 import { loadActiveDevice } from '../devices';

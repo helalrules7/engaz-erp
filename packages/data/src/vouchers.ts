@@ -1,5 +1,5 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { counterKey, formatDocNumber, newId, postPaymentVoucher, toMoney } from '@alatif/domain';
+import { counterKey, formatDocNumber, newId, postPaymentVoucher, toMoney } from '@engaz/domain';
 import { requireLocalDevice } from './device';
 
 export interface DraftVoucherInput {

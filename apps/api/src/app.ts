@@ -1,7 +1,7 @@
 import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
-import type { Db } from '@alatif/db';
+import type { Db } from '@engaz/db';
 import type { ApiConfig } from './config';
 import { HttpError } from './errors';
 import { devTokenRoutes } from './routes/dev-token';

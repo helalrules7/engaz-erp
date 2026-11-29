@@ -1,5 +1,5 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { addMoney, type MoneyString } from '@alatif/domain';
+import { addMoney, type MoneyString } from '@engaz/domain';
 
 export const VOUCHERS_SQL =
   'SELECT id, doc_number, status, doc_date, amount, memo, quarantine_reason FROM payment_vouchers ORDER BY id DESC';

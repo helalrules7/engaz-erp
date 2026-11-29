@@ -1,6 +1,6 @@
-import { toHex } from '@alatif/sync';
+import { toHex } from '@engaz/sync';
 
-const KEY_NAME = 'alatif.db.key';
+const KEY_NAME = 'engaz.db.key';
 
 let keyPromise: Promise<string> | undefined;
 

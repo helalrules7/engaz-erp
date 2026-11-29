@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { base64url, SignJWT } from 'jose';
 import { eq } from 'drizzle-orm';
-import { createDb, devices } from '@alatif/db';
+import { createDb, devices } from '@engaz/db';
 import { buildApp } from '../src/app';
 import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestEnv } from './helpers';
 

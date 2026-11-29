@@ -1,5 +1,5 @@
-import { syncQuarantine, type Db } from '@alatif/db';
-import { newId } from '@alatif/domain';
+import { syncQuarantine, type Db } from '@engaz/db';
+import { newId } from '@engaz/domain';
 import { crudOpSchema, type ApplyResult, type CrudOpInput, type IngestContext } from './types';
 import { classifyDbError, sanitizeForPg } from './db-errors';
 import { applyVoucherOp, type Tx } from './vouchers';

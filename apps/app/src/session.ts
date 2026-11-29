@@ -1,6 +1,6 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { AlatifConnector, createApiClient, getLocalDevice, saveLocalDevice, type LocalDevice } from '@alatif/data';
-import { DEV_COMPANY_ID } from '@alatif/domain';
+import { EngazConnector, createApiClient, getLocalDevice, saveLocalDevice, type LocalDevice } from '@engaz/data';
+import { DEV_COMPANY_ID } from '@engaz/domain';
 import { API_URL, DEV_SECRET, DEVICE_KIND, POWERSYNC_URL } from './config';
 
 const api = createApiClient(API_URL, { devSecret: DEV_SECRET });
@@ -22,7 +22,7 @@ export async function startSession(db: AbstractPowerSyncDatabase): Promise<Local
     await saveLocalDevice(db, device);
   }
   const deviceId = device.deviceId;
-  const connector = new AlatifConnector({
+  const connector = new EngazConnector({
     apiUrl: API_URL,
     powersyncUrl: POWERSYNC_URL,
     getToken: () => api.devToken(userId, DEV_COMPANY_ID),

@@ -1,4 +1,4 @@
-name: alatif-dev
+name: engaz-dev
 
 services:
   pg-db:

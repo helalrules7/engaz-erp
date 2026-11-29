@@ -197,13 +197,13 @@ importers:
 
   apps/api:
     dependencies:
-      '@alatif/db':
+      '@engaz/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@alatif/domain':
+      '@engaz/domain':
         specifier: workspace:*
         version: link:../../packages/domain
-      '@alatif/sync':
+      '@engaz/sync':
         specifier: workspace:*
         version: link:../../packages/sync
       '@fastify/cors':
@@ -240,21 +240,21 @@ importers:
 
   apps/app:
     dependencies:
-      '@alatif/data':
-        specifier: workspace:*
-        version: link:../../packages/data
-      '@alatif/db':
-        specifier: workspace:*
-        version: link:../../packages/db
-      '@alatif/domain':
-        specifier: workspace:*
-        version: link:../../packages/domain
-      '@alatif/sync':
-        specifier: workspace:*
-        version: link:../../packages/sync
       '@azure/core-asynciterator-polyfill':
         specifier: ^1.0.2
         version: 1.0.2
+      '@engaz/data':
+        specifier: workspace:*
+        version: link:../../packages/data
+      '@engaz/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@engaz/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@engaz/sync':
+        specifier: workspace:*
+        version: link:../../packages/sync
       '@expo/ui':
         specifier: ~58.0.30
         version: 58.0.30(@babel/core@7.29.16(supports-color@8.1.1))(expo@58.1.0)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.0(@babel/core@7.29.16(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.16(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(@babel/core@7.29.16(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.16(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -367,13 +367,13 @@ importers:
 
   packages/data:
     dependencies:
-      '@alatif/db':
+      '@engaz/db':
         specifier: workspace:*
         version: link:../db
-      '@alatif/domain':
+      '@engaz/domain':
         specifier: workspace:*
         version: link:../domain
-      '@alatif/sync':
+      '@engaz/sync':
         specifier: workspace:*
         version: link:../sync
       '@powersync/common':
@@ -436,13 +436,13 @@ importers:
 
   tools/spike:
     dependencies:
-      '@alatif/data':
+      '@engaz/data':
         specifier: workspace:*
         version: link:../../packages/data
-      '@alatif/db':
+      '@engaz/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@alatif/domain':
+      '@engaz/domain':
         specifier: workspace:*
         version: link:../../packages/domain
       '@powersync/node':

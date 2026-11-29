@@ -20,7 +20,7 @@ sync_config:
   path: sync-config.yaml
 
 client_auth:
-  audience: ["alatif-dev"]
+  audience: ["engaz-dev"]
   jwks:
     keys:
       - kty: oct

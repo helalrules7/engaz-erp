@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Db } from '@alatif/db';
+import type { Db } from '@engaz/db';
 import { requireAuth } from '../auth';
 import type { ApiConfig } from '../config';
 import { registerDevice } from '../devices';

@@ -2,14 +2,14 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PowerSyncDatabase } from '@powersync/node';
-import { AppSchema } from '@alatif/db/client-schema';
-import { DEV_COMPANY_ID } from '@alatif/domain';
+import { AppSchema } from '@engaz/db/client-schema';
+import { DEV_COMPANY_ID } from '@engaz/domain';
 import { saveLocalDevice } from '../src/device';
 
 export async function openTestDb(): Promise<PowerSyncDatabase> {
   const db = new PowerSyncDatabase({
     schema: AppSchema,
-    database: { dbFilename: 'test.db', dbLocation: mkdtempSync(join(tmpdir(), 'alatif-ps-')) },
+    database: { dbFilename: 'test.db', dbLocation: mkdtempSync(join(tmpdir(), 'engaz-ps-')) },
   });
   await db.init();
   return db;

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Db } from '@alatif/db';
-import { decryptSyncFile } from '@alatif/sync';
+import type { Db } from '@engaz/db';
+import { decryptSyncFile } from '@engaz/sync';
 import { requireAuth } from '../auth';
 import type { ApiConfig } from '../config';
 import { loadActiveDevice } from '../devices';

@@ -1,4 +1,4 @@
-import { compareMoney, toMoney } from '@alatif/domain';
+import { compareMoney, toMoney } from '@engaz/domain';
 import { z } from 'zod';
 
 export const crudOpSchema = z.object({
