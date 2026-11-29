@@ -7,6 +7,7 @@ import { HttpError } from './errors';
 import { devTokenRoutes } from './routes/dev-token';
 import { devicesRoutes } from './routes/devices';
 import { syncUploadRoutes } from './routes/sync-upload';
+import { syncImportRoutes } from './routes/sync-import';
 
 export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 25 * 1024 * 1024 });
@@ -27,5 +28,6 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): Fa
   if (deps.cfg.enableDevRoutes) devTokenRoutes(app, deps);
   devicesRoutes(app, deps);
   syncUploadRoutes(app, deps);
+  syncImportRoutes(app, deps);
   return app;
 }
