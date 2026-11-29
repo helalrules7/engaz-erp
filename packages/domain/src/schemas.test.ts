@@ -199,6 +199,14 @@ describe('auditEntryRowSchema', () => {
     expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: JSON.stringify(value) })).path).toEqual([field]);
   });
 
+  it.each(['before', 'after'] as const)('keeps a %s key named __proto__ as data, in the text form', (field) => {
+    const parsed = auditEntryRowSchema.safeParse({ ...entry, [field]: '{"__proto__":{"x":1},"y":2}' });
+    expect(parsed.success).toBe(true);
+    const value = parsed.data?.[field] as Record<string, unknown>;
+    expect(Object.hasOwn(value, '__proto__')).toBe(true);
+    expect(JSON.stringify(value)).toBe('{"__proto__":{"x":1},"y":2}');
+  });
+
   it('rejects a document number with a year above 2999 (formatDocNumber cap)', () => {
     expect(firstIssue(paymentVoucherRowSchema.safeParse({ ...row, doc_number: 'PV-M03-3000-000001' })).path).toEqual(['doc_number']);
     expect(paymentVoucherRowSchema.safeParse({ ...row, doc_number: 'PV-M03-2999-000001' }).success).toBe(true);

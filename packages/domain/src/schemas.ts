@@ -117,16 +117,19 @@ function cleanJson(value: unknown, depth = 0): { value: unknown } | null {
     }
     return { value: items };
   }
-  const out: Record<string, unknown> = {};
+  // Object.fromEntries defines own properties, so a "__proto__" key stays data instead of setting the prototype.
+  const seen = new Set<string>();
+  const entries: [string, unknown][] = [];
   for (const [key, item] of Object.entries(value)) {
     const cleanKey = cleanJson(key, depth + 1);
     const clean = cleanJson(item, depth + 1);
     if (!cleanKey || !clean) return null;
     const k = cleanKey.value as string;
-    if (Object.hasOwn(out, k)) return null;
-    out[k] = clean.value;
+    if (seen.has(k)) return null;
+    seen.add(k);
+    entries.push([k, clean.value]);
   }
-  return { value: out };
+  return { value: Object.fromEntries(entries) };
 }
 
 /**
