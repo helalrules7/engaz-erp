@@ -12,13 +12,18 @@ export function sqlState(error: unknown): string | null {
   return pgField(error, 'code');
 }
 
-/** True when any error in the cause chain is Postgres refusing a row under row-level security. */
+/**
+ * True when the node that carries SQLSTATE 42501 is Postgres refusing a row under row-level security.
+ * Only that node's own message is tested: wrapper errors (drizzle's "Failed query: ... params: ...") embed
+ * device-supplied values, which must not be able to steer the classification.
+ * The match relies on the English server messages (lc_messages must stay en_US/C).
+ */
 function isRlsRefusal(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 10 && typeof current === 'object' && current !== null; depth += 1) {
-    const message = (current as { message?: unknown }).message;
-    if (typeof message === 'string' && message.includes('row-level security')) return true;
-    current = (current as { cause?: unknown }).cause;
+    const node = current as { code?: unknown; message?: unknown; cause?: unknown };
+    if (node.code === '42501') return typeof node.message === 'string' && node.message.includes('row-level security');
+    current = node.cause;
   }
   return false;
 }

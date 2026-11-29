@@ -32,6 +32,16 @@ describe('classifyDbError', () => {
   });
 });
 
+describe('classifyDbError RLS matching', () => {
+  it('ignores device-supplied text in the wrapper message; only the 42501 node counts', () => {
+    const wrapped = {
+      message: 'Failed query: ... params: row-level security',
+      cause: { code: '42501', message: 'permission denied for table payment_vouchers' },
+    };
+    expect(classifyDbError(wrapped)).toBeNull();
+  });
+});
+
 describe('sanitizeForPg', () => {
   it('replaces NUL in nested keys and values', () => {
     expect(sanitizeForPg({ 'a\u0000b': { c: ['x\u0000y', 1] } })).toEqual({ 'a\uFFFDb': { c: ['x\uFFFDy', 1] } });

@@ -48,4 +48,33 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, SYNC_FILE_KEY_HEX: 'zz' })).toThrow('SYNC_FILE_KEY_HEX');
     expect(() => loadConfig({ ...base, API_PORT: 'abc' })).toThrow('API_PORT');
   });
+
+  it('rejects trust-all proxy ranges, out-of-range prefixes and empty lists', () => {
+    for (const bad of ['0.0.0.0/0', '::/0', '10.0.0.0/33', 'fd00::/129', ',', ' , ', '10.0.0.0/08x', '10.0.0.0/-1']) {
+      expect(() => loadConfig({ ...base, TRUST_PROXY: bad }), bad).toThrow('TRUST_PROXY');
+    }
+    for (const good of ['10.0.0.0/8', '127.0.0.1', 'loopback', 'uniquelocal']) {
+      expect(loadConfig({ ...base, TRUST_PROXY: good }).trustProxy).toEqual([good]);
+    }
+  });
+
+  it('accepts ENABLE_DEV_ROUTES only as unset, 0 or 1', () => {
+    for (const bad of ['true', 'yes', '01', ' 1', 'on']) {
+      expect(() => loadConfig({ ...base, ENABLE_DEV_ROUTES: bad }), bad).toThrow('ENABLE_DEV_ROUTES');
+    }
+    expect(loadConfig({ ...base, ENABLE_DEV_ROUTES: '0' }).devRoutes).toBeNull();
+  });
+
+  it('compares NODE_ENV to production case-insensitively', () => {
+    const dev = { ...base, ENABLE_DEV_ROUTES: '1', DEV_ROUTES_SECRET: 'x'.repeat(40) };
+    expect(() => loadConfig({ ...dev, NODE_ENV: 'Production' })).toThrow('production');
+    expect(() => loadConfig({ ...dev, NODE_ENV: 'PRODUCTION' })).toThrow('production');
+  });
+
+  it('throws when a required variable is unset', () => {
+    for (const name of ['PS_JWT_SECRET_B64URL', 'SYNC_FILE_KEY_HEX', 'DATABASE_URL'] as const) {
+      const { [name]: _removed, ...rest } = base;
+      expect(() => loadConfig(rest), name).toThrow(name);
+    }
+  });
 });

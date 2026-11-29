@@ -34,12 +34,19 @@ function parseTrustProxy(raw: string | undefined): string[] | false {
     .split(',')
     .map((entry) => entry.trim())
     .filter((entry) => entry !== '');
+  if (entries.length === 0) throw new Error('TRUST_PROXY lists no proxy address');
   const valid = entries.every((entry) => {
     if (PROXY_RANGE_NAMES.has(entry)) return true;
     const [address = '', bits, extra] = entry.split('/');
-    return extra === undefined && isIP(address) !== 0 && (bits === undefined || /^\d{1,3}$/.test(bits));
+    const family = isIP(address);
+    if (extra !== undefined || family === 0) return false;
+    if (bits === undefined) return true;
+    if (!/^\d{1,3}$/.test(bits)) return false;
+    const prefix = Number.parseInt(bits, 10);
+    if (prefix === 0) throw new Error(`TRUST_PROXY must not trust every address (${entry}); list the real proxy range`);
+    return prefix <= (family === 4 ? 32 : 128);
   });
-  if (!valid) throw new Error('TRUST_PROXY must list proxy IPs, CIDRs or loopback/linklocal/uniquelocal (never true, never a hop count)');
+  if (!valid) throw new Error('TRUST_PROXY must list proxy IPs, CIDRs (IPv4 /1-32, IPv6 /1-128) or loopback/linklocal/uniquelocal (never true, never a hop count)');
   return entries;
 }
 
@@ -63,8 +70,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (!/^[0-9a-f]{64}$/i.test(syncFileKeyHex)) throw new Error('SYNC_FILE_KEY_HEX must be 64 hex characters');
 
   let devRoutes: ApiConfig['devRoutes'] = null;
+  if (env.ENABLE_DEV_ROUTES !== undefined && env.ENABLE_DEV_ROUTES !== '0' && env.ENABLE_DEV_ROUTES !== '1') {
+    throw new Error('ENABLE_DEV_ROUTES must be unset, 0 or 1');
+  }
   if (env.ENABLE_DEV_ROUTES === '1') {
-    if (env.NODE_ENV === 'production') throw new Error('ENABLE_DEV_ROUTES is not allowed in production');
+    if (env.NODE_ENV?.toLowerCase() === 'production') throw new Error('ENABLE_DEV_ROUTES is not allowed in production');
     const secret = env.DEV_ROUTES_SECRET ?? '';
     if (secret.length < 32) throw new Error('ENABLE_DEV_ROUTES=1 needs DEV_ROUTES_SECRET with at least 32 characters');
     devRoutes = { secret };
