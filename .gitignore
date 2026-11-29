@@ -8,6 +8,8 @@ dist/
 *.db-wal
 *.db-shm
 .env
+.env.*
+!.env.example
 infra/dev/.env
 infra/staging/.env
 apps/app/ios/
