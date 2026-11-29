@@ -19,22 +19,29 @@ export interface SyncStack {
 
 /** Postgres with logical replication + the real PowerSync service running the repo's service.yaml and sync-config.yaml. */
 export async function startSyncStack(): Promise<SyncStack> {
-  const network: StartedNetwork = await new Network().start();
-  const postgres: StartedPostgreSqlContainer = await new PostgreSqlContainer('postgres:18')
-    .withCommand(['postgres', '-c', 'wal_level=logical'])
-    .withNetwork(network)
-    .withNetworkAliases('pg')
-    .withUsername('engaz')
-    .withPassword('engaz')
-    .withDatabase('engaz')
-    .start();
-  const { db, pool } = createDb(postgres.getConnectionUri());
-  await migrateDb(db);
-  await pool.query('CREATE DATABASE powersync_storage');
+  const cleanups: Array<() => Promise<unknown>> = [];
+  /** Reverse order (PowerSync, then Postgres, then the network); one failing step never skips the rest. */
+  const cleanup = async (): Promise<void> => {
+    for (const step of [...cleanups].reverse()) await Promise.allSettled([step()]);
+  };
   const logs: string[] = [];
-  let powersync: StartedTestContainer;
   try {
-    powersync = await new GenericContainer(POWERSYNC_IMAGE)
+    const network: StartedNetwork = await new Network().start();
+    cleanups.push(() => network.stop());
+    const postgres: StartedPostgreSqlContainer = await new PostgreSqlContainer('postgres:18')
+      .withCommand(['postgres', '-c', 'wal_level=logical'])
+      .withNetwork(network)
+      .withNetworkAliases('pg')
+      .withUsername('engaz')
+      .withPassword('engaz')
+      .withDatabase('engaz')
+      .start();
+    cleanups.push(() => postgres.stop());
+    const { db, pool } = createDb(postgres.getConnectionUri());
+    cleanups.push(() => pool.end());
+    await migrateDb(db);
+    await pool.query('CREATE DATABASE powersync_storage');
+    const powersync: StartedTestContainer = await new GenericContainer(POWERSYNC_IMAGE)
       .withNetwork(network)
       .withCommand(['start', '-r', 'unified'])
       .withEnvironment({
@@ -53,22 +60,16 @@ export async function startSyncStack(): Promise<SyncStack> {
       .withWaitStrategy(Wait.forHttp('/probes/liveness', 8080).forStatusCode(200))
       .withStartupTimeout(120_000)
       .start();
+    cleanups.push(() => powersync.stop());
+    return {
+      db,
+      pool,
+      powersyncUrl: `http://${powersync.getHost()}:${powersync.getMappedPort(8080)}`,
+      stop: cleanup,
+    };
   } catch (error) {
-    await pool.end();
-    await postgres.stop();
-    await network.stop();
+    await cleanup();
     // A sync-config.yaml the service cannot compile shows up here, in the service's own words.
-    throw new Error(`PowerSync did not start. Last log lines:\n${logs.slice(-40).join('')}`, { cause: error });
+    throw new Error(`Sync stack did not start. Last PowerSync log lines:\n${logs.slice(-40).join('')}`, { cause: error });
   }
-  return {
-    db,
-    pool,
-    powersyncUrl: `http://${powersync.getHost()}:${powersync.getMappedPort(8080)}`,
-    stop: async () => {
-      await powersync.stop();
-      await pool.end();
-      await postgres.stop();
-      await network.stop();
-    },
-  };
 }
