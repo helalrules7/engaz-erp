@@ -121,7 +121,23 @@ const local_device = new Table(
   { localOnly: true },
 );
 
-export const LOCAL_ONLY_TABLES = ['local_counters', 'local_device'] as const;
+/** Never uploaded: the signed-in user's last known profile and the refresh token, inside the encrypted database. */
+const local_session = new Table(
+  {
+    user_id: column.text,
+    company_id: column.text,
+    role: column.text,
+    display_name: column.text,
+    approval_limit: column.text,
+    project_ids: column.text,
+    refresh_token: column.text,
+    refresh_expires_at: column.text,
+    api_url: column.text,
+  },
+  { localOnly: true },
+);
+
+export const LOCAL_ONLY_TABLES = ['local_counters', 'local_device', 'local_session'] as const;
 
 export const clientTables = {
   companies,
@@ -137,6 +153,7 @@ export const clientTables = {
   audit_log,
   local_counters,
   local_device,
+  local_session,
 };
 
 export const AppSchema = new Schema(clientTables);

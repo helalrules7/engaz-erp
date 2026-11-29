@@ -1,4 +1,5 @@
 import type { AbstractPowerSyncDatabase, PowerSyncBackendConnector, PowerSyncCredentials } from '@powersync/common';
+import { toApiError, type ApiError } from './api-client';
 import { toCrudOps } from './crud';
 
 export interface ConnectorOptions {
@@ -7,6 +8,8 @@ export interface ConnectorOptions {
   getToken: () => Promise<string>;
   getDeviceId: () => Promise<string>;
   fetchImpl?: typeof fetch;
+  /** Called with every refusal, so the session layer can react to device_revoked (wipe) or user_disabled. */
+  onApiError?: (error: ApiError) => void;
 }
 
 export class EngazConnector implements PowerSyncBackendConnector {
@@ -29,7 +32,11 @@ export class EngazConnector implements PowerSyncBackendConnector {
       body: JSON.stringify({ deviceId: await this.options.getDeviceId(), ops: toCrudOps(transaction.crud) }),
     });
     // The API stores or quarantines every op and answers 2xx; anything else is transient, so PowerSync retries.
-    if (!response.ok) throw new Error(`Upload failed with HTTP ${response.status}: ${await response.text()}`);
+    if (!response.ok) {
+      const text = await response.text();
+      this.options.onApiError?.(toApiError(response.status, text, response.headers.get('retry-after')));
+      throw new Error(`Upload failed with HTTP ${response.status}: ${text.slice(0, 500)}`);
+    }
     await response.body?.cancel();
     await transaction.complete();
   }

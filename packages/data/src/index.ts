@@ -4,4 +4,7 @@ export * from './crud';
 export * from './device';
 export * from './export';
 export * from './queries';
+export * from './session';
+export * from './token-manager';
 export * from './vouchers';
+export * from './wipe';
