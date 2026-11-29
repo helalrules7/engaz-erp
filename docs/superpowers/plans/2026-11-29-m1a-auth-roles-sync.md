@@ -19,7 +19,7 @@
 - Postgres: المبالغ `numeric(18,2)`، والكميات `numeric(18,3)`، والفئات `numeric(18,4)`.
 - كل صف `id` بتاعه UUIDv7 بيتولد على الجهاز (`newId()`)، وأرقام القيود وسطورها UUIDv5 ثابتة (`journalEntryId` و`journalLineId`) تحت `ENGAZ_NAMESPACE = '6f1c7a52-3c1e-4c2a-9a37-2f0b6f0d8e11'`، وممنوع يتغير.
 - رقم المستند: `{TYPE}-{DEVICE}-{YYYY}-{SEQ6}` زي `PV-M03-2026-000412`. كود الجهاز حرف من `D` أو `W` أو `M` + رقمين على الأقل. العداد لكل (كود جهاز، نوع، سنة) ومفتاحه `M03:PV:2026`.
-- المستند المترحّل مابيتعدلش. السيرفر مابيرفضش بيانات جهاز: بيخزن ويحجز (`quarantined`) ويرد 2xx، حتى ملف مزامنة من جهاز اتلغى من غير مسح أو مستخدمه اتوقف (كل عملياته بتتحجز، A6). الـ 5xx للأعطال المؤقتة بس (ومنها `503 busy`). أي سند من الجهاز ده السيرفر حجزه (مترحّل أو مسودة) بيتخزن دايماً كصف `quarantined` ومعاه السبب والرقم (لو الرقم من سلسلة الجهاز)، عشان PowerSync مايرجّعش الجهاز لحالة قديمة ولا يمسح صفه.
+- المستند المترحّل مابيتعدلش. السيرفر مابيرفضش بيانات جهاز: بيخزن ويحجز (`quarantined`) ويرد 2xx، حتى ملف مزامنة من جهاز اتلغى من غير مسح أو مستخدمه اتوقف (كل عملياته بتتحجز، A6). الاستثناء: ملف جهاز عمل تسجيل خروج عادي (`revoked_reason = 'signed_out'`) بيتطبق عادي بصلاحيات صاحبه، إلا لو صاحبه متوقف فبيتحجز (قرار أحمد، الجولة التانية، A6/A7). الـ 5xx للأعطال المؤقتة بس (ومنها `503 busy`). أي سند من الجهاز ده السيرفر حجزه (مترحّل أو مسودة) بيتخزن دايماً كصف `quarantined` ومعاه السبب والرقم (لو الرقم من سلسلة الجهاز)، عشان PowerSync مايرجّعش الجهاز لحالة قديمة ولا يمسح صفه.
 - **الشغل المحلي مابيضيعش أبداً** (قاعدة ملزمة من أحمد): قبل أي مسح محلي (`device_unknown`، تغيير `API_URL`، تسجيل الخروج، تغيير المستخدم، زرار المسح) الجهاز بيعدّ طابور الرفع، ولو فيه شغل بينبّه ويطلب تصدير ملف مزامنة ومابيمسحش غير بعد التصدير وموافقة صريحة. الاستثناء الوحيد "إلغاء ومسح" من صاحب الشركة (A6). الجلسة اللي خلصت مابتمسحش حاجة: الشغل المحلي مكمل ورا الـ PIN والمزامنة بس اللي بتستنى دخول بالباسورد.
 - كل كتابة من الجهاز على صف مستند بتزوّد `rev` بواحد، والمسودة مابتتمسحش أبداً (`status = 'discarded'`). الجهاز مابيبعتش `DELETE` لجدول مستندات.
 - كل جدول على السيرفر فيه `company_id` وعليه RLS. كل استعلام للـ API على بيانات شركة بيتم جوه `withTenant(db, companyId, fn)`. البحث قبل ما نعرف الشركة بيتم بالدالتين `engaz_login_lookup` و`engaz_refresh_lookup` بس.
@@ -91,8 +91,8 @@
 | A3 | مدة التوكنات | access 15 دقيقة وrefresh 30 يوم (من المخطط). refresh بيتجدد مع كل استخدام. refresh قديم اتستخدم تاني بعد أكتر من 60 ثانية من تجديده، أو بعد ما اللي جه بعده اتستخدم، = سرقة، وكل جلسات الجهاز بتتلغي. جوه الـ 60 ثانية (رد ضاع، أو تابين على الويب) السيرفر بيلغي التوكن اللي ماحدش استخدمه ويدّي واحد جديد، وعلى الويب التجديد بيتم جوه `navigator.locks` فالتابات ماتتسابقش (المراجعة I4). اتأكد. |
 | A4 | الـ PIN | 6 أرقام، مرفوض لو كله رقم واحد أو متسلسل (`123456`، `654321`). بيتطلب مع كل فتح للتطبيق (من غير قفل تلقائي بعد مدة في M1a). اتأكد. |
 | A5 **(اتغيّر)** | محاولات الـ PIN | 5 محاولات غلط = الـ PIN يتقفل، ودخول بالباسورد online بيفكه على كل المنصات، ومفيش مسح. على الموبايل البيانات ماتتلمسش. على الويب مفتاح الداتابيز متغلّف مرتين: نسخة بمفتاح من الـ PIN، ونسخة بمفتاح escrow لكل جهاز السيرفر بيشتقه (HKDF من المفتاح الرئيسي) ومابيطلّعهوش غير في رد دخول بالباسورد لنفس الجهاز. بعد 5 محاولات غلط نسخة الـ PIN بس بتتشال؛ الدخول بالباسورد بيرجّع مفتاح الـ escrow، فنفس الداتابيز بتتفتح ويتطلب PIN جديد. المسح بيحصل بس مع "إلغاء ومسح"، أو لما المستخدم يختاره صراحة بعد تنبيه إن الشغل اللي ماترفعش هيضيع. |
-| A6 **(اتغيّر)** | المسح عن بعد | بيحصل بس لما صاحب الشركة يلغي الجهاز ويختار "إلغاء ومسح"، ودي الحالة الوحيدة اللي الجهاز بيمسح فيها من غير ما يسأل. الإلغاء من غير مسح بيوقف التجديد والرفع (`403 device_revoked`) وبيسيب البيانات. ملف مزامنة من جهاز اتلغى من غير مسح، أو عمل تسجيل خروج، أو مستخدمه اتوقف، بيتقبل بـ `200`: السيرفر بيتحقق من توقيع الملف بمفتاح الجهاز ده، وبيخزن كل عملياته محجوزة بالسبب `device_revoked` أو `user_disabled` (المخطط 5.1: السيرفر مابيرفضش). الملف بيترفض `403` بس لو الجهاز عليه "إلغاء ومسح" (المسروق، المخطط 5.12). الإلغاء بيوصل لـ PowerSync لما التوكن الحالي يخلص (أقصى حد 15 دقيقة). (أحمد أكّد A6 بنص "ملف الجهاز الملغي بيترفض"، والجزء ده اتغيّر بقاعدة الشغل المحلي وثابت المخطط 5.1.) |
-| A7 **(اتغيّر)** | مستخدم واحد لكل تسطيبة | تغيير المستخدم على نفس الجهاز = تسجيل خروج + مسح + جهاز جديد بكود جديد. لو فيه شغل ماترفعش: تنبيه، وتصدير ملف مزامنة، وبعدين موافقة صريحة على المسح (قاعدة الشغل المحلي). لو حد تاني دخل على جهاز عليه جهاز مستخدم تاني (`409 device_unknown`) نفس القاعدة بالظبط. تسجيل الخروج بيلغي الجهاز (`revoked_reason = 'signed_out'`). |
+| A6 **(اتغيّر)** | المسح عن بعد | بيحصل بس لما صاحب الشركة يلغي الجهاز ويختار "إلغاء ومسح"، ودي الحالة الوحيدة اللي الجهاز بيمسح فيها من غير ما يسأل. الإلغاء من غير مسح بيوقف التجديد والرفع (`403 device_revoked`) وبيسيب البيانات. **قرار أحمد (الجولة التانية):** ملف مزامنة من جهاز اتلغى من صاحب الشركة من غير مسح (`device_revoked`)، أو من جهاز مستخدمه متوقف (`user_disabled`)، بيتقبل بـ `200` وكل عملياته بتتحجز: السيرفر بيتحقق من توقيع الملف بمفتاح الجهاز ده (المخطط 5.1: السيرفر مابيرفضش). ملف من جهاز عمل تسجيل خروج عادي (`revoked_reason = 'signed_out'`) بيتطبق عادي بصلاحيات صاحبه، إلا لو صاحبه متوقف فبيتحجز `user_disabled`. الملف بيترفض `403` بس لو الجهاز عليه "إلغاء ومسح" (المسروق، المخطط 5.12). الإلغاء بيوصل لـ PowerSync لما التوكن الحالي يخلص (أقصى حد 15 دقيقة). (أحمد أكّد A6 الأول بنص "ملف الجهاز الملغي بيترفض"، وبعدين قرر الصيغة دي بقاعدة الشغل المحلي وثابت المخطط 5.1.) |
+| A7 **(اتغيّر)** | مستخدم واحد لكل تسطيبة | تغيير المستخدم على نفس الجهاز = تسجيل خروج + مسح + جهاز جديد بكود جديد. لو فيه شغل ماترفعش: تنبيه، وتصدير ملف مزامنة، وبعدين موافقة صريحة على المسح (قاعدة الشغل المحلي). لو حد تاني دخل على جهاز عليه جهاز مستخدم تاني (`409 device_unknown`) نفس القاعدة بالظبط. تسجيل الخروج بيلغي الجهاز (`revoked_reason = 'signed_out'`)، وملف المزامنة المتصدّر قبله بيتطبق عادي بصلاحيات صاحبه إلا لو متوقف (قرار أحمد، الجولة التانية). |
 | A8 | مين بياخد إيه (5.9) | owner وaccountant وauditor: كل بيانات الشركة ومعاها القيود وسجل التعديلات. treasurer: كل المشروعات وكل الخزائن (ومنها العهد والبنوك) وكل سندات الصرف، من غير قيود ولا سجل تعديلات. storekeeper: كل المشروعات ومخازنه بس. engineer: مشروعاته، وخزائنه (`owner_user_id`)، وسندات مشروعاته. الكل: الشركة (ومعاها حدود الاعتماد، A10)، وصفه في `users`، ومشروعاته في `user_projects`، والفترات، والسندات اللي جهازه هو اللي كتبها حتى لو اتحجزت أو خرجت من نطاقه. اتأكد. |
 | A9 | نطاق المشروعات | بيتطبق على المهندس بس في M1a. باقي الأدوار على مستوى الشركة، و`user_projects` مسموحة للمهندس بس (الـ API بيرفض غير كده وبيمسحها لو الدور اتغير). اتأكد. |
 | A10 **(اتغيّر)** | حدود الاعتماد | مفيش أرقام ثابتة في الكود. حد كل دور بيعتمد (accountant، treasurer، storekeeper، engineer) إعداد للشركة صاحب الشركة بيحطه (أعمدة `companies.approval_limit_*` و`approval_limits_set_at`). صاحب الشركة من غير حد ومايتحطلوش حد، والمراجع مابيعتمدش أبداً. `users.approval_limit` حد خاص اختياري للمستخدم (`null` = حد دوره). الحد الفعلي = حد المستخدم ?? حد الدور، وهو `0.00` لكل حد غير صاحب الشركة لحد ما صاحب الشركة يحفظ الحدود (فكل اعتماد بيروح له). `PUT /api/admin/approval-limits` لصاحب الشركة بس وبيطلب كل الأدوار مرة واحدة، و`GET` بيرجّع الحدود و`configured`. الحدود بتنزل لكل جهاز مع صف الشركة، فـ `canApproveAmount` بيشتغل offline. بعد ما صاحب الشركة يدخل، لو الحدود مش محفوظة، شاشة أول تشغيل إجبارية قبل أي شاشة تانية ومالهاش تخطي. الأحداث نفسها (جدول `approvals`) في M2. |
@@ -101,7 +101,7 @@
 | A13 **(اتغيّر)** | استيراد ملف المزامنة | owner وaccountant وtreasurer. العمليات بتتنسب للجهاز اللي عمل الملف وبصلاحيات صاحبه وقت الاستيراد. |
 | A14 | بيانات M0 على dev وstaging | migration `0004` بتمسح بيانات التجربة (أجهزة ومستندات وقيود وحجز)، لأن `devices.user_id` بقى UUID مربوط بمستخدم حقيقي. لازم نسخة احتياطية لـ staging قبل نشر M1a (في M1c). اتأكد كافتراضي تقني. |
 | A15 | تغيير الدور وهو offline | الاستقبال بيستخدم صلاحيات المستخدم وقت الرفع، فشغل قديم ممكن يتحجز `forbidden` أو `out_of_scope` والمحاسب يقرر. السند المحجوز بيفضل متخزن صف `quarantined` بمبلغه ومشروعه، وبيفضل ظاهر على الجهاز اللي كتبه. اتأكد كافتراضي تقني. |
-| A16 | مفتاح الويب وElectron | مفتاح الداتابيز على الويب مابيتخزنش خام: نسختين متغلّفين في localStorage، واحدة بمفتاح من الـ PIN (argon2id + AES-GCM) وواحدة بمفتاح الـ escrow (AES-GCM، A5). أي `destroy` بيمسح ملف الداتابيز القديم من المتصفح كمان (IndexedDB أو OPFS، المراجعة M15). معروف ومقبول: اللي ينسخ profile المتصفح يقدر يجرب المليون PIN offline في ساعات (argon2id بـ 19 MiB لكل محاولة، وعداد المحاولات في localStorage)، فالـ PIN بيحمي من حد فاتح الجهاز مش من نسخة من الـ profile. `safeStorage` في Electron في M1c بيقفل الثغرة دي على الديسكتوب. اتأكد كافتراضي تقني. |
+| A16 | مفتاح الويب وElectron | مفتاح الداتابيز على الويب مابيتخزنش خام: نسختين متغلّفين في localStorage، واحدة بمفتاح من الـ PIN (argon2id + AES-GCM) وواحدة بمفتاح الـ escrow (AES-GCM، A5). أي `destroy` بيمسح ملف الداتابيز القديم من المتصفح كمان (IndexedDB أو OPFS، المراجعة M15). معروف ومقبول: اللي ينسخ profile المتصفح يقدر يجرب المليون PIN offline في ساعات (argon2id بـ 19 MiB لكل محاولة، وعداد المحاولات في localStorage)، فالـ PIN بيحمي من حد فاتح الجهاز مش من نسخة من الـ profile. `safeStorage` في Electron في M1c بيقفل الثغرة دي على الديسكتوب. `SYNC_FILE_KEY_HEX` هو كمان المفتاح الرئيسي للـ escrow، فتغييره (rotation) محتاج خطة إعادة تغليف (re-wrap) في M1c. اتأكد كافتراضي تقني. |
 | A17 | الدخول بموبايل | الدخول بالإيميل أو رقم الموبايل كما هو مكتوب (`+201...`)، والإيميل من غير حساسية لحالة الحروف وفريد على مستوى السيرفر كله. اتأكد. |
 
 ---
@@ -713,7 +713,7 @@ git push
   - `paymentVoucherRowSchema` (zod object، أسماء الأعمدة snake_case زي الجدول) و`type PaymentVoucherRow`. الحقول: `company_id`، `device_id`، `doc_number`، `seq`، `status`، `doc_date`، `amount`، `cash_box_id`، `cash_account`، `expense_account`، `project_id`، `memo`، `rev`، `created_at`.
   - `auditEntryRowSchema` و`type AuditEntryRow`: `company_id`، `user_id`، `device_id`، `action`، `table_name`، `row_id`، `before`، `after` (object أو نص JSON أو null)، `device_at`.
   - `approvalLimitSchema` (صفر أو أكتر، رقمين عشري) و`roleApprovalLimitsSchema` (`z.strictObject` فيه الأدوار الأربعة اللي بتعتمد، كلهم إجباريين، A10). الـ API والتطبيق بيستخدموه.
-  - `QUARANTINE_REASONS` و`type QuarantineReason`، ومنهم `device_revoked` و`user_disabled` (ملف من جهاز اتلغى من غير مسح أو مستخدم اتوقف، A6).
+  - `QUARANTINE_REASONS` و`type QuarantineReason`، ومنهم `device_revoked` و`user_disabled` (ملف من جهاز اتلغى من صاحب الشركة من غير مسح أو مستخدم اتوقف، A6).
 
 - [ ] **Step 1: ضيف zod لـ domain**
 
@@ -854,7 +854,7 @@ export const QUARANTINE_REASONS = [
   'not_owner',
   'unknown_cash_box',
   'entry_mismatch',
-  // A6 (C3): a sync file from a device revoked without wipe (or signed out), or from a disabled user. Stored, never applied.
+  // A6 (C3): a sync file from a device revoked by the owner without wipe, or from a disabled user. Stored, never applied (a signed-out device's file is applied normally).
   'device_revoked',
   'user_disabled',
 ] as const;
@@ -1796,7 +1796,7 @@ export interface ApiConfig {
   devRoutes: { secret: string } | null;
 }
 
-/** Names proxy-addr understands: 127.0.0.0/8 + ::1, 169.254.0.0/16 + fe80::/10, and the private ranges + fc00::/7. */
+/** Names proxy-addr understands: loopback, link-local and the private ranges (IPv4 and IPv6). */
 const PROXY_RANGE_NAMES = new Set(['loopback', 'linklocal', 'uniquelocal']);
 
 /**
@@ -2826,12 +2826,12 @@ git push
 **Interfaces:**
 - Consumes: `withTenant`، `withAppRole`، الجداول (Task 4)، `hashPassword`، `verifyPassword`، `verifyDummyPassword`، `issueAccessToken`، `verifyAccessToken`، `newRefreshToken`، `hashRefreshToken`، `AccessClaims` (Task 7)، `deriveDeviceSyncKey`، `deriveDeviceEscrowKey` (Task 6)، `Principal`، `can`، `Permission`، `effectiveApprovalLimit`، `RoleApprovalLimits` (Task 2).
 - Produces:
-  - `devices.ts`: `interface DeviceRecord { id; companyId; userId; kind: DeviceKind; code; revokedAt: Date | null; wipeRequested: boolean }`، و`registerDevice(tx, { companyId, userId, kind }): Promise<DeviceRecord>`، و`loadDevice(tx, deviceId): Promise<DeviceRecord | null>`، و`touchDevice(tx, deviceId)`، و`loadActiveDevice(db, companyId, deviceId)` (لحد Task 11).
+  - `devices.ts`: `interface DeviceRecord { id; companyId; userId; kind: DeviceKind; code; revokedAt: Date | null; revokedReason: string | null; wipeRequested: boolean }`، و`registerDevice(tx, { companyId, userId, kind }): Promise<DeviceRecord>`، و`loadDevice(tx, deviceId): Promise<DeviceRecord | null>`، و`touchDevice(tx, deviceId)`، و`loadActiveDevice(db, companyId, deviceId)` (لحد Task 11).
   - `principal.ts`: `interface UserProfile { id; companyId; displayName; role: Role; approvalLimit: string | null; projectIds: string[]; disabled: boolean }` (`approvalLimit` هو الحد الفعلي، A10)، و`loadRoleApprovalLimits(tx, companyId): Promise<RoleApprovalLimits | null>`، و`loadUserProfile(tx, userId)`، و`principalFor(profile, deviceId): Principal`، و`interface PublicUser`، و`publicUser(profile)`.
   - `audit.ts`: `interface ServerAuditEntry`، و`writeAudit(tx, entry): Promise<void>`.
   - `auth/guard.ts`: `requireAuth(request, cfg): Promise<AccessClaims>`، و`requirePermission(claims, permission): void` (بيرمي `403 forbidden`).
   - `auth/sessions.ts`: `MAX_FAILED_LOGINS = 5`، و`LOCKOUT_MINUTES = 15`، و`REFRESH_RETRY_GRACE_MS = 60_000`، و`LoginResult` (فيه `dbKeyEscrowHex`)، و`login(db, cfg, input, now?)` (قراءة قصيرة، argon2 من غير transaction مفتوحة، وعداد المحاولات بـ `UPDATE` ذري)، و`refresh(db, cfg, input, now?)` (إعادة جوه 60 ثانية = توكن جديد، بعدها = سرقة)، و`logout(db, input, now?)`.
-  - المسارات: `POST /api/auth/login` (الرد فيه `dbKeyEscrowHex`، و`403 device_revoked` من غير مسح فيه `dbKeyEscrowHex` كمان عشان البيانات تتفتح وتتصدّر)، و`POST /api/auth/refresh` (من غير `dbKeyEscrowHex`)، و`POST /api/auth/logout`، و`POST /api/dev/token` (`{ companyId, deviceId }`، لجهاز موجود بس).
+  - المسارات: `POST /api/auth/login` (الرد فيه `dbKeyEscrowHex`، و`403 device_revoked` من غير مسح و`403 user_disabled` لجهاز المستخدم نفسه فيهم `dbKeyEscrowHex` كمان عشان البيانات تتفتح وتتصدّر، المراجعة R-M4)، و`POST /api/auth/refresh` (من غير `dbKeyEscrowHex`)، و`POST /api/auth/logout`، و`POST /api/dev/token` (`{ companyId, deviceId }`، لجهاز موجود بس).
   - في helpers: `TEST_PASSWORD`، و`seedTestCompany(db, companyId?)`، و`SeededCompany`، و`loginAs(app, seeded, role, kind?)`، و`TestSession`، و`addCashBox(db, session, options?)`.
 
 ملاحظة: من الـ Task دي التطبيق التجريبي وconverge القديم مابيشتغلوش (كانوا بيستخدموا `/api/devices/register` والتوكن القديم)، ودي حاجة متوقعة. بيتكتبوا من جديد في Task 19 (converge) وTask 20 (التطبيق).
@@ -3254,6 +3254,15 @@ describe('refresh (A3)', () => {
     expect((await refresh(next.refreshToken, body.device.id)).statusCode).toBe(401);
   });
 
+  it('treats the old token coming back inside the 60 s window, after its retry swap, as theft (review R-M2)', async () => {
+    const body = await loggedIn(seeded.emails.treasurer);
+    const first = (await refresh(body.refreshToken, body.device.id)).json() as LoginBody;
+    const swapped = (await refresh(body.refreshToken, body.device.id)).json() as LoginBody;
+    // The real client presents the token the retry swap revoked: two holders, so every session of the device ends.
+    expect((await refresh(first.refreshToken, body.device.id)).statusCode).toBe(401);
+    expect((await refresh(swapped.refreshToken, body.device.id)).statusCode).toBe(401);
+  });
+
   it('refuses a refresh token sent with another device id', async () => {
     const body = await loggedIn(seeded.emails.treasurer);
     expect((await refresh(body.refreshToken, newId())).statusCode).toBe(401);
@@ -3280,6 +3289,19 @@ describe('refresh (A3)', () => {
     const response = await refresh(body.refreshToken, body.device.id);
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual({ error: 'user_disabled' });
+  });
+});
+
+describe('disabled user (review R-M4)', () => {
+  it('gives the escrow key only for the own device, so local work can be exported, and refuses everything else', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const body = await loggedIn(company.emails.auditor, 'web');
+    await env.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, company.users.auditor));
+    const own = await login(company.emails.auditor, TEST_PASSWORD, { kind: 'web', deviceId: body.device.id });
+    expect(own.statusCode).toBe(403);
+    expect(own.json()).toEqual({ error: 'user_disabled', dbKeyEscrowHex: body.dbKeyEscrowHex });
+    expect((await login(company.emails.auditor)).statusCode).toBe(401);
+    expect((await login(company.emails.auditor, 'not-the-password', { kind: 'web', deviceId: body.device.id })).statusCode).toBe(401);
   });
 });
 
@@ -3378,6 +3400,8 @@ export interface DeviceRecord {
   kind: DeviceKind;
   code: string;
   revokedAt: Date | null;
+  /** 'admin' or 'signed_out' (A7); null while the device is active. */
+  revokedReason: string | null;
   wipeRequested: boolean;
 }
 
@@ -3404,6 +3428,7 @@ export async function loadDevice(tx: Tx, deviceId: string): Promise<DeviceRecord
     kind: row.kind as DeviceKind,
     code: row.code,
     revokedAt: row.revokedAt,
+    revokedReason: row.revokedReason,
     wipeRequested: row.wipeRequestedAt !== null,
   };
 }
@@ -3604,6 +3629,8 @@ export type LoginOutcome =
   | { kind: 'locked'; retryAfterSeconds: number }
   // dbKeyEscrowHex only without wipe: the password is proven, so the user can still open and export the local work (C2, C3).
   | { kind: 'device_revoked'; wipe: boolean; dbKeyEscrowHex?: string }
+  // R-M4: the account is disabled; the escrow key lets the user open and export the local work of their own device.
+  | { kind: 'user_disabled'; dbKeyEscrowHex: string }
   | { kind: 'device_unknown' };
 
 export type RefreshOutcome =
@@ -3665,7 +3692,8 @@ export async function login(
     const [row] = await tx.select().from(userCredentials).where(eq(userCredentials.userId, found.user_id)).limit(1);
     return { credential: row ?? null, profile: await loadUserProfile(tx, found.user_id) };
   });
-  if (!credential || !profile || profile.disabled) {
+  // Review R-M4: a disabled user who names a device may still prove the password below, to open and export local work.
+  if (!credential || !profile || (profile.disabled && !input.deviceId)) {
     await verifyDummyPassword(input.password);
     return { kind: 'invalid' };
   }
@@ -3696,6 +3724,14 @@ export async function login(
       .where(and(eq(userCredentials.userId, profile.id), or(isNull(userCredentials.lockedUntil), lte(userCredentials.lockedUntil, now))))
       .returning({ userId: userCredentials.userId });
     if (!unlocked) return { kind: 'locked', retryAfterSeconds: LOCKOUT_MINUTES * 60 };
+
+    if (profile.disabled) {
+      // R-M4: right password, but the account is stopped. Only the user's own device gets the escrow key (no session, no data sync).
+      const own = input.deviceId ? await loadDevice(tx, input.deviceId) : null;
+      if (!own || own.userId !== profile.id) return { kind: 'invalid' };
+      if (own.wipeRequested) return { kind: 'device_revoked', wipe: true };
+      return { kind: 'user_disabled', dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, own.id) };
+    }
 
     let device: DeviceRecord;
     if (input.deviceId) {
@@ -3758,8 +3794,14 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
     const [session] = await tx.select().from(refreshSessions).where(eq(refreshSessions.id, found.session_id)).limit(1).for('update');
     if (!session || session.deviceId !== input.deviceId) return { kind: 'invalid' };
     const device = await loadDevice(tx, session.deviceId);
-    if (!device || device.revokedAt) return { kind: 'device_revoked', wipe: device?.wipeRequested ?? true };
-    if (session.revokedAt || session.expiresAt <= now) return { kind: 'invalid' };
+    if (!device) return { kind: 'invalid' };
+    if (device.revokedAt) return { kind: 'device_revoked', wipe: device.wipeRequested };
+    if (session.expiresAt <= now) return { kind: 'invalid' };
+    if (session.revokedAt) {
+      // A token revoked by a retry swap (or anything else) coming back means two holders: end the device's sessions (A3, review R-M2).
+      await revokeDeviceSessions(tx, session.deviceId, now);
+      return { kind: 'invalid' };
+    }
     if (session.rotatedAt && !(await isRetry(tx, session, now))) {
       // A rotated token came back after the grace window, or after its successor was used: someone else holds a copy (A3).
       await revokeDeviceSessions(tx, session.deviceId, now);
@@ -3836,6 +3878,8 @@ export function authRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig 
         return reply
           .code(403)
           .send({ error: 'device_revoked', wipe: outcome.wipe, ...(outcome.dbKeyEscrowHex === undefined ? {} : { dbKeyEscrowHex: outcome.dbKeyEscrowHex }) });
+      case 'user_disabled':
+        return reply.code(403).send({ error: 'user_disabled', dbKeyEscrowHex: outcome.dbKeyEscrowHex });
       case 'device_unknown':
         return reply.code(409).send({ error: 'device_unknown' });
     }
@@ -4046,7 +4090,7 @@ beforeAll(async () => {
 - [ ] **Step 10: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/db test && pnpm --filter @engaz/api test && pnpm typecheck`
-Expected: db `Tests 11 passed`. api: `auth.test.ts` 24 passed، وباقي الملفات PASS. الـ typecheck نضيف (التطبيق وconverge لسه بيعدّوا typecheck لأن `packages/data` ماتغيرش).
+Expected: db `Tests 11 passed`. api: `auth.test.ts` 26 passed، وباقي الملفات PASS. الـ typecheck نضيف (التطبيق وconverge لسه بيعدّوا typecheck لأن `packages/data` ماتغيرش).
 
 - [ ] **Step 11: طبّق على dev وCommit**
 
@@ -4370,6 +4414,7 @@ describe('scope changes reach devices without a new token', () => {
     const db = clients.get('engineer')!;
     await stack.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, userIds.engineer));
     await waitFor(async () => (await count(db, 'cash_boxes')) === 0);
+    await waitFor(async () => (await count(db, 'projects')) === 0);
     const own = await db.getAll<{ id: string }>('SELECT id FROM payment_vouchers WHERE device_id = ?', [deviceIds.engineer]);
     expect(own.map((row) => row.id)).toEqual([vE]);
   }, 120_000);
@@ -4439,13 +4484,12 @@ streams:
     queries:
       - SELECT * FROM warehouses WHERE owner_user_id IN (SELECT id FROM users WHERE id = auth.user_id() AND disabled_at IS NULL)
 
-  # engineer: their projects and those projects' vouchers (A9). A disabled engineer keeps these until the current token
-  # expires (at most 15 minutes; refresh answers user_disabled), like a revoke (A6).
+  # engineer: their projects and those projects' vouchers (A9), only while the user is active (review R-M1).
   site:
     auto_subscribe: true
     queries:
-      - SELECT * FROM projects WHERE id IN (SELECT project_id FROM user_projects WHERE user_id = auth.user_id())
-      - SELECT * FROM payment_vouchers WHERE project_id IN (SELECT project_id FROM user_projects WHERE user_id = auth.user_id())
+      - SELECT * FROM projects WHERE id IN (SELECT project_id FROM user_projects WHERE user_id IN (SELECT id FROM users WHERE id = auth.user_id() AND disabled_at IS NULL))
+      - SELECT * FROM payment_vouchers WHERE project_id IN (SELECT project_id FROM user_projects WHERE user_id IN (SELECT id FROM users WHERE id = auth.user_id() AND disabled_at IS NULL))
 
   # The cash boxes and custody whose owner device belongs to this user, while the user is active.
   own_cash_boxes:
@@ -5294,7 +5338,7 @@ git push
 - Produces:
   - `type HoldAllReason = 'device_revoked' | 'user_disabled'`، و`interface IngestContext { companyId; deviceId; deviceCode; principal: Principal; holdReason: HoldAllReason | null }`.
   - `type DeviceContextResult = { kind: 'ok'; context: IngestContext } | { kind: 'not_found' } | { kind: 'revoked'; wipe: boolean } | { kind: 'user_disabled' }`.
-  - `loadIngestContext(db, companyId, deviceId, mode: 'upload' | 'import' = 'upload'): Promise<DeviceContextResult>`، و`sendDeviceRefusal(reply, result)`. في وضع `import` الجهاز الملغي من غير مسح (ومنه `signed_out`) أو المستخدم المتوقف بيرجع `ok` ومعاه `holdReason`، والملغي بمسح بس هو اللي بيترفض (A6، C3).
+  - `loadIngestContext(db, companyId, deviceId, mode: 'upload' | 'import' = 'upload'): Promise<DeviceContextResult>`، و`sendDeviceRefusal(reply, result)`. في وضع `import` الجهاز الملغي من صاحب الشركة من غير مسح (`device_revoked`) أو المستخدم المتوقف (`user_disabled`) بيرجع `ok` ومعاه `holdReason`، والجهاز اللي عمل تسجيل خروج عادي (`signed_out`) بيرجع `ok` من غير `holdReason` (بيتطبق عادي) إلا لو صاحبه متوقف، والملغي بمسح بس هو اللي بيترفض (قرار أحمد، A6، C3).
   - في `ingest.ts`: لو `ctx.holdReason` مش `null` كل عملية بتتحجز بالسبب ده وبتتسجل في `sync_quarantine`، والرد `200` (Task 13 بيخلي السند كمان يتخزن صف `quarantined`).
   - الرفع: `body.deviceId` لازم يساوي `device_id` في التوكن (`403 device_mismatch`)، والجهاز الملغي بياخد `403 { error: 'device_revoked', wipe }`، والجهاز اللي السيرفر مابقاش يعرفه `403 device_not_found`.
   - الاستيراد: صلاحية `sync.import` (owner وaccountant وtreasurer، `403 forbidden` لغيرهم، A13)، والعمليات بتتنسب لجهاز الملف وصلاحيات صاحبه.
@@ -5413,7 +5457,7 @@ describe('sync file import', () => {
     expect(response.json()).toEqual({ error: 'device_revoked', wipe: true });
   });
 
-  it('stores and holds every op of a file from a device revoked without wipe or signed out (A6, C3)', async () => {
+  it('stores and holds every op of a file from a device revoked without wipe; a signed-out device\'s file is applied normally (A6, A7, Ahmed round 2)', async () => {
     const revoked = await loginAs(env.app, seeded, 'treasurer', 'mobile');
     const first = newId();
     const firstFile = fileFrom(revoked, postedVoucherOps(first, 1, revoked, await addCashBox(env.db, revoked)));
@@ -5427,8 +5471,8 @@ describe('sync file import', () => {
     const second = newId();
     const secondFile = fileFrom(signedOut, postedVoucherOps(second, 1, signedOut, await addCashBox(env.db, signedOut)));
     await env.app.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken: signedOut.refreshToken, deviceId: signedOut.deviceId } });
-    expect((await importAs(accountant, secondFile)).json()).toEqual({ applied: 0, quarantined: 1 });
-    expect(await reasonsFor(second)).toEqual(['device_revoked']);
+    expect((await importAs(accountant, secondFile)).json()).toEqual({ applied: 1, quarantined: 0 });
+    expect(await reasonsFor(second)).toEqual([]);
   });
 
   it('stores and holds every op of a file from a disabled user (C3)', async () => {
@@ -5498,7 +5542,7 @@ describe('sync file import: malformed input', () => {
 - [ ] **Step 2: شغّله واتأكد إنه فاشل**
 
 Run: `pnpm --filter @engaz/api test -- sync-import`
-Expected: FAIL. `lets owner, accountant and treasurer import a file` بيرجّع 200 للمهندس بدل 403، و`refuses a body deviceId that differs from the token device` بيرجّع 200، والجهاز الملغي بيرجّع `device_not_active`، وملف الجهاز الملغي من غير مسح بيرجّع 403 بدل 200.
+Expected: FAIL. `lets owner, accountant and treasurer import a file` بيرجّع 200 للمهندس بدل 403، و`refuses a body deviceId that differs from the token device` بيرجّع 200، والجهاز الملغي بيرجّع `device_not_active`، وملف الجهاز الملغي من غير مسح بيرجّع 403 بدل 200، وملف جهاز عمل تسجيل خروج بيتحجز بدل ما يتطبق.
 
 - [ ] **Step 3: اكتب `apps/api/src/ingest/context.ts`**
 
@@ -5518,8 +5562,10 @@ export type DeviceContextResult =
 /**
  * Who wrote these ops: the device row, its user and that user's current role and scope (A15).
  * 'upload': the device itself is talking, so a revoked device or a disabled user is refused and told why.
- * 'import' (A6, C3): a file from a device revoked without wipe (admin or signed_out) or from a disabled user is still
- * taken; every op is held under holdReason and the answer is 200. Only a wipe-requested (stolen) device is refused.
+ * 'import' (A6, C3, Ahmed's round-2 decision): a file from a device the owner revoked without wipe ('device_revoked') or from
+ * a disabled user ('user_disabled') is still taken; every op is held under holdReason and the answer is 200. A device that
+ * signed out normally (revoked_reason 'signed_out') is applied normally with its owner's permissions unless the user is
+ * disabled. Only a wipe-requested (stolen) device is refused with 403.
  */
 export async function loadIngestContext(db: Db, companyId: string, deviceId: string, mode: 'upload' | 'import' = 'upload'): Promise<DeviceContextResult> {
   return withTenant(db, companyId, async (tx): Promise<DeviceContextResult> => {
@@ -5528,8 +5574,9 @@ export async function loadIngestContext(db: Db, companyId: string, deviceId: str
     if (device.revokedAt && (mode === 'upload' || device.wipeRequested)) return { kind: 'revoked', wipe: device.wipeRequested };
     const profile = await loadUserProfile(tx, device.userId);
     if (!profile || (profile.disabled && mode === 'upload')) return { kind: 'user_disabled' };
-    const holdReason: HoldAllReason | null = device.revokedAt ? 'device_revoked' : profile.disabled ? 'user_disabled' : null;
-    if (holdReason === null) await touchDevice(tx, device.id);
+    const ownerRevoked = device.revokedAt !== null && device.revokedReason !== 'signed_out';
+    const holdReason: HoldAllReason | null = ownerRevoked ? 'device_revoked' : profile.disabled ? 'user_disabled' : null;
+    if (holdReason === null && device.revokedAt === null) await touchDevice(tx, device.id);
     return {
       kind: 'ok',
       context: { companyId, deviceId: device.id, deviceCode: device.code, principal: principalFor(profile, device.id), holdReason },
@@ -5571,7 +5618,7 @@ export interface IngestContext {
 
 في `apps/api/src/ingest/ingest.ts` ضيف السطرين دول في أول `applyOp`، قبل الـ `switch`:
 ```ts
-  // A6 + C3: a sync file from a device revoked without wipe or from a disabled user is stored and held, never applied.
+  // A6 + C3: a sync file from a device revoked by the owner without wipe or from a disabled user is stored and held, never applied.
   if (ctx.holdReason !== null) return { kind: 'quarantined', reason: ctx.holdReason };
 ```
 
@@ -5637,7 +5684,7 @@ export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
       return reply.code(400).send({ error: 'invalid_sync_file' });
     }
     // The ops belong to the device that made the file, with its user's permissions (A13). A revoked-without-wipe
-    // device or a disabled user still gets its file stored, every op held (A6, C3).
+    // device or a disabled user still gets its file stored, every op held; a signed-out device is applied normally (A6, A7).
     const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId, 'import');
     if (author.kind !== 'ok') return sendDeviceRefusal(reply, author);
     return ingestOps(deps.db, author.context, payload.ops);
@@ -5941,7 +5988,7 @@ export interface IngestOptions {
 }
 
 async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
-  // A6 + C3: a sync file from a device revoked without wipe or from a disabled user is stored and held, never applied.
+  // A6 + C3: a sync file from a device revoked by the owner without wipe or from a disabled user is stored and held, never applied.
   if (ctx.holdReason !== null) return { kind: 'quarantined', reason: ctx.holdReason };
   switch (op.table) {
     case 'payment_vouchers':
@@ -6047,7 +6094,7 @@ git push
 **Files:**
 - Modify: `packages/db/src/schema.ts` (`paymentVouchers`)، `packages/db/src/client-schema.ts` (`payment_vouchers`)
 - Create (generated): `packages/db/migrations/0006_voucher_identity.sql` + `meta/0006_snapshot.json`
-- Modify: `apps/api/src/ingest/vouchers.ts` (الملف كله)، `apps/api/src/ingest/types.ts`
+- Modify: `apps/api/src/ingest/vouchers.ts` (الملف كله)، `apps/api/src/ingest/ingest.ts` (`applyOp`)، `apps/api/src/ingest/types.ts`
 - Modify: `apps/api/test/ingest.test.ts` (الملف كله)، `apps/api/test/streams.test.ts`
 
 **Interfaces:**
@@ -6057,7 +6104,7 @@ git push
   - قواعد الاستقبال: `rev` أقل من المتخزن = عملية قديمة اتغطت (applied من غير تغيير)، `rev` مساوي ونفس المحتوى = إعادة (applied)، `rev` مساوي ومحتوى مختلف = `rev_conflict`، `DELETE` = `delete_not_allowed`.
   - أي سند من الجهاز ده اتحجز بيتخزن صف `quarantined` (مترحّل أو مسودة، المراجعة I1)، ماعدا `company_mismatch` و`device_mismatch` و`id_conflict`. المسودة المحجوزة (`held_status = 'draft'`) بتفضل مسودة مفتوحة لنفس الجهاز: عملية أحدث (`rev` أكبر) بتتفحص من الأول، ولو عدّت بتتكتب `draft` أو `posted`، ولو اتحجزت تاني بتحدّث نفس الصف وبتحتفظ بأول سبب مش `invalid_payload`. المترحّل المحجوز مابيتعدلش (`immutable_document`).
   - الرقم بيتحفظ في الصف المحجوز بس لو هو نفس `formatDocNumber('PV', deviceCode, year, seq)`، فرقم غلط متكرر مايوقفش تخزين صف تاني (المراجعة M2).
-  - ملف من جهاز اتلغى من غير مسح أو مستخدم متوقف (`ctx.holdReason`، Task 11): السند بيعدّي على نفس `applyVoucherOp` والسبب ده بيتحط مكان فحص الصلاحية، فبيتخزن صف `quarantined` بالرقم (A6، C3).
+  - ملف من جهاز اتلغى من صاحب الشركة من غير مسح أو مستخدم متوقف (`ctx.holdReason`، Task 11؛ ملف جهاز عمل تسجيل خروج بيتطبق عادي): السند بيعدّي على نفس `applyVoucherOp` والسبب ده بيتحط مكان فحص الصلاحية، فبيتخزن صف `quarantined` بالرقم (A6، C3).
   - `voucherRowSchema` و`VoucherRow` اتشالوا من `apps/api/src/ingest/types.ts` (بقى الـ schema المشترك).
 
 - [ ] **Step 1: أعمدة السند الجديدة**
@@ -6810,7 +6857,7 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
   if (row.device_id !== ctx.deviceId) return hold(tx, ctx, op.id, existing, merged, 'device_mismatch');
 
   const box = await loadCashBox(tx, row.cash_box_id);
-  // A6 + C3: a file from a device revoked without wipe or a disabled user is held whatever its permissions say.
+  // A6 + C3: a file from an owner-revoked device (no wipe) or a disabled user is held whatever its permissions say.
   const denial = ctx.holdReason ?? voucherWriteDenial(ctx.principal, { projectId: row.project_id, cashBox: box });
   if (denial) return hold(tx, ctx, op.id, existing, merged, denial);
 
@@ -6858,7 +6905,7 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
 
 في `apps/api/src/ingest/ingest.ts` بدّل سطر فحص `holdReason` اللي في أول `applyOp` بده (السند بيعدّي على `applyVoucherOp` عشان يتخزن صف `quarantined` برقمه، والباقي بيتحجز زي ما هو):
 ```ts
-  // A6 + C3: a sync file from a device revoked without wipe or from a disabled user is stored and held, never applied.
+  // A6 + C3: a sync file from a device revoked by the owner without wipe or from a disabled user is stored and held, never applied.
   // Vouchers go through applyVoucherOp, which stores them as quarantined rows with their numbers.
   if (ctx.holdReason !== null && op.table !== 'payment_vouchers') return { kind: 'quarantined', reason: ctx.holdReason };
 ```
@@ -7192,7 +7239,7 @@ import { applyJournalEntryOp, applyJournalLineOp } from './journal';
 وبدّل `applyOp` بده (فحص `holdReason` بتاع Task 13 فاضل زي ما هو في الأول):
 ```ts
 async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
-  // A6 + C3: a sync file from a device revoked without wipe or from a disabled user is stored and held, never applied.
+  // A6 + C3: a sync file from a device revoked by the owner without wipe or from a disabled user is stored and held, never applied.
   // Vouchers go through applyVoucherOp, which stores them as quarantined rows with their numbers.
   if (ctx.holdReason !== null && op.table !== 'payment_vouchers') return { kind: 'quarantined', reason: ctx.holdReason };
   switch (op.table) {
@@ -9418,14 +9465,15 @@ try {
     await api.setCashBoxOwner(owner.accessToken, id, client.deviceId);
     return id;
   };
+  // October opens before the boxes are created (WAL order), so every checkpoint that carries a box also carries
+  // October = open, and device A waits until it sees it open before going offline (spec 5.8, review I3 / R-I1).
+  await setOctober('open');
   const boxA = await giveBox('custody', a, p1);
   const boxB = await giveBox('cash', b, null);
   const boxC = await giveBox('custody', c, p2);
 
-  // The first login is online (spec 5.12): each paying device syncs its box once, then goes offline. October is open
-  // while they sync and the server closes it right after, so device A learns "open" and posts into it offline (spec 5.8,
-  // review I3). PowerSync applies a checkpoint at once, so the period row arrives together with the box.
-  await setOctober('open');
+  // The first login is online (spec 5.12): each paying device syncs its box once, then goes offline. The server closes
+  // October right after, so device A learns "open" and posts into it offline.
   for (const [client, boxId] of [
     [a, boxA],
     [b, boxB],
@@ -9433,6 +9481,9 @@ try {
   ] as const) {
     await connect(client);
     await waitFor(`${client.name} receives its cash box`, async () => (await localCount(client, 'SELECT count(*) AS n FROM cash_boxes WHERE id = ?', [boxId])) === 1);
+    if (client === a) {
+      await waitFor(`${client.name} sees 2026-10 open`, async () => (await localCount(client, "SELECT count(*) AS n FROM periods WHERE year = 2026 AND month = 10 AND status = 'open'", [])) === 1);
+    }
     await client.db.disconnect();
   }
   await setOctober('closed');
@@ -9747,7 +9798,7 @@ export interface KeyVault {
   escrowDeviceId(): string | null;
   hasProtectedKey(): boolean;
   hasEscrowCopy(): boolean;
-  /** Forgets the key, deletes the old database file where the platform allows it, and switches to a new file name (A6). */
+  /** Forgets the key and switches to a new file name (A6). Web also deletes the old database file; native leaves it (unreadable without the key) until M1c (review R-M10). */
   destroy(): Promise<void>;
   dbFilename(): Promise<string>;
 }
@@ -10181,9 +10232,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (local?.set_at) return false;
     try {
       return !(await api.getApprovalLimits(await manager.getAccessToken())).configured;
-    } catch {
+    } catch (cause) {
+      // An auth refusal (expired session, revoked device) is not "offline": go to the home screen with the sync banner,
+      // and the screen comes back after the password login runs start() again (review R-M3).
       // Offline before the company row arrived: still ask. Saving waits for the network.
-      return true;
+      return !(cause instanceof ApiError);
     }
   }
 
@@ -10256,13 +10309,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await wipe('الجهاز اتلغى من الإدارة واتمسح', true);
         return;
       }
-      if (error.code === 'device_revoked') {
-        // C3: revoked without wipe. The data stays: export it, then wipe to register again as a new device.
+      if (error.code === 'device_revoked' || error.code === 'user_disabled') {
+        // C3 + R-M4: revoked without wipe, or the account is disabled. The data stays: export it, then wipe to start clean.
+        const wasOpen = opened !== null;
         if (!opened && typeof error.body.dbKeyEscrowHex === 'string') opened = await openWithEscrow(error.body.dbKeyEscrowHex);
         if (!opened) throw error;
+        const hasLocalPin = keyVault.pinUnlocksKey ? keyVault.hasProtectedKey() : await hasPin(opened);
+        if (wasOpen && hasLocalPin) {
+          // R-M8: the local PIN still works, so go back to the home screen with the banner; export and wipe live there.
+          setSyncBlock(syncBlockText(error.code === 'device_revoked' ? { kind: 'device_revoked', wipe: false } : { kind: 'signed_out', reason: 'user_disabled' }));
+          setPhase({ name: 'ready' });
+          return;
+        }
         setPhase({
           name: 'blocked',
-          message: 'الجهاز ده اتلغى من الإدارة وبياناته لسه عليه. صدّر الشغل اللي ماترفعش في ملف مزامنة وابعته للمحاسب، وبعدين امسح بيانات الجهاز عشان تسجّل كجهاز جديد.',
+          message:
+            error.code === 'device_revoked'
+              ? 'الجهاز ده اتلغى من الإدارة وبياناته لسه عليه. صدّر الشغل اللي ماترفعش في ملف مزامنة وابعته للمحاسب، وبعدين امسح بيانات الجهاز عشان تسجّل كجهاز جديد.'
+              : 'الحساب ده اتوقف وبيانات الجهاز لسه عليه. صدّر الشغل اللي ماترفعش في ملف مزامنة وابعته للمحاسب، وبعدين امسح بيانات الجهاز.',
         });
         return;
       }
@@ -10394,13 +10458,14 @@ function loginErrorText(cause: unknown): string {
   if (cause instanceof LocalWorkKeptError) {
     return cause.pending === null
       ? 'البيانات المقفولة على المتصفح ده لسه موجودة. صاحبها يدخل بالباسورد ويصدّر شغله، أو امسحها لو متأكد'
-      : `على الجهاز ده ${cause.pending} عملية ماترفعتش لمستخدم تاني. لازم تتصدّر في ملف مزامنة قبل أي دخول جديد`;
+      : `على الجهاز ده ${cause.pending} عملية ماوصلتش للسيرفر. لازم تتصدّر في ملف مزامنة قبل أي دخول جديد`;
   }
   if (cause instanceof PendingWorkError) return `على الجهاز ده ${cause.pending} عملية ماترفعتش. صدّرها في ملف مزامنة الأول`;
   if (cause instanceof ApiError) {
     if (cause.code === 'invalid_credentials') return 'الإيميل أو الباسورد غلط';
     if (cause.code === 'too_many_attempts') return 'محاولات كتير غلط. استنى ربع ساعة';
     if (cause.code === 'device_revoked') return 'الجهاز ده اتلغى من الإدارة. بياناته محفوظة: صدّرها في ملف مزامنة الأول';
+    if (cause.code === 'user_disabled') return 'الحساب ده اتوقف. بيانات الجهاز محفوظة: صدّرها في ملف مزامنة الأول';
     return `السيرفر رفض الدخول (${cause.code})`;
   }
   // fetch throws a TypeError when there is no network; any other Error carries its own message.
@@ -10609,6 +10674,11 @@ export function ApprovalLimitsScreen() {
   return (
     <View style={styles.screen}>
       <Text style={styles.title}>حدود الاعتماد</Text>
+      {app.syncBlock ? (
+        <Pressable accessibilityRole="button" onPress={() => app.reauthenticate()}>
+          <Text>دخول بالباسورد</Text>
+        </Pressable>
+      ) : null}
       <Text>قبل أي حاجة: حدد أقصى مبلغ يعتمده كل دور. صاحب الشركة من غير حد، والمراجع مابيعتمدش. صفر يعني كل الاعتمادات تروح لصاحب الشركة.</Text>
       {FIELDS.map((field) => (
         <TextInput
@@ -11067,7 +11137,7 @@ try {
     await page.getByRole('button', { name: 'دخول بالباسورد' }).click();
     page.once('dialog', (dialog) => void dialog.dismiss());
     await signIn(page, 'engineer2@engaz.test');
-    await page.getByText(/على الجهاز ده \d+ عملية ماترفعتش لمستخدم تاني/).waitFor({ timeout: 30_000 });
+    await page.getByText(/على الجهاز ده \d+ عملية ماوصلتش للسيرفر/).waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'كمّل من غير مزامنة' }).click();
     await page.getByText(/مستنية الرفع: [1-9]/).waitFor({ timeout: 30_000 });
   });
@@ -11149,7 +11219,7 @@ git push
 2. **كل دور بيدخل:** مستخدم من كل دور من الستة بيدخل بالباسورد (اختبارات `auth.test.ts` و`admin.test.ts`)، والدخول offline بالـ PIN شغال على الويب (Playwright headless) وعلى Android (`engaz-test` headless). الـ PIN بيتقفل بعد 5 محاولات (`pin.test.ts`)، ومن غير ما يمسح حاجة: على الويب الدخول بالباسورد بيرجّع مفتاح الـ escrow وبيفتح نفس الداتابيز (Playwright، A5).
 3. **المزامنة حسب الصلاحيات:** `apps/api/test/streams.test.ts` على صورة PowerSync `1.29.1` الحقيقية بيثبت إن كل دور بياخد الصفوف اللي من حقه بس، ومن غير أي صف من شركة تانية، وإن السندات اللي الجهاز كتبها بتفضل عليه، وإن تعطيل مستخدم أو إضافة مشروع لمهندس أو حدود الاعتماد الجديدة بتوصل للجهاز من غير توكن جديد.
 4. **converge حسب الدور:** `pnpm --filter @engaz/spike converge` محلي بيطلّع `34/34 PASS` وexit 0: نطاق كل دور، ورفض رفع باسم جهاز تاني، ورفض ملف متزوّر بمفتاح جهاز تاني، ورفض استيراد من غير `sync.import`، وحجز سند المراجع `forbidden`، ومفيش فجوات ولا تكرار، والفترة اللي اتقفلت بعد آخر مزامنة للجهاز محجوزة ومارجعتش، وإعادة الرفع من غير حجز غلط، والجهاز الملغي بياخد `device_revoked wipe=true`.
-5. **الإلغاء والمسح عن بعد:** صاحب الشركة بيلغي جهاز بمسح، والجهاز أول ما يتصل بيمسح بياناته ومفتاحه ويرجع لشاشة الدخول (فحص الويب في Task 20). ملف مزامنة من جهاز اتلغى من غير مسح أو اتسجل خروجه أو مستخدمه اتوقف بيتخزن محجوز بـ `200` (`sync-import.test.ts`، `ingest.test.ts`).
+5. **الإلغاء والمسح عن بعد:** صاحب الشركة بيلغي جهاز بمسح، والجهاز أول ما يتصل بيمسح بياناته ومفتاحه ويرجع لشاشة الدخول (فحص الويب في Task 20). ملف من جهاز اتلغى من غير مسح أو مستخدمه اتوقف بيتخزن محجوز بـ `200`، وملف جهاز اتسجل خروجه عادي بيتطبق عادي (قرار أحمد) (`sync-import.test.ts`، `ingest.test.ts`).
 6. **الشغل المحلي مابيضيعش:** `wipeLocalData` بترفض والطابور مش فاضي (`auth.test.ts` في `packages/data`)، والتطبيق مابيمسحش غير بعد تصدير وموافقة صريحة، ومستخدم تاني مايقدرش يمسح شغل معلّق بالدخول على الجهاز (Playwright)، وتغيير `API_URL` بيوقف على شاشة تصدير بدل المسح.
 7. **حدود الاعتماد (A10):** مفيش أرقام ثابتة في الكود. الحد الفعلي `0.00` لكل غير صاحب الشركة لحد ما يحفظ الحدود، وبعدها حد الدور وحد المستخدم الخاص بيكسب، والمراجع مابيعتمدش، و`PUT` الناقص بيترفض، وغير صاحب الشركة بياخد 403 (`roles.test.ts`، `admin.test.ts`)، وشاشة أول تشغيل إجبارية لصاحب الشركة (Playwright).
 8. **RLS:** `packages/db/test/migrations.test.ts` بيثبت عزل الشركات من غير `WHERE`، ورفض الكتابة لشركة تانية، وإن كل جدول فيه `company_id` عليه RLS، وإن `audit_log` append-only حتى لصاحب الجدول. وكل استعلام للـ API بيعدّي من `withTenant`.
@@ -11169,7 +11239,7 @@ git push
 | PIN offline | 16، 20 |
 | إلغاء الجهاز + مسح عن بعد | 8، 10، 15، 19، 20 |
 | الشغل المحلي مابيضيعش (تصدير قبل أي مسح، الجلسة المنتهية بتوقف المزامنة بس، نسختين لمفتاح الويب) | 6، 8، 15، 16، 20 |
-| ملف جهاز ملغي من غير مسح أو مستخدم متوقف بيتخزن محجوز (A6، C3) | 3، 11، 12، 13، 14 |
+| ملف جهاز ملغي من صاحب الشركة من غير مسح أو مستخدم متوقف بيتخزن محجوز، وملف جهاز اتسجل خروجه عادي بيتطبق (A6، A7، قرار أحمد الجولة التانية) | 3، 8، 11، 12، 13، 14 |
 | dev routes opt-in بسر إجباري + `127.0.0.1` | 5، 8، 19، 20 |
 | الأدوار الستة: نطاق المشروعات، حدود الاعتماد، ملكية الخزنة والمخزن لجهاز واحد | 2، 4، 10، 13 |
 | حدود الاعتماد من إعداد صاحب الشركة (A10): الدومين، العمود، الـ API، المزامنة، شاشة أول تشغيل | 2، 3، 4، 8، 9، 10، 15، 19، 20 |
@@ -11204,10 +11274,10 @@ git push
 | تحديث الخريطة: M1 = M1a/M1b/M1c | الـ commit بتاع الخطة دي |
 | قرار A11 متسجل في المخطط 5.7 | commit مراجعة الخطة دي |
 
-**حاجات بره M1a متسجلة عشان ماتضيعش:** `schema_version` مع كل رفع (5.13) → M2 لما يبدأ تطوير الـ schema بجد. `safeStorage` في Electron (5.12) وتحويل `apps/desktop` لـ TypeScript → M1c (وده كمان بيقفل ثغرة تجريب الـ PIN offline من نسخة profile الويب، A16). raw key ولا passphrase لـ SQLCipher و`android.allowBackup` → M1c قبل أي داتا حقيقية. مستند التسليم والاستلام مع نقل الملكية (5.4) → M2 (الخزائن) وM4 (المخازن). جدول `approvals` والأحداث وشاشاتها (5.7، 6.8) → M2، والقرار A11 اتوافق عليه واتسجل في المخطط، و`canApproveAmount` والحدود المتزامنة جاهزين. فحص الملكية في أذونات المخزن → M4 (القاعدة `canOwnAsset` والجدول جاهزين). نشر M1a على staging (مع نسخة احتياطية بسبب A14) → M1c. حد لعدد العمليات في الرفع الواحد، والفترة اللي مش موجودة بتتعامل كأنها مفتوحة (تقرير M0، تفاصيل صغيرة) → M2 مع تقسيم ملف المزامنة وموديول الفترات. `audience` الثابت في `service.yaml`، و`cors origin:true`، وأكواد Fastify الداخلية في الردود → M1c مع تقوية السيرفر. متطلبات production للـ roles (المراجعة M12): `GRANT engaz_app TO <api_user>` عشان `SET LOCAL ROLE`، و`BYPASSRLS` (أو superuser) لمستخدم الـ replication بتاع PowerSync وإلا الـ snapshot الأولاني بيشوف صفر صفوف → M1c (متسجلين كمان كتعليق في `0003_rls.sql`). جانب nginx لـ `TRUST_PROXY=uniquelocal`: `real_ip_header CF-Connecting-IP` و`set_real_ip_from` لنطاقات Cloudflare، و`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` عشان العنوان الحقيقي يبقى آخر واحد (المراجعة I6) → M1c. مسح صفوف `refresh_sessions` المنتهية أو الملغية الأقدم من 30 يوم (حوالي 35 ألف صف لكل جهاز في السنة، المراجعة M13) → M1c (job دوري). شاشة تنبيه الجهاز اللي مااتزامنش 7 أيام للمستخدم والمحاسب (المخطط 5.12، القرار 17) → M1b، وعلامة `stale` في `GET /api/admin/devices` جاهزة. استيراد ملف من جهاز السيرفر مابقاش يعرفه خالص (سيرفر اترجع من نسخة قديمة) لسه بيترفض `403 device_not_found`: الملف نفسه محفوظ عند المستخدم بس السيرفر مش هيقبله → M1c مع خطة الـ restore (يتحجز تحت `device_unknown` بعد التحقق من التوقيع).
+**حاجات بره M1a متسجلة عشان ماتضيعش:** `SYNC_FILE_KEY_HEX` هو كمان المفتاح الرئيسي للـ escrow (A5، A16)، وتغييره بيغيّر مفتاح ملف المزامنة لكل جهاز ويقفل نسخ الـ escrow على الويب، فمحتاج خطة إعادة تغليف → M1c (المراجعة R-M6). `schema_version` مع كل رفع (5.13) → M2 لما يبدأ تطوير الـ schema بجد. `safeStorage` في Electron (5.12) وتحويل `apps/desktop` لـ TypeScript → M1c (وده كمان بيقفل ثغرة تجريب الـ PIN offline من نسخة profile الويب، A16). raw key ولا passphrase لـ SQLCipher و`android.allowBackup` → M1c قبل أي داتا حقيقية. مستند التسليم والاستلام مع نقل الملكية (5.4) → M2 (الخزائن) وM4 (المخازن). جدول `approvals` والأحداث وشاشاتها (5.7، 6.8) → M2، والقرار A11 اتوافق عليه واتسجل في المخطط، و`canApproveAmount` والحدود المتزامنة جاهزين. فحص الملكية في أذونات المخزن → M4 (القاعدة `canOwnAsset` والجدول جاهزين). نشر M1a على staging (مع نسخة احتياطية بسبب A14) → M1c. حد لعدد العمليات في الرفع الواحد، والفترة اللي مش موجودة بتتعامل كأنها مفتوحة (تقرير M0، تفاصيل صغيرة) → M2 مع تقسيم ملف المزامنة وموديول الفترات. `audience` الثابت في `service.yaml`، و`cors origin:true`، وأكواد Fastify الداخلية في الردود → M1c مع تقوية السيرفر. متطلبات production للـ roles (المراجعة M12): `GRANT engaz_app TO <api_user>` عشان `SET LOCAL ROLE`، و`BYPASSRLS` (أو superuser) لمستخدم الـ replication بتاع PowerSync وإلا الـ snapshot الأولاني بيشوف صفر صفوف → M1c (متسجلين كمان كتعليق في `0003_rls.sql`). جانب nginx لـ `TRUST_PROXY=uniquelocal`: `real_ip_header CF-Connecting-IP` و`set_real_ip_from` لنطاقات Cloudflare، و`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` عشان العنوان الحقيقي يبقى آخر واحد (المراجعة I6) → M1c. مسح صفوف `refresh_sessions` المنتهية أو الملغية الأقدم من 30 يوم (حوالي 35 ألف صف لكل جهاز في السنة، المراجعة M13) → M1c (job دوري). شاشة تنبيه الجهاز اللي مااتزامنش 7 أيام للمستخدم والمحاسب (المخطط 5.12، القرار 17) → M1b، وعلامة `stale` في `GET /api/admin/devices` جاهزة. استيراد ملف من جهاز السيرفر مابقاش يعرفه خالص (سيرفر اترجع من نسخة قديمة) لسه بيترفض `403 device_not_found`: الملف نفسه محفوظ عند المستخدم بس السيرفر مش هيقبله → M1c مع خطة الـ restore (يتحجز تحت `device_unknown` بعد التحقق من التوقيع).
 
 **2. فحص الـ placeholders:** مفيش "TBD" ولا "similar to Task N". كل خطوة كود فيها الكود كامل. التعديلين الصغيرين في Task 17 على التطبيق وconverge كود حقيقي بيعدّي الـ typecheck، وconverge بيتكتب كامل في Task 19 والتطبيق في Task 20. القيم اللي من بره الريبو: `$SCRATCHPAD` (فولدر الـ agent) و`DEV_SEED_PASSWORD` (من `infra/dev/.env` المحلي). الأرقام اللي في الاختبارات لحدود الاعتماد (`100000`، `20000`، ...) بيانات اختبار بس؛ الكود مافيهوش أي رقم افتراضي لحد اعتماد.
 
 **3. اتساق الأنواع:** `Principal` و`CashBoxRef` و`VoucherDenial` (Task 2) هي نفسها في `packages/data` (Task 17) والاستقبال (Task 13). `Principal.approvalLimit` هو دايماً الحد الفعلي من `effectiveApprovalLimit` (Task 2): السيرفر بيحسبه في `loadUserProfile` (Task 8) من `users.approval_limit` و`loadRoleApprovalLimits`، والجهاز بيحسبه في `getLocalPrincipal` (Task 15) من الصفوف المتزامنة. `RoleApprovalLimits` (Task 2) و`roleApprovalLimitsSchema` (Task 3) هما شكل `PUT/GET /api/admin/approval-limits` (Task 10) و`ApprovalLimitsResponse` (Task 15) وشاشة أول تشغيل (Task 20). `IngestContext.principal` و`IngestContext.holdReason` بيتبنوا في `loadIngestContext` (Task 11) وبيتستخدموا في `applyOp` (Tasks 11 و12 و13 و14) و`applyVoucherOp` (Task 13) و`applyAuditOp` (Task 14). `AccessClaims` (Task 7) هو اللي بيرجعه `requireAuth` (Task 8) و`requireAdmin` (Task 10، بالدور الحالي). `ingestOps(db, ctx, ops, { lockTimeoutMs })` من Task 12 هو اللي المسارين بينادوه. `LoginResponse`/`RefreshResponse` في `packages/data` (Task 15) نفس شكل `LoginResult` (فيه `dbKeyEscrowHex`) و`SessionTokens & { user }` في `apps/api` (Task 8). `deriveDeviceEscrowKey` (Task 6) هو اللي بيطلع في `dbKeyEscrowHex` (Task 8) وبيفتح `EscrowWrappedDbKey` (Task 16) في `key.web.ts` (Task 20). `AuthFailure` بأنواعه التلاتة (Task 15) هو اللي `syncBlockText` بيغطيه في Task 20. `counterKey(deviceCode, type, year)` (Task 1) نفس اللي في `finalizeVoucher` (Task 17) واختبار SIGKILL (`'M07:PV:2026'`). `UnwrapResult` (Task 16) هو نوع `KeyVault.unlockWithPin` (Task 20). `wipeLocalData(db, { discardPending })` و`PendingWorkError` (Task 15) هما اللي `app-state.tsx` (Task 20) بيستخدمهم.
 
-**4. أعداد الاختبارات بعد مراجعة الخطة:** domain 26 (Task 1) → 38 (Task 2) → 57 (Task 3). db 11 (Task 4). config 7. sync 11 (Task 6). passwords 4، tokens 8 (Task 7). auth 24 (Task 8). streams 11 (Task 9). admin 19 (Task 10). sync-import 14 (Task 11). quarantine 5 (Task 12). ingest 39 (Task 13) → 47 (Task 14). data auth 13 (Task 15). pin 10 (Task 16). vouchers 16 (Task 17). converge 34 (Task 19). فحص الويب 9 سطور PASS (Task 20).
+**4. أعداد الاختبارات بعد مراجعة الخطة:** domain 26 (Task 1) → 38 (Task 2) → 57 (Task 3). db 11 (Task 4). config 7. sync 11 (Task 6). passwords 4، tokens 8 (Task 7). auth 26 (Task 8). streams 11 (Task 9). admin 19 (Task 10). sync-import 14 (Task 11). quarantine 5 (Task 12). ingest 39 (Task 13) → 47 (Task 14). data auth 13 (Task 15). pin 10 (Task 16). vouchers 16 (Task 17). converge 34 (Task 19). فحص الويب 9 سطور PASS (Task 20).
