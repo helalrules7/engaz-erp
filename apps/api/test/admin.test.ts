@@ -1,5 +1,5 @@
-import { and, eq, isNull } from 'drizzle-orm';
-import { auditLog, cashBoxes, devices, userProjects, users } from '@engaz/db';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { auditLog, cashBoxes, devices, userProjects, users, warehouses } from '@engaz/db';
 import { newId, type Role } from '@engaz/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loginAs, seedTestCompany, startTestEnv, TEST_PASSWORD, type SeededCompany, type TestEnv, type TestSession } from './helpers';
@@ -256,5 +256,175 @@ describe('approval limits (A10)', () => {
     expect((await call(boss, 'PATCH', `/api/admin/users/${company.users.auditor}`, { approvalLimit: '100' })).json()).toMatchObject({ approvalLimit: null });
     expect(await limitAtLogin(company, 'auditor')).toBe('0.00');
     expect(await limitAtLogin(company, 'owner')).toBeNull();
+  });
+});
+
+/** Holds the per-company owners lock while `during` runs, so a request fired meanwhile must wait for it. */
+async function whileHoldingOwnersLock(companyId: string, start: () => Promise<unknown>[], during: (tx: Parameters<Parameters<typeof env.db.transaction>[0]>[0]) => Promise<void>) {
+  let pending: Promise<unknown>[] = [];
+  await env.db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${companyId} || ':owners'))`);
+    pending = start();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await during(tx);
+  });
+  return Promise.all(pending);
+}
+
+async function secondOwner(company: SeededCompany, boss: TestSession): Promise<TestSession> {
+  const email = `o2-${newId().slice(-6)}@engaz.test`;
+  await call(boss, 'POST', '/api/admin/users', { email, displayName: 'o2', role: 'owner', password: 'a-long-password' });
+  const login = await env.app.inject({ method: 'POST', url: '/api/auth/login', payload: { identifier: email, password: 'a-long-password', device: { kind: 'desktop' } } });
+  const body = login.json() as { accessToken: string; deviceId?: string; device?: { id: string }; user: { id: string } };
+  return { token: body.accessToken, deviceId: body.deviceId ?? body.device?.id, userId: body.user.id } as unknown as TestSession;
+}
+
+describe('fix round 1', () => {
+  it('assigning custody waits for a concurrent role change (A12 race)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const engineer = await loginAs(env.app, company, 'engineer');
+    const custody = ((await call(boss, 'POST', '/api/admin/cash-boxes', { name: 'عهدة', kind: 'custody', accountCode: '1301-R' })).json() as { id: string }).id;
+    const [response] = (await whileHoldingOwnersLock(
+      company.companyId,
+      () => [call(boss, 'PUT', `/api/admin/cash-boxes/${custody}/owner`, { deviceId: engineer.deviceId })],
+      async (tx) => {
+        await tx.update(users).set({ role: 'treasurer', syncScope: 'treasury' }).where(eq(users.id, company.users.engineer));
+      },
+    )) as { statusCode: number; json: () => unknown }[];
+    expect(response?.json()).toEqual({ error: 'owner_role_not_allowed' });
+    const [box] = await env.db.select().from(cashBoxes).where(eq(cashBoxes.id, custody));
+    expect(box?.ownerUserId).toBeNull();
+  });
+
+  it('assigning a warehouse waits for a concurrent role change (A12 race)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const keeper = await loginAs(env.app, company, 'storekeeper');
+    const store = ((await call(boss, 'POST', '/api/admin/warehouses', { name: 'مخزن' })).json() as { id: string }).id;
+    const [response] = (await whileHoldingOwnersLock(
+      company.companyId,
+      () => [call(boss, 'PUT', `/api/admin/warehouses/${store}/owner`, { deviceId: keeper.deviceId })],
+      async (tx) => {
+        await tx.update(users).set({ role: 'accountant', syncScope: 'full' }).where(eq(users.id, company.users.storekeeper));
+      },
+    )) as { json: () => unknown }[];
+    expect(response?.json()).toEqual({ error: 'owner_role_not_allowed' });
+    const [row] = await env.db.select().from(warehouses).where(eq(warehouses.id, store));
+    expect(row?.ownerUserId).toBeNull();
+  });
+
+  it('re-checks the caller under the lock: a demoted owner or a revoked device gets 403', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    for (const change of ['demote', 'revoke'] as const) {
+      const second = await secondOwner(company, boss);
+      const [response] = (await whileHoldingOwnersLock(
+        company.companyId,
+        () => [call(second, 'PATCH', `/api/admin/users/${company.users.auditor}`, { disabled: true })],
+        async (tx) => {
+          if (change === 'demote') await tx.update(users).set({ role: 'accountant', syncScope: 'full' }).where(eq(users.id, second.userId));
+          else await tx.update(devices).set({ revokedAt: new Date() }).where(eq(devices.id, second.deviceId));
+        },
+      )) as { statusCode: number; json: () => unknown }[];
+      expect(response?.statusCode, change).toBe(403);
+      expect(response?.json()).toEqual({ error: 'forbidden' });
+      const [auditor] = await env.db.select().from(users).where(eq(users.id, company.users.auditor));
+      expect(auditor?.disabledAt).toBeNull();
+    }
+  });
+
+  it('answers 400, not 500, for a NUL character in a text field', async () => {
+    const nul = 'a\u0000b';
+    const email = `n-${newId().slice(-6)}@engaz.test`;
+    const attempts: [string, Record<string, unknown>][] = [
+      ['/api/admin/users', { email, displayName: nul, role: 'auditor', password: 'a-long-password' }],
+      ['/api/admin/projects', { code: nul, name: 'x' }],
+      ['/api/admin/projects', { code: 'N-1', name: nul }],
+      ['/api/admin/cash-boxes', { name: nul, kind: 'cash', accountCode: '1101-N' }],
+      ['/api/admin/cash-boxes', { name: 'x', kind: 'cash', accountCode: nul }],
+      ['/api/admin/warehouses', { name: nul }],
+    ];
+    for (const [url, payload] of attempts) {
+      expect((await call(owner, 'POST', url, payload)).statusCode, `${url} ${JSON.stringify(payload)}`).toBe(400);
+    }
+  });
+
+  it('rejects a malformed approval limit with 400', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    expect((await call(boss, 'PATCH', `/api/admin/users/${company.users.accountant}`, { approvalLimit: '1e5' })).statusCode).toBe(400);
+  });
+
+  it('audits the dropped project scope with the old and the new project ids', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const old = (await env.db.select({ projectId: userProjects.projectId }).from(userProjects).where(eq(userProjects.userId, company.users.engineer))).map((row) => row.projectId).sort();
+    expect(old.length).toBeGreaterThan(0);
+    expect((await call(boss, 'PATCH', `/api/admin/users/${company.users.engineer}`, { role: 'treasurer' })).statusCode).toBe(200);
+    const [row] = await env.db.select().from(auditLog).where(and(eq(auditLog.rowId, company.users.engineer), eq(auditLog.action, 'user.update')));
+    expect((row?.before as { projectIds: string[] }).projectIds).toEqual(old);
+    expect((row?.after as { projectIds: string[] }).projectIds).toEqual([]);
+  });
+
+  it('refuses to revoke the device the request comes from', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const response = await call(boss, 'POST', `/api/admin/devices/${boss.deviceId}/revoke`, { wipe: true });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: 'current_device' });
+    const [row] = await env.db.select().from(devices).where(eq(devices.id, boss.deviceId));
+    expect(row?.revokedAt).toBeNull();
+    expect((await call(boss, 'GET', '/api/admin/devices')).statusCode).toBe(200);
+  });
+
+  it('refuses a project scope on PATCH for a non-engineer, and a bad password length on create', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const response = await call(boss, 'PATCH', `/api/admin/users/${company.users.treasurer}`, { projectIds: [company.projects.p1] });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: 'project_scope_engineer_only' });
+    for (const password of ['a'.repeat(8), 'ا'.repeat(129)]) {
+      const created = await call(boss, 'POST', '/api/admin/users', { email: `p-${newId().slice(-6)}@engaz.test`, displayName: 'p', role: 'auditor', password });
+      expect(created.statusCode, `${password.length} chars`).toBe(400);
+    }
+  });
+
+  it('revokes without a wipe when asked, and refresh says wipe false', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const keeper = await loginAs(env.app, company, 'storekeeper');
+    expect((await call(boss, 'POST', `/api/admin/devices/${keeper.deviceId}/revoke`, { wipe: false })).json()).toEqual({ revoked: true, wipe: false });
+    const list = (await call(boss, 'GET', '/api/admin/devices')).json() as { devices: { id: string; wipeRequested: boolean }[] };
+    expect(list.devices.find((device) => device.id === keeper.deviceId)?.wipeRequested).toBe(false);
+    const refresh = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: keeper.refreshToken, deviceId: keeper.deviceId } });
+    expect(refresh.json()).toEqual({ error: 'device_revoked', wipe: false });
+  });
+
+  it('never changes anything in another company', async () => {
+    const other = await seedTestCompany(env.db, newId());
+    const foreignDevice = await loginAs(env.app, other, 'treasurer', 'desktop');
+    const ownBox = ((await call(owner, 'POST', '/api/admin/cash-boxes', { name: 'خزنة', kind: 'cash', accountCode: '1101-F' })).json() as { id: string }).id;
+    const patch = await call(owner, 'PATCH', `/api/admin/users/${other.users.engineer}`, { disabled: true });
+    expect(patch.statusCode).toBe(404);
+    const revoke = await call(owner, 'POST', `/api/admin/devices/${foreignDevice.deviceId}/revoke`, { wipe: true });
+    expect(revoke.statusCode).toBe(404);
+    const put = await call(owner, 'PUT', `/api/admin/cash-boxes/${ownBox}/owner`, { deviceId: foreignDevice.deviceId });
+    expect(put.statusCode).toBe(404);
+    const [foreignUser] = await env.db.select().from(users).where(eq(users.id, other.users.engineer));
+    const [device] = await env.db.select().from(devices).where(eq(devices.id, foreignDevice.deviceId));
+    const [box] = await env.db.select().from(cashBoxes).where(eq(cashBoxes.id, ownBox));
+    expect([foreignUser?.disabledAt, device?.revokedAt, box?.ownerDeviceId]).toEqual([null, null, null]);
+  });
+
+  it('refuses admin power to a disabled owner', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const second = await secondOwner(company, boss);
+    expect((await call(second, 'GET', '/api/admin/devices')).statusCode).toBe(200);
+    expect((await call(boss, 'PATCH', `/api/admin/users/${second.userId}`, { disabled: true })).statusCode).toBe(200);
+    const response = await call(second, 'GET', '/api/admin/devices');
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'forbidden' });
   });
 });

@@ -68,6 +68,8 @@ export function adminDeviceRoutes(app: FastifyInstance, deps: { db: Db; cfg: Api
     const claims = await requireAdmin(deps.db, request, deps.cfg, 'devices.manage');
     const { id } = idParams.parse(request.params);
     const { wipe } = revokeBody.parse(request.body);
+    // The owner signs out on this device, or revokes it from another one; revoking the caller's own device locks them out.
+    if (id === claims.device_id) throw new HttpError(409, 'current_device');
     return withTenant(deps.db, claims.company_id, async (tx) => {
       const device = await loadDevice(tx, id);
       if (!device) throw new HttpError(404, 'device_not_found');

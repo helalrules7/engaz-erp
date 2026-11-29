@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { cashBoxes, projects, warehouses, withTenant, type Db, type Tx } from '@engaz/db';
-import { canOwnAsset, newId, type CashBoxKind } from '@engaz/domain';
+import { accountCodeSchema, canOwnAsset, hasNul, newId, type CashBoxKind } from '@engaz/domain';
 import { writeAudit } from '../audit';
 import { requireAdmin } from '../auth/admin-guard';
 import type { AccessClaims } from '../auth/tokens';
@@ -12,15 +12,17 @@ import { HttpError } from '../errors';
 import { sqlState } from '../ingest/db-errors';
 import { loadUserProfile } from '../principal';
 
+/** Text without NUL: Postgres text rejects U+0000, so it must answer 400 here, not 500 there. */
+const text = (max: number) => z.string().trim().min(1).max(max).refine((value) => !hasNul(value), 'NUL is not allowed');
 const idParams = z.object({ id: z.uuid() });
-const projectBody = z.object({ code: z.string().trim().min(1).max(32), name: z.string().trim().min(1).max(200) });
+const projectBody = z.object({ code: text(32), name: text(200) });
 const cashBoxBody = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: text(120),
   kind: z.enum(['cash', 'bank', 'custody']),
-  accountCode: z.string().trim().min(1).max(64),
+  accountCode: accountCodeSchema,
   projectId: z.uuid().nullable().optional(),
 });
-const warehouseBody = z.object({ name: z.string().trim().min(1).max(120), projectId: z.uuid().nullable().optional() });
+const warehouseBody = z.object({ name: text(120), projectId: z.uuid().nullable().optional() });
 const ownerBody = z.object({ deviceId: z.uuid() });
 
 /** Foreign keys ignore RLS, so a project id from another company must be refused here. */
@@ -93,6 +95,8 @@ export function adminAssetRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     const { id } = idParams.parse(request.params);
     const { deviceId } = ownerBody.parse(request.body);
     return withTenant(deps.db, claims.company_id, async (tx) => {
+      // Same per-company lock as PATCH users: a concurrent role change cannot slip past the role check below.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${claims.company_id} || ':owners'))`);
       const [box] = await tx.select().from(cashBoxes).where(eq(cashBoxes.id, id)).limit(1);
       if (!box) throw new HttpError(404, 'cash_box_not_found');
       const owner = await resolveOwner(tx, deviceId, box.kind as CashBoxKind);
@@ -107,6 +111,8 @@ export function adminAssetRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     const { id } = idParams.parse(request.params);
     const { deviceId } = ownerBody.parse(request.body);
     return withTenant(deps.db, claims.company_id, async (tx) => {
+      // Same per-company lock as PATCH users: a concurrent role change cannot slip past the role check below.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${claims.company_id} || ':owners'))`);
       const [warehouse] = await tx.select().from(warehouses).where(eq(warehouses.id, id)).limit(1);
       if (!warehouse) throw new HttpError(404, 'warehouse_not_found');
       const owner = await resolveOwner(tx, deviceId, 'warehouse');
