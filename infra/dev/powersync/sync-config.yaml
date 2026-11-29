@@ -1,15 +1,74 @@
 config:
   edition: 3
 
-# M0: every device of the company gets all company rows. M1 narrows this per role.
+# Spec 5.9 per role (decision A8). Role gates use users.sync_scope, which the API keeps equal to syncScopeFor(role)
+# (and a CHECK enforces it). Subqueries read server tables, so a role, project or disable change reaches devices
+# without waiting for a new token. Writes are never trusted from here: ingest re-checks every permission.
 streams:
-  company_reference:
+  # Every role: its company (with the owner's role approval limits, A10, so canApproveAmount works offline) and the periods.
+  company:
     auto_subscribe: true
     queries:
+      - SELECT * FROM companies WHERE id = auth.parameter('company_id')
       - SELECT * FROM periods WHERE company_id = auth.parameter('company_id')
-  company_documents:
+
+  # Every role: its own user row and project links.
+  self:
     auto_subscribe: true
     queries:
-      - SELECT * FROM payment_vouchers WHERE company_id = auth.parameter('company_id')
-      - SELECT * FROM journal_entries WHERE company_id = auth.parameter('company_id')
-      - SELECT * FROM journal_lines WHERE company_id = auth.parameter('company_id')
+      - SELECT * FROM users WHERE id = auth.user_id()
+      - SELECT * FROM user_projects WHERE user_id = auth.user_id()
+
+  # owner, accountant, auditor: all company data. The auditor only reads; ingest refuses its writes.
+  full_company:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM users WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'full' AND disabled_at IS NULL)
+      - SELECT * FROM user_projects WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'full' AND disabled_at IS NULL)
+      - SELECT * FROM projects WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'full' AND disabled_at IS NULL)
+      - SELECT * FROM cash_boxes WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'full' AND disabled_at IS NULL)
+      - SELECT * FROM warehouses WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'full' AND disabled_at IS NULL)
+      - SELECT * FROM payment_vouchers WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'full' AND disabled_at IS NULL)
+      - SELECT * FROM journal_entries WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'full' AND disabled_at IS NULL)
+      - SELECT * FROM journal_lines WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'full' AND disabled_at IS NULL)
+      - SELECT * FROM audit_log WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'full' AND disabled_at IS NULL)
+
+  # treasurer: cash boxes, banks and custody, payment vouchers, and the project list to tag them. No ledger.
+  treasury:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM projects WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'treasury' AND disabled_at IS NULL)
+      - SELECT * FROM cash_boxes WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'treasury' AND disabled_at IS NULL)
+      - SELECT * FROM payment_vouchers WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'treasury' AND disabled_at IS NULL)
+
+  # storekeeper: the project list (items, permits and suppliers arrive with M4).
+  stores:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM projects WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'stores' AND disabled_at IS NULL)
+
+  # The warehouses whose owner device belongs to this user, while the user is active.
+  own_warehouses:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM warehouses WHERE owner_user_id IN (SELECT id FROM users WHERE id = auth.user_id() AND disabled_at IS NULL)
+
+  # engineer: their projects and those projects' vouchers (A9), only while the user is active (review R-M1).
+  site:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM projects WHERE id IN (SELECT project_id FROM user_projects WHERE user_id IN (SELECT id FROM users WHERE id = auth.user_id() AND disabled_at IS NULL))
+      - SELECT * FROM payment_vouchers WHERE project_id IN (SELECT project_id FROM user_projects WHERE user_id IN (SELECT id FROM users WHERE id = auth.user_id() AND disabled_at IS NULL))
+
+  # The cash boxes and custody whose owner device belongs to this user, while the user is active.
+  own_cash_boxes:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM cash_boxes WHERE owner_user_id IN (SELECT id FROM users WHERE id = auth.user_id() AND disabled_at IS NULL)
+
+  # Every voucher this device wrote, even when ingest held it out of the device's scope (A15) or the user is disabled:
+  # a device never loses its own numbered document after the upload queue drains (review I8, M0 criterion 6).
+  own_device_vouchers:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM payment_vouchers WHERE device_id = auth.parameter('device_id')
