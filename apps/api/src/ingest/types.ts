@@ -1,4 +1,4 @@
-import { compareMoney, toMoney, type QuarantineReason } from '@engaz/domain';
+import { compareMoney, toMoney, type Principal, type QuarantineReason } from '@engaz/domain';
 import { z } from 'zod';
 import { toWellFormedText } from './db-errors';
 
@@ -47,10 +47,17 @@ export const voucherRowSchema = z.object({
 
 export type VoucherRow = z.infer<typeof voucherRowSchema>;
 
+/** A6 + C3: why every op of an imported file is held instead of applied. */
+export type HoldAllReason = Extract<QuarantineReason, 'device_revoked' | 'user_disabled'>;
+
 export interface IngestContext {
   companyId: string;
   deviceId: string;
   deviceCode: string;
+  /** The author device's user as the server sees them now; every permission check in ingest uses this. */
+  principal: Principal;
+  /** Set only for an imported file whose device was revoked without wipe or whose user is disabled. */
+  holdReason: HoldAllReason | null;
 }
 
 export type ApplyResult = { kind: 'applied' } | { kind: 'quarantined'; reason: QuarantineReason };

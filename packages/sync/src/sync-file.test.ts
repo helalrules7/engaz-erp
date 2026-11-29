@@ -54,6 +54,12 @@ describe('sync file v2', () => {
     expect(() => readSyncFileHeader(JSON.stringify({ v: 2, alg: 'A256GCM', companyId, deviceId, iv: 'abcd', data: '00' }))).toThrow('12 bytes');
   });
 
+  it('rejects a header whose companyId or deviceId is not a uuid', () => {
+    const envelope = { v: 2, alg: 'A256GCM', companyId, deviceId, iv: '00'.repeat(12), data: '00' };
+    expect(() => readSyncFileHeader(JSON.stringify({ ...envelope, deviceId: 'not-a-uuid' }))).toThrow(InvalidSyncFileError);
+    expect(() => readSyncFileHeader(JSON.stringify({ ...envelope, companyId: 'x' }))).toThrow(InvalidSyncFileError);
+  });
+
   it('rejects keys that are not 32 bytes', () => {
     expect(() => encryptSyncFile(payload, 'ab')).toThrow();
   });

@@ -6,6 +6,8 @@ import { classifyDbError, sanitizeForPg } from './db-errors';
 import { applyVoucherOp } from './vouchers';
 
 async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
+  // A6 + C3: a sync file from a device revoked by the owner without wipe or from a disabled user is stored and held, never applied.
+  if (ctx.holdReason !== null) return { kind: 'quarantined', reason: ctx.holdReason };
   switch (op.table) {
     case 'payment_vouchers':
       return applyVoucherOp(tx, ctx, op);

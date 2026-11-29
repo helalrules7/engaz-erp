@@ -282,12 +282,14 @@ describe('sync upload', () => {
 });
 
 describe('per-device ingest serialization', () => {
+  let hq: TestSession | undefined;
   async function importFile(ops: CrudOp[]) {
     const file = encryptSyncFile(
       { v: 2, companyId: DEV_COMPANY_ID, deviceId: device.deviceId, exportedAt: new Date().toISOString(), ops },
       device.syncFileKeyHex,
     );
-    return env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${token}` }, payload: { file } });
+    hq ??= await loginAs(env.app, seeded, 'accountant', 'desktop');
+    return env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${hq.token}` }, payload: { file } });
   }
 
   function postingOps(id: string, seq: number): { number: string; draft: CrudOp; post: CrudOp } {

@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { devices, withTenant, type Db, type Tx } from '@engaz/db';
+import { devices, type Tx } from '@engaz/db';
 import { deviceCodeFor, newId, type DeviceKind } from '@engaz/domain';
 
 export interface DeviceRecord {
@@ -44,12 +44,4 @@ export async function loadDevice(tx: Tx, deviceId: string): Promise<DeviceRecord
 
 export async function touchDevice(tx: Tx, deviceId: string): Promise<void> {
   await tx.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, deviceId));
-}
-
-/** Upload and import still use this until Task 11 replaces it with loadIngestContext. */
-export async function loadActiveDevice(db: Db, companyId: string, deviceId: string): Promise<DeviceRecord | null> {
-  return withTenant(db, companyId, async (tx) => {
-    const device = await loadDevice(tx, deviceId);
-    return device && !device.revokedAt ? device : null;
-  });
 }

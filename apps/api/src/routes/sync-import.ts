@@ -1,10 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '@engaz/db';
-import { decryptSyncFile, deriveDeviceSyncKey, readSyncFileHeader, type SyncFileHeader, type SyncFilePayload } from '@engaz/sync';
+import { can } from '@engaz/domain';
+import {
+  decryptSyncFile,
+  deriveDeviceSyncKey,
+  InvalidSyncFileError,
+  readSyncFileHeader,
+  type SyncFileHeader,
+  type SyncFilePayload,
+} from '@engaz/sync';
 import { requireAuth } from '../auth/guard';
 import type { ApiConfig } from '../config';
-import { loadActiveDevice } from '../devices';
+import { loadIngestContext, sendDeviceRefusal } from '../ingest/context';
 import { ingestOps } from '../ingest/ingest';
 
 const bodySchema = z.object({ file: z.string().min(1) });
@@ -13,25 +21,30 @@ export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
   app.post('/api/sync/import-file', async (request, reply) => {
     const claims = await requireAuth(request, deps.cfg);
     const { file } = bodySchema.parse(request.body);
-    // The importing device itself must still be active: the token's device_id claim binds the caller to it.
-    const importer = await loadActiveDevice(deps.db, claims.company_id, claims.device_id);
-    if (!importer || importer.userId !== claims.sub) return reply.code(403).send({ error: 'device_not_active' });
+    const importer = await loadIngestContext(deps.db, claims.company_id, claims.device_id);
+    if (importer.kind !== 'ok') return sendDeviceRefusal(reply, importer);
+    if (importer.context.principal.userId !== claims.sub) return reply.code(403).send({ error: 'device_mismatch' });
+    if (!can(importer.context.principal.role, 'sync.import')) return reply.code(403).send({ error: 'forbidden' });
+
     let header: SyncFileHeader;
     try {
       header = readSyncFileHeader(file);
-    } catch {
-      return reply.code(400).send({ error: 'invalid_sync_file' });
+    } catch (error) {
+      if (error instanceof InvalidSyncFileError) return reply.code(400).send({ error: 'invalid_sync_file' });
+      throw error;
     }
     if (header.companyId !== claims.company_id) return reply.code(403).send({ error: 'company_mismatch' });
     let payload: SyncFilePayload;
     try {
       payload = decryptSyncFile(file, deriveDeviceSyncKey(deps.cfg.syncFileKeyHex, header.companyId, header.deviceId));
-    } catch {
-      return reply.code(400).send({ error: 'invalid_sync_file' });
+    } catch (error) {
+      if (error instanceof InvalidSyncFileError) return reply.code(400).send({ error: 'invalid_sync_file' });
+      throw error;
     }
-    const device = await loadActiveDevice(deps.db, claims.company_id, header.deviceId);
-    if (!device) return reply.code(403).send({ error: 'device_not_active' });
-    // ingestOps validates each op on its own and quarantines bad ones (never rejects the whole file).
-    return ingestOps(deps.db, { companyId: claims.company_id, deviceId: device.id, deviceCode: device.code }, payload.ops);
+    // The ops belong to the device that made the file, with its user's permissions (A13). A revoked-without-wipe
+    // device or a disabled user still gets its file stored, every op held; a signed-out device is applied normally (A6, A7).
+    const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId, 'import');
+    if (author.kind !== 'ok') return sendDeviceRefusal(reply, author);
+    return ingestOps(deps.db, author.context, payload.ops);
   });
 }

@@ -24,6 +24,7 @@ export class InvalidSyncFileError extends Error {
   override name = 'InvalidSyncFileError';
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -61,6 +62,7 @@ export function readSyncFileHeader(fileText: string): SyncFileHeader {
   if (typeof companyId !== 'string' || typeof deviceId !== 'string' || typeof iv !== 'string' || typeof data !== 'string') {
     throw new InvalidSyncFileError('Malformed sync file envelope');
   }
+  if (!UUID.test(companyId) || !UUID.test(deviceId)) throw new InvalidSyncFileError('Sync file header ids must be UUIDs');
   if (!/^[0-9a-f]{24}$/.test(iv)) throw new InvalidSyncFileError('Sync file IV must be 12 bytes');
   return { companyId, deviceId };
 }
