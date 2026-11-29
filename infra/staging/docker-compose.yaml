@@ -1,0 +1,79 @@
+name: engaz-staging
+
+services:
+  pg-db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER:?PG_USER must be set in infra/staging/.env}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD must be set in infra/staging/.env}
+      POSTGRES_DB: ${PG_DB:?PG_DB must be set in infra/staging/.env}
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "127.0.0.1:5442:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:?PG_USER must be set in infra/staging/.env} -d ${PG_DB:?PG_DB must be set in infra/staging/.env}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pg-storage:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_STORAGE_USER:?PG_STORAGE_USER must be set in infra/staging/.env}
+      POSTGRES_PASSWORD: ${PG_STORAGE_PASSWORD:?PG_STORAGE_PASSWORD must be set in infra/staging/.env}
+      POSTGRES_DB: ${PG_STORAGE_DB:?PG_STORAGE_DB must be set in infra/staging/.env}
+    volumes:
+      - pg_storage_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_STORAGE_USER:?PG_STORAGE_USER must be set in infra/staging/.env} -d ${PG_STORAGE_DB:?PG_STORAGE_DB must be set in infra/staging/.env}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  powersync:
+    image: journeyapps/powersync-service:${POWERSYNC_TAG:?POWERSYNC_TAG must be set in infra/staging/.env}
+    restart: unless-stopped
+    command: ["start", "-r", "unified"]
+    depends_on:
+      pg-db:
+        condition: service_healthy
+      pg-storage:
+        condition: service_healthy
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      NODE_OPTIONS: --max-old-space-size=1000
+      PS_DATA_SOURCE_URI: postgres://${PG_USER:?PG_USER must be set in infra/staging/.env}:${PG_PASSWORD:?PG_PASSWORD must be set in infra/staging/.env}@pg-db:5432/${PG_DB:?PG_DB must be set in infra/staging/.env}
+      PS_STORAGE_SOURCE_URI: postgres://${PG_STORAGE_USER:?PG_STORAGE_USER must be set in infra/staging/.env}:${PG_STORAGE_PASSWORD:?PG_STORAGE_PASSWORD must be set in infra/staging/.env}@pg-storage:5432/${PG_STORAGE_DB:?PG_STORAGE_DB must be set in infra/staging/.env}
+      PS_PORT: "8080"
+      PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL:?PS_JWT_SECRET_B64URL must be set in infra/staging/.env}
+    volumes:
+      - ../dev/powersync:/config:ro
+    ports:
+      - "127.0.0.1:8110:8080"
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/staging/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      pg-db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: staging
+      API_PORT: "3000"
+      DATABASE_URL: postgres://${PG_USER:?PG_USER must be set in infra/staging/.env}:${PG_PASSWORD:?PG_PASSWORD must be set in infra/staging/.env}@pg-db:5432/${PG_DB:?PG_DB must be set in infra/staging/.env}
+      PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL:?PS_JWT_SECRET_B64URL must be set in infra/staging/.env}
+      JWT_AUDIENCE: engaz-dev
+      SYNC_FILE_KEY_HEX: ${SYNC_FILE_KEY_HEX:?SYNC_FILE_KEY_HEX must be set in infra/staging/.env}
+      DEV_ROUTES_SECRET: ${DEV_ROUTES_SECRET:?DEV_ROUTES_SECRET must be set in infra/staging/.env}
+    ports:
+      - "127.0.0.1:3110:3000"
+
+volumes:
+  pg_data:
+  pg_storage_data:

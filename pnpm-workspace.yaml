@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "tools/*"
+allowBuilds:
+  better-sqlite3: true
+  electron: true
+  esbuild: true
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

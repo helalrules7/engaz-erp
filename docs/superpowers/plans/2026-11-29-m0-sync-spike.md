@@ -6,7 +6,7 @@
 
 **Architecture:** monorepo بـ pnpm + Turborepo. قواعد المحاسبة (الفلوس، الترقيم، الترحيل) في `packages/domain` كدوال صافية بتشتغل على الجهاز والسيرفر. الجهاز بيكتب في SQLite محلي مشفّر عن طريق PowerSync، وطابور الرفع بيروح لـ `POST /api/sync/upload` في Fastify، والسيرفر بيعيد حساب القيد ومابيرفضش أي بيانات (بيحجز المخالف ويرد 2xx). PowerSync بيرجّع البيانات للأجهزة بـ Sync Streams حسب `company_id` في التوكن.
 
-**Tech Stack:** Node 24، pnpm، Turborepo، TypeScript strict، Vitest، fast-check، decimal.js، uuid، @noble/ciphers، Fastify، jose، zod، Drizzle ORM + drizzle-kit، node-postgres، Testcontainers، PostgreSQL 18، PowerSync Service (`journeyapps/powersync-service`)، `@powersync/common` و`node` و`web` و`react-native` و`react`، Expo SDK 58 + Expo Router، OP-SQLite (SQLCipher)، Electron، HestiaCP + nginx + Cloudflare على السيرفر.
+**Tech Stack:** Node 24، pnpm، Turborepo، TypeScript strict، Vitest، fast-check، decimal.js، uuid، @noble/ciphers، Fastify، jose، zod، Drizzle ORM + drizzle-kit، node-postgres، Testcontainers، PostgreSQL 18، PowerSync Service (`journeyapps/powersync-service`)، `@powersync/common` و`node` و`web` و`react-native` و`react`، Expo SDK 58 + Expo Router، OP-SQLite (SQLCipher)، Electron، ولوحة التحكم + nginx + Cloudflare على السيرفر المشترك الحالي (التفاصيل في `SERVER.md` المحلي).
 
 **Spec:** `docs/superpowers/specs/2026-11-29-contracting-erp-design.md` · **Roadmap:** `docs/superpowers/plans/2026-11-29-roadmap.md`
 
@@ -21,7 +21,7 @@
 - كل جدول على السيرفر فيه `company_id`.
 - شركة التطوير الثابتة: `DEV_COMPANY_ID = "00000000-0000-4000-8000-000000000001"`.
 - باكدجات Expo بتتسطب بـ `expo install` عشان تبقى متوافقة مع SDK 58.
-- السيرفر مشترك مع مواقع تانية (قواعد `SERVER.md`): نسخة احتياطية قبل أي تعديل، وممنوع نلمس أي دومين أو كونتينر مش بتاعنا، و`nginx -t` قبل أي reload. عنوان السيرفر ومسار المفتاح بييجوا من متغيرات البيئة `ALATIF_SERVER` و`ALATIF_SSH_KEY`، ومايتكتبوش في أي ملف في الـ repo.
+- السيرفر مشترك مع مواقع تانية (قواعد `SERVER.md`): نسخة احتياطية قبل أي تعديل، وممنوع نلمس أي دومين أو كونتينر مش بتاعنا، و`nginx -t` قبل أي reload. عنوان السيرفر ومسار المفتاح بييجوا من متغيرات البيئة `ENGAZ_SERVER` و`ENGAZ_SSH_KEY`، ومايتكتبوش في أي ملف في الـ repo.
 - كود M0 مش للرمي: نفس الأسماء والحدود بين الـ packages هتكمل في M1.
 
 ## File Map
@@ -62,7 +62,7 @@
 `package.json`:
 ```json
 {
-  "name": "alatif",
+  "name": "engaz",
   "private": true,
   "type": "module",
   "scripts": {
@@ -161,7 +161,7 @@ Expected: `package.json` بقى فيه `"packageManager": "pnpm@..."` و`devDepe
 `packages/domain/package.json`:
 ```json
 {
-  "name": "@alatif/domain",
+  "name": "@engaz/domain",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -193,7 +193,7 @@ export {};
 - [ ] **Step 4: اتأكد إن الـ workspace شغال**
 
 Run: `pnpm install && pnpm typecheck`
-Expected: `@alatif/domain:typecheck` بيخلص من غير أخطاء، و`Tasks: 1 successful`.
+Expected: `@engaz/domain:typecheck` بيخلص من غير أخطاء، و`Tasks: 1 successful`.
 
 - [ ] **Step 5: Commit**
 
@@ -244,7 +244,7 @@ describe('money', () => {
 
   it('computes a line amount as quantity x unit price rounded to 2 decimals', () => {
     expect(lineAmount('1350', '210')).toBe('283500.00');
-    expect(lineAmount('12.375', '3400.5')).toBe('42081.69');
+    expect(lineAmount('12.375', '3400.5')).toBe('42081.19');
   });
 
   it('rejects values that are not numbers', () => {
@@ -262,12 +262,12 @@ describe('money', () => {
 
 - [ ] **Step 2: شغّله واتأكد إنه فاشل**
 
-Run: `pnpm --filter @alatif/domain test`
+Run: `pnpm --filter @engaz/domain test`
 Expected: FAIL بـ `Failed to resolve import "./money"`.
 
 - [ ] **Step 3: ثبّت decimal.js واكتب الكود**
 
-Run: `pnpm --filter @alatif/domain add decimal.js`
+Run: `pnpm --filter @engaz/domain add decimal.js`
 
 `packages/domain/src/money.ts`:
 ```ts
@@ -312,7 +312,7 @@ export * from './money';
 
 - [ ] **Step 4: شغّل الاختبار**
 
-Run: `pnpm --filter @alatif/domain test`
+Run: `pnpm --filter @engaz/domain test`
 Expected: PASS، 6 اختبارات.
 
 - [ ] **Step 5: Commit**
@@ -385,7 +385,7 @@ describe('document numbers', () => {
 
 - [ ] **Step 2: شغّله واتأكد إنه فاشل**
 
-Run: `pnpm --filter @alatif/domain test`
+Run: `pnpm --filter @engaz/domain test`
 Expected: FAIL بـ `Failed to resolve import "./numbering"`.
 
 - [ ] **Step 3: اكتب الكود**
@@ -437,7 +437,7 @@ export * from './numbering';
 
 - [ ] **Step 4: شغّل الاختبار**
 
-Run: `pnpm --filter @alatif/domain test`
+Run: `pnpm --filter @engaz/domain test`
 Expected: PASS، كل الاختبارات (12).
 
 - [ ] **Step 5: Commit**
@@ -552,15 +552,15 @@ describe('assertBalanced', () => {
 
 - [ ] **Step 2: شغّلهم واتأكد إنهم فاشلين**
 
-Run: `pnpm --filter @alatif/domain test`
+Run: `pnpm --filter @engaz/domain test`
 Expected: FAIL بـ `Failed to resolve import "./ids"` و`"./posting"`.
 
 - [ ] **Step 3: ثبّت الباكدجات واكتب الكود**
 
 Run:
 ```bash
-pnpm --filter @alatif/domain add uuid
-pnpm --filter @alatif/domain add -D fast-check
+pnpm --filter @engaz/domain add uuid
+pnpm --filter @engaz/domain add -D fast-check
 ```
 
 `packages/domain/src/ids.ts`:
@@ -568,18 +568,18 @@ pnpm --filter @alatif/domain add -D fast-check
 import { v5 as uuidv5, v7 as uuidv7 } from 'uuid';
 
 /** Namespace for every deterministic id in this product. Never change it: ids already stored depend on it. */
-export const ALATIF_NAMESPACE = '6f1c7a52-3c1e-4c2a-9a37-2f0b6f0d8e11';
+export const ENGAZ_NAMESPACE = '6f1c7a52-3c1e-4c2a-9a37-2f0b6f0d8e11';
 
 export function newId(): string {
   return uuidv7();
 }
 
 export function journalEntryId(documentId: string, postingVersion: number): string {
-  return uuidv5(`journal-entry:${documentId}:${postingVersion}`, ALATIF_NAMESPACE);
+  return uuidv5(`journal-entry:${documentId}:${postingVersion}`, ENGAZ_NAMESPACE);
 }
 
 export function journalLineId(entryId: string, lineNo: number): string {
-  return uuidv5(`journal-line:${entryId}:${lineNo}`, ALATIF_NAMESPACE);
+  return uuidv5(`journal-line:${entryId}:${lineNo}`, ENGAZ_NAMESPACE);
 }
 ```
 
@@ -656,7 +656,7 @@ export * from './posting';
 
 - [ ] **Step 4: شغّل الاختبارات**
 
-Run: `pnpm --filter @alatif/domain test && pnpm --filter @alatif/domain typecheck`
+Run: `pnpm --filter @engaz/domain test && pnpm --filter @engaz/domain typecheck`
 Expected: PASS لكل الاختبارات، والـ typecheck من غير أخطاء.
 
 - [ ] **Step 5: Commit**
@@ -687,7 +687,7 @@ git commit -m "feat(domain): add deterministic ids and payment voucher posting"
 `packages/sync/package.json`:
 ```json
 {
-  "name": "@alatif/sync",
+  "name": "@engaz/sync",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -711,7 +711,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({ test: { include: ['src/**/*.test.ts'] } });
 ```
 
-Run: `pnpm install && pnpm --filter @alatif/sync add @noble/ciphers`
+Run: `pnpm install && pnpm --filter @engaz/sync add @noble/ciphers`
 
 - [ ] **Step 2: اكتب الاختبار الفاشل**
 
@@ -757,7 +757,7 @@ describe('sync file', () => {
 
 - [ ] **Step 3: شغّله واتأكد إنه فاشل**
 
-Run: `pnpm --filter @alatif/sync test`
+Run: `pnpm --filter @engaz/sync test`
 Expected: FAIL بـ `Failed to resolve import "./sync-file"`.
 
 - [ ] **Step 4: اكتب الكود**
@@ -846,7 +846,7 @@ export * from './types';
 
 - [ ] **Step 5: شغّل الاختبار**
 
-Run: `pnpm --filter @alatif/sync test && pnpm --filter @alatif/sync typecheck`
+Run: `pnpm --filter @engaz/sync test && pnpm --filter @engaz/sync typecheck`
 Expected: PASS، 5 اختبارات.
 
 - [ ] **Step 6: Commit**
@@ -863,13 +863,13 @@ git commit -m "feat(sync): add encrypted offline sync file format"
 - Create: `infra/dev/docker-compose.yaml`، `infra/dev/.env.example`، `infra/dev/powersync/service.yaml`، `infra/dev/powersync/sync-config.yaml`
 
 **Interfaces:**
-- Produces: Postgres المصدر على `127.0.0.1:5433` بـ `wal_level=logical`، وPowerSync على `http://localhost:8080`، وملف `infra/dev/.env` فيه `DATABASE_URL` و`PS_JWT_SECRET_B64URL` و`SYNC_FILE_KEY_HEX` و`JWT_AUDIENCE=alatif-dev` و`POWERSYNC_URL` و`API_PORT` و`DEV_ROUTES_SECRET`. نفس ملف إعدادات PowerSync هيتستخدم في staging (Task 15).
+- Produces: Postgres المصدر على `127.0.0.1:5433` بـ `wal_level=logical`، وPowerSync على `http://localhost:8080`، وملف `infra/dev/.env` فيه `DATABASE_URL` و`PS_JWT_SECRET_B64URL` و`SYNC_FILE_KEY_HEX` و`JWT_AUDIENCE=engaz-dev` و`POWERSYNC_URL` و`API_PORT` و`DEV_ROUTES_SECRET`. نفس ملف إعدادات PowerSync هيتستخدم في staging (Task 15).
 
 - [ ] **Step 1: اكتب الملفات**
 
 `infra/dev/docker-compose.yaml`:
 ```yaml
-name: alatif-dev
+name: engaz-dev
 
 services:
   pg-db:
@@ -960,7 +960,7 @@ sync_config:
   path: sync-config.yaml
 
 client_auth:
-  audience: ["alatif-dev"]
+  audience: ["engaz-dev"]
   jwks:
     keys:
       - kty: oct
@@ -991,26 +991,26 @@ streams:
 `infra/dev/.env.example`:
 ```
 # Postgres (source data)
-PG_USER=alatif
-PG_PASSWORD=alatif_dev_password
-PG_DB=alatif
+PG_USER=engaz
+PG_PASSWORD=engaz_dev_password
+PG_DB=engaz
 PG_PORT=5433
 # Postgres (PowerSync bucket storage)
 PG_STORAGE_USER=powersync_storage
 PG_STORAGE_PASSWORD=powersync_storage_dev_password
 PG_STORAGE_DB=powersync_storage
 # PowerSync
-POWERSYNC_TAG=latest
+POWERSYNC_TAG=1.29.1
 PS_PORT=8080
 POWERSYNC_URL=http://localhost:8080
 # HS256 secret shared by the API and PowerSync (base64url of 32 random bytes)
 PS_JWT_SECRET_B64URL=generate-me
-JWT_AUDIENCE=alatif-dev
+JWT_AUDIENCE=engaz-dev
 # 32-byte hex key for offline sync files
 SYNC_FILE_KEY_HEX=generate-me
 # API
 API_PORT=3000
-DATABASE_URL=postgres://alatif:alatif_dev_password@localhost:5433/alatif
+DATABASE_URL=postgres://engaz:engaz_dev_password@localhost:5433/engaz
 # When set, /api/dev/token requires the header x-dev-secret (staging sets it)
 DEV_ROUTES_SECRET=
 ```
@@ -1055,8 +1055,8 @@ git commit -m "chore(infra): add local Postgres + PowerSync stack"
 **Interfaces:**
 - Consumes: لا شيء.
 - Produces:
-  - من `@alatif/db`: الجداول `devices`، `periods`، `paymentVouchers`، `journalEntries`، `journalLines`، `syncQuarantine`، والثابت `SYNCED_TABLES`، و`type Db`، و`createDb(databaseUrl: string): { db: Db; pool: pg.Pool }`، و`migrateDb(db: Db): Promise<void>`.
-  - من `@alatif/db/client-schema`: `AppSchema`، `clientTables`، `LOCAL_ONLY_TABLES`، و`type Database`.
+  - من `@engaz/db`: الجداول `devices`، `periods`، `paymentVouchers`، `journalEntries`، `journalLines`، `syncQuarantine`، والثابت `SYNCED_TABLES`، و`type Db`، و`createDb(databaseUrl: string): { db: Db; pool: pg.Pool }`، و`migrateDb(db: Db): Promise<void>`.
+  - من `@engaz/db/client-schema`: `AppSchema`، `clientTables`، `LOCAL_ONLY_TABLES`، و`type Database`.
   - أعمدة الأجهزة snake_case: `payment_vouchers(company_id, device_id, doc_number, seq, status, doc_date, amount, cash_account, expense_account, project_id, memo, quarantine_reason, created_at)`، `journal_entries(company_id, document_id, posting_version, entry_date, created_at)`، `journal_lines(company_id, entry_id, line_no, account, project_id, debit, credit)`، `periods(company_id, year, month, status)`، `local_counters(key, value)`، `local_device(device_id, device_code, company_id, user_id, sync_file_key_hex)`.
 
 - [ ] **Step 1: اعمل الـ package**
@@ -1064,7 +1064,7 @@ git commit -m "chore(infra): add local Postgres + PowerSync stack"
 `packages/db/package.json`:
 ```json
 {
-  "name": "@alatif/db",
+  "name": "@engaz/db",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -1107,8 +1107,8 @@ export default defineConfig({ dialect: 'postgresql', schema: './src/schema.ts', 
 Run:
 ```bash
 pnpm install
-pnpm --filter @alatif/db add drizzle-orm pg @powersync/common
-pnpm --filter @alatif/db add -D drizzle-kit @types/pg @types/node tsx
+pnpm --filter @engaz/db add drizzle-orm pg @powersync/common
+pnpm --filter @engaz/db add -D drizzle-kit @types/pg @types/node tsx
 ```
 
 - [ ] **Step 2: اكتب الاختبار الفاشل**
@@ -1132,7 +1132,7 @@ describe('schemas', () => {
 });
 ```
 
-Run: `pnpm --filter @alatif/db test`
+Run: `pnpm --filter @engaz/db test`
 Expected: FAIL بـ `Failed to resolve import "./client-schema"`.
 
 - [ ] **Step 3: اكتب الـ schemas**
@@ -1318,8 +1318,8 @@ export async function migrateDb(db: Db): Promise<void> {
 
 Run:
 ```bash
-pnpm --filter @alatif/db exec drizzle-kit generate --name init
-pnpm --filter @alatif/db exec drizzle-kit generate --custom --name powersync_publication
+pnpm --filter @engaz/db exec drizzle-kit generate --name init
+pnpm --filter @engaz/db exec drizzle-kit generate --custom --name powersync_publication
 ls packages/db/migrations
 ```
 Expected: `0000_init.sql` و`0001_powersync_publication.sql` وفولدر `meta`.
@@ -1331,7 +1331,7 @@ CREATE PUBLICATION powersync FOR TABLE periods, payment_vouchers, journal_entrie
 
 - [ ] **Step 5: شغّل الاختبارات**
 
-Run: `pnpm --filter @alatif/db test && pnpm --filter @alatif/db typecheck`
+Run: `pnpm --filter @engaz/db test && pnpm --filter @engaz/db typecheck`
 Expected: PASS، اختبارين.
 
 - [ ] **Step 6: طبّق الـ migrations على الـ stack المحلي وتأكد إن PowerSync شاف الجداول**
@@ -1350,7 +1350,7 @@ console.log('migrations applied');
 
 Run:
 ```bash
-pnpm --filter @alatif/db db:migrate
+pnpm --filter @engaz/db db:migrate
 docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env restart powersync
 sleep 10
 docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env logs --since 15s powersync | grep -iE "error|publication" || echo "no replication errors"
@@ -1375,7 +1375,7 @@ git commit -m "feat(db): add server and device schemas with PowerSync publicatio
 - Create: `apps/api/test/helpers.ts`، `apps/api/test/devices.test.ts`
 
 **Interfaces:**
-- Consumes: `createDb`، `migrateDb`، `devices`، `type Db` من `@alatif/db`؛ `deviceCodeFor`، `newId`، `DEV_COMPANY_ID`، `type DeviceKind` من `@alatif/domain`.
+- Consumes: `createDb`، `migrateDb`، `devices`، `type Db` من `@engaz/db`؛ `deviceCodeFor`، `newId`، `DEV_COMPANY_ID`، `type DeviceKind` من `@engaz/domain`.
 - Produces:
   - `interface ApiConfig { databaseUrl: string; jwtSecretB64Url: string; jwtAudience: string; powersyncUrl: string; syncFileKeyHex: string; enableDevRoutes: boolean; devRoutesSecret: string | null }`، و`loadConfig(env?): ApiConfig`
   - `issueToken(cfg, claims: TokenClaims, ttlSeconds?): Promise<string>`، و`verifyToken(cfg, token): Promise<TokenClaims>`، و`requireAuth(request, cfg): Promise<TokenClaims>`، و`interface TokenClaims { sub: string; company_id: string }`
@@ -1389,7 +1389,7 @@ git commit -m "feat(db): add server and device schemas with PowerSync publicatio
 `apps/api/package.json`:
 ```json
 {
-  "name": "@alatif/api",
+  "name": "@engaz/api",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -1423,8 +1423,8 @@ export default defineConfig({
 Run:
 ```bash
 pnpm install
-pnpm --filter @alatif/api add fastify @fastify/cors jose zod drizzle-orm pg "@alatif/db@workspace:*" "@alatif/domain@workspace:*" "@alatif/sync@workspace:*"
-pnpm --filter @alatif/api add -D tsx @testcontainers/postgresql @types/pg @types/node
+pnpm --filter @engaz/api add fastify @fastify/cors jose zod drizzle-orm pg "@engaz/db@workspace:*" "@engaz/domain@workspace:*" "@engaz/sync@workspace:*"
+pnpm --filter @engaz/api add -D tsx @testcontainers/postgresql @types/pg @types/node
 ```
 
 - [ ] **Step 2: اكتب مساعدات الاختبار والاختبار الفاشل**
@@ -1432,8 +1432,8 @@ pnpm --filter @alatif/api add -D tsx @testcontainers/postgresql @types/pg @types
 `apps/api/test/helpers.ts`:
 ```ts
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { createDb, migrateDb, type Db } from '@alatif/db';
-import { DEV_COMPANY_ID, type DeviceKind } from '@alatif/domain';
+import { createDb, migrateDb, type Db } from '@engaz/db';
+import { DEV_COMPANY_ID, type DeviceKind } from '@engaz/domain';
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { buildApp } from '../src/app';
@@ -1442,7 +1442,7 @@ import type { ApiConfig } from '../src/config';
 export const testConfig: ApiConfig = {
   databaseUrl: 'set-by-testcontainers',
   jwtSecretB64Url: 'ZGV2LXNlY3JldC1kZXYtc2VjcmV0LWRldi1zZWNyZXQtMTI',
-  jwtAudience: 'alatif-dev',
+  jwtAudience: 'engaz-dev',
   powersyncUrl: 'http://localhost:8080',
   syncFileKeyHex: '11'.repeat(32),
   enableDevRoutes: true,
@@ -1502,7 +1502,7 @@ export async function registerTestDevice(app: FastifyInstance, token: string, ki
 `apps/api/test/devices.test.ts`:
 ```ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDb } from '@alatif/db';
+import { createDb } from '@engaz/db';
 import { buildApp } from '../src/app';
 import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestEnv } from './helpers';
 
@@ -1556,7 +1556,7 @@ describe('device registration', () => {
 });
 ```
 
-Run: `pnpm --filter @alatif/api test`
+Run: `pnpm --filter @engaz/api test`
 Expected: FAIL بـ `Failed to resolve import "../src/app"`.
 
 - [ ] **Step 3: اكتب الكود**
@@ -1582,7 +1582,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   return {
     databaseUrl: required('DATABASE_URL'),
     jwtSecretB64Url: required('PS_JWT_SECRET_B64URL'),
-    jwtAudience: env.JWT_AUDIENCE ?? 'alatif-dev',
+    jwtAudience: env.JWT_AUDIENCE ?? 'engaz-dev',
     powersyncUrl: env.POWERSYNC_URL ?? 'http://localhost:8080',
     syncFileKeyHex: required('SYNC_FILE_KEY_HEX'),
     enableDevRoutes: env.NODE_ENV !== 'production',
@@ -1648,8 +1648,8 @@ export async function requireAuth(request: FastifyRequest, cfg: AuthConfig): Pro
 `apps/api/src/devices.ts`:
 ```ts
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { devices, type Db } from '@alatif/db';
-import { deviceCodeFor, newId, type DeviceKind } from '@alatif/domain';
+import { devices, type Db } from '@engaz/db';
+import { deviceCodeFor, newId, type DeviceKind } from '@engaz/domain';
 
 export interface ActiveDevice {
   id: string;
@@ -1706,7 +1706,7 @@ export function devTokenRoutes(app: FastifyInstance, deps: { cfg: ApiConfig }): 
 ```ts
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Db } from '@alatif/db';
+import type { Db } from '@engaz/db';
 import { requireAuth } from '../auth';
 import type { ApiConfig } from '../config';
 import { registerDevice } from '../devices';
@@ -1728,7 +1728,7 @@ export function devicesRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConf
 import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
-import type { Db } from '@alatif/db';
+import type { Db } from '@engaz/db';
 import type { ApiConfig } from './config';
 import { HttpError } from './errors';
 import { devTokenRoutes } from './routes/dev-token';
@@ -1751,7 +1751,7 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig }): FastifyInstance {
 
 `apps/api/src/server.ts`:
 ```ts
-import { createDb } from '@alatif/db';
+import { createDb } from '@engaz/db';
 import { buildApp } from './app';
 import { loadConfig } from './config';
 
@@ -1765,7 +1765,7 @@ console.log(`api listening on http://localhost:${port}`);
 
 - [ ] **Step 4: شغّل الاختبارات (Docker لازم يكون شغال)**
 
-Run: `pnpm --filter @alatif/api test && pnpm --filter @alatif/api typecheck`
+Run: `pnpm --filter @engaz/api test && pnpm --filter @engaz/api typecheck`
 Expected: PASS، 5 اختبارات.
 
 - [ ] **Step 5: Commit**
@@ -1779,13 +1779,15 @@ git commit -m "feat(api): add dev tokens, health and device registration"
 
 ### Task 9: الـ API: استقبال المزامنة (`/api/sync/upload`)
 
+> **ملاحظة التنفيذ:** الكود الفعلي (commits `011331f..114b763`) اختلف عن الكود اللي تحت: `sameBusinessContent` بيتجاهل الرقم والتسلسل لمسودة متعادة، و`ingestOps(db, ctx, ops: readonly unknown[])` بيفحص كل عملية لوحدها ويحجز الغلط (`invalid_payload`)، وكل عملية في savepoint مع `classifyDbError`، و`sanitizeForPg` قبل تسجيل الحجز، وفحص ملكية الصف (الشركة والجهاز) قبل الدمج، وحدود أدق للمبلغ والتسلسل والتاريخ. المرجع هو الكود.
+
 **Files:**
 - Create: `apps/api/src/ingest/types.ts`، `apps/api/src/ingest/vouchers.ts`، `apps/api/src/ingest/ingest.ts`، `apps/api/src/routes/sync-upload.ts`
 - Modify: `apps/api/src/app.ts`
 - Create: `apps/api/test/ingest.test.ts`
 
 **Interfaces:**
-- Consumes: `paymentVouchers`، `journalEntries`، `journalLines`، `periods`، `syncQuarantine` من `@alatif/db`؛ `formatDocNumber`، `postPaymentVoucher`، `toMoney`، `newId` من `@alatif/domain`؛ `loadActiveDevice` و`requireAuth` من Task 8.
+- Consumes: `paymentVouchers`، `journalEntries`، `journalLines`، `periods`، `syncQuarantine` من `@engaz/db`؛ `formatDocNumber`، `postPaymentVoucher`، `toMoney`، `newId` من `@engaz/domain`؛ `loadActiveDevice` و`requireAuth` من Task 8.
 - Produces:
   - `crudOpSchema`، `uploadBodySchema`، `type CrudOpInput`، `interface IngestContext { companyId: string; deviceId: string; deviceCode: string }`، `type ApplyResult = { kind: 'applied' } | { kind: 'quarantined'; reason: QuarantineReason }`
   - `ingestOps(db: Db, ctx: IngestContext, ops: CrudOpInput[]): Promise<{ applied: number; quarantined: number }>`
@@ -1797,8 +1799,8 @@ git commit -m "feat(api): add dev tokens, health and device registration"
 `apps/api/test/ingest.test.ts`:
 ```ts
 import { and, eq } from 'drizzle-orm';
-import { journalEntries, journalLines, paymentVouchers, periods, syncQuarantine } from '@alatif/db';
-import { DEV_COMPANY_ID, formatDocNumber, newId } from '@alatif/domain';
+import { journalEntries, journalLines, paymentVouchers, periods, syncQuarantine } from '@engaz/db';
+import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerTestDevice, startTestEnv, tokenFor, type TestDevice, type TestEnv } from './helpers';
 
@@ -1929,14 +1931,14 @@ describe('sync upload', () => {
 });
 ```
 
-Run: `pnpm --filter @alatif/api test`
+Run: `pnpm --filter @engaz/api test`
 Expected: FAIL، والـ upload بيرجع 404 (الـ route مش موجود).
 
 - [ ] **Step 2: اكتب الأنواع**
 
 `apps/api/src/ingest/types.ts`:
 ```ts
-import { toMoney } from '@alatif/domain';
+import { toMoney } from '@engaz/domain';
 import { z } from 'zod';
 
 export const crudOpSchema = z.object({
@@ -1994,8 +1996,8 @@ export type ApplyResult = { kind: 'applied' } | { kind: 'quarantined'; reason: Q
 `apps/api/src/ingest/vouchers.ts`:
 ```ts
 import { and, eq } from 'drizzle-orm';
-import { journalEntries, journalLines, paymentVouchers, periods, type Db } from '@alatif/db';
-import { formatDocNumber, postPaymentVoucher, type JournalEntry } from '@alatif/domain';
+import { journalEntries, journalLines, paymentVouchers, periods, type Db } from '@engaz/db';
+import { formatDocNumber, postPaymentVoucher, type JournalEntry } from '@engaz/domain';
 import { voucherRowSchema, type ApplyResult, type CrudOpInput, type IngestContext, type VoucherRow } from './types';
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -2137,8 +2139,8 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
 
 `apps/api/src/ingest/ingest.ts`:
 ```ts
-import { syncQuarantine, type Db } from '@alatif/db';
-import { newId } from '@alatif/domain';
+import { syncQuarantine, type Db } from '@engaz/db';
+import { newId } from '@engaz/domain';
 import type { ApplyResult, CrudOpInput, IngestContext } from './types';
 import { applyVoucherOp, type Tx } from './vouchers';
 
@@ -2190,7 +2192,7 @@ export async function ingestOps(db: Db, ctx: IngestContext, ops: CrudOpInput[]):
 `apps/api/src/routes/sync-upload.ts`:
 ```ts
 import type { FastifyInstance } from 'fastify';
-import type { Db } from '@alatif/db';
+import type { Db } from '@engaz/db';
 import { requireAuth } from '../auth';
 import type { ApiConfig } from '../config';
 import { loadActiveDevice } from '../devices';
@@ -2218,7 +2220,7 @@ import { syncUploadRoutes } from './routes/sync-upload';
 
 - [ ] **Step 5: شغّل الاختبارات**
 
-Run: `pnpm --filter @alatif/api test && pnpm --filter @alatif/api typecheck`
+Run: `pnpm --filter @engaz/api test && pnpm --filter @engaz/api typecheck`
 Expected: PASS لكل الاختبارات (13).
 
 - [ ] **Step 6: Commit**
@@ -2232,22 +2234,24 @@ git commit -m "feat(api): ingest uploads with server-side posting and quarantine
 
 ### Task 10: الـ API: استيراد ملف المزامنة + بيانات التطوير + التشغيل
 
+> **ملاحظة التنفيذ:** بسبب تعديلات Task 9، الـ route بيبعت `payload.ops` لـ `ingestOps` مباشرة من غير `z.array(crudOpSchema).parse`.
+
 **Files:**
 - Create: `apps/api/src/routes/sync-import.ts`، `apps/api/scripts/seed-dev.ts`، `apps/api/test/sync-import.test.ts`
 - Modify: `apps/api/src/app.ts`
 
 **Interfaces:**
-- Consumes: `decryptSyncFile`، `encryptSyncFile` من `@alatif/sync`؛ `ingestOps`، `crudOpSchema` من Task 9.
-- Produces: `POST /api/sync/import-file` بـ `{ file }` ← 200 `{ applied, quarantined }`، أو 400 `{ error: 'invalid_sync_file' }`، أو 403. وسكريبت `pnpm --filter @alatif/api seed:dev` بيعمل فترات 2026-10 (مقفولة) و2026-11 و2026-12 (مفتوحة) لـ `DEV_COMPANY_ID`.
+- Consumes: `decryptSyncFile`، `encryptSyncFile` من `@engaz/sync`؛ `ingestOps`، `crudOpSchema` من Task 9.
+- Produces: `POST /api/sync/import-file` بـ `{ file }` ← 200 `{ applied, quarantined }`، أو 400 `{ error: 'invalid_sync_file' }`، أو 403. وسكريبت `pnpm --filter @engaz/api seed:dev` بيعمل فترات 2026-10 (مقفولة) و2026-11 و2026-12 (مفتوحة) لـ `DEV_COMPANY_ID`.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
 `apps/api/test/sync-import.test.ts`:
 ```ts
 import { eq } from 'drizzle-orm';
-import { journalEntries } from '@alatif/db';
-import { DEV_COMPANY_ID, formatDocNumber, newId } from '@alatif/domain';
-import { encryptSyncFile, type CrudOp } from '@alatif/sync';
+import { journalEntries } from '@engaz/db';
+import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
+import { encryptSyncFile, type CrudOp } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestDevice, type TestEnv } from './helpers';
 
@@ -2328,7 +2332,7 @@ describe('sync file import', () => {
 });
 ```
 
-Run: `pnpm --filter @alatif/api test`
+Run: `pnpm --filter @engaz/api test`
 Expected: FAIL، والاستيراد بيرجع 404.
 
 - [ ] **Step 2: اكتب الـ route**
@@ -2337,8 +2341,8 @@ Expected: FAIL، والاستيراد بيرجع 404.
 ```ts
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Db } from '@alatif/db';
-import { decryptSyncFile, type SyncFilePayload } from '@alatif/sync';
+import type { Db } from '@engaz/db';
+import { decryptSyncFile, type SyncFilePayload } from '@engaz/sync';
 import { requireAuth } from '../auth';
 import type { ApiConfig } from '../config';
 import { loadActiveDevice } from '../devices';
@@ -2376,15 +2380,15 @@ import { syncImportRoutes } from './routes/sync-import';
 
 - [ ] **Step 3: شغّل الاختبارات**
 
-Run: `pnpm --filter @alatif/api test && pnpm --filter @alatif/api typecheck`
+Run: `pnpm --filter @engaz/api test && pnpm --filter @engaz/api typecheck`
 Expected: PASS لكل الاختبارات (15).
 
 - [ ] **Step 4: سكريبت بيانات التطوير وتشغيل الـ API محلي**
 
 `apps/api/scripts/seed-dev.ts`:
 ```ts
-import { createDb, periods } from '@alatif/db';
-import { DEV_COMPANY_ID, newId } from '@alatif/domain';
+import { createDb, periods } from '@engaz/db';
+import { DEV_COMPANY_ID, newId } from '@engaz/domain';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is required');
@@ -2403,8 +2407,8 @@ console.log('dev periods seeded');
 
 Run (الـ stack شغال من Task 6):
 ```bash
-pnpm --filter @alatif/api seed:dev
-pnpm --filter @alatif/api dev
+pnpm --filter @engaz/api seed:dev
+pnpm --filter @engaz/api dev
 ```
 Expected: `dev periods seeded`، وبعدين `api listening on http://localhost:3000`. سيب الـ API شغال في terminal لوحده.
 
@@ -2432,10 +2436,10 @@ git commit -m "feat(api): import encrypted sync files and seed dev periods"
 - Create: `packages/data/test/helpers.ts`، `packages/data/test/vouchers.test.ts`، `packages/data/test/connector.test.ts`
 
 **Interfaces:**
-- Consumes: `AppSchema` من `@alatif/db/client-schema`؛ `newId`، `toMoney`، `addMoney`، `counterKey`، `formatDocNumber`، `postPaymentVoucher`، `type MoneyString` من `@alatif/domain`؛ `encryptSyncFile`، `type CrudOp` من `@alatif/sync`.
-- Produces (من `@alatif/data`):
+- Consumes: `AppSchema` من `@engaz/db/client-schema`؛ `newId`، `toMoney`، `addMoney`، `counterKey`، `formatDocNumber`، `postPaymentVoucher`، `type MoneyString` من `@engaz/domain`؛ `encryptSyncFile`، `type CrudOp` من `@engaz/sync`.
+- Produces (من `@engaz/data`):
   - `toCrudOps(entries: CrudEntry[]): CrudOp[]`
-  - `class AlatifConnector implements PowerSyncBackendConnector`، و`interface ConnectorOptions { apiUrl: string; powersyncUrl: string; getToken: () => Promise<string>; getDeviceId: () => Promise<string>; fetchImpl?: typeof fetch }`
+  - `class EngazConnector implements PowerSyncBackendConnector`، و`interface ConnectorOptions { apiUrl: string; powersyncUrl: string; getToken: () => Promise<string>; getDeviceId: () => Promise<string>; fetchImpl?: typeof fetch }`
   - `interface LocalDevice { deviceId: string; deviceCode: string; companyId: string; userId: string; syncFileKeyHex: string }`، و`saveLocalDevice(db, device)`، و`getLocalDevice(db): Promise<LocalDevice | null>`، و`requireLocalDevice(db): Promise<LocalDevice>`
   - `interface DraftVoucherInput { docDate: string; amount: string; cashAccount: string; expenseAccount: string; projectId: string | null; memo: string | null }`، و`createDraftVoucher(db, input): Promise<string>`، و`finalizeVoucher(db, voucherId, hooks?: FinalizeHooks): Promise<string>`، و`class PeriodClosedError`
   - `exportPendingOps(db, limit?): Promise<CrudOp[]>`، و`buildSyncFile(db, now?): Promise<string>`
@@ -2448,7 +2452,7 @@ git commit -m "feat(api): import encrypted sync files and seed dev periods"
 `packages/data/package.json`:
 ```json
 {
-  "name": "@alatif/data",
+  "name": "@engaz/data",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -2479,8 +2483,8 @@ export default defineConfig({ test: { include: ['test/**/*.test.ts'], testTimeou
 Run:
 ```bash
 pnpm install
-pnpm --filter @alatif/data add @powersync/common "@alatif/domain@workspace:*" "@alatif/db@workspace:*" "@alatif/sync@workspace:*"
-pnpm --filter @alatif/data add -D @powersync/node better-sqlite3 @types/node
+pnpm --filter @engaz/data add @powersync/common "@engaz/domain@workspace:*" "@engaz/db@workspace:*" "@engaz/sync@workspace:*"
+pnpm --filter @engaz/data add -D @powersync/node better-sqlite3 @types/node
 ```
 
 - [ ] **Step 2: اكتب الاختبارات الفاشلة**
@@ -2491,14 +2495,14 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PowerSyncDatabase } from '@powersync/node';
-import { AppSchema } from '@alatif/db/client-schema';
-import { DEV_COMPANY_ID } from '@alatif/domain';
+import { AppSchema } from '@engaz/db/client-schema';
+import { DEV_COMPANY_ID } from '@engaz/domain';
 import { saveLocalDevice } from '../src/device';
 
 export async function openTestDb(): Promise<PowerSyncDatabase> {
   const db = new PowerSyncDatabase({
     schema: AppSchema,
-    database: { dbFilename: 'test.db', dbLocation: mkdtempSync(join(tmpdir(), 'alatif-ps-')) },
+    database: { dbFilename: 'test.db', dbLocation: mkdtempSync(join(tmpdir(), 'engaz-ps-')) },
   });
   await db.init();
   return db;
@@ -2529,8 +2533,8 @@ export const voucherInput = {
 `packages/data/test/vouchers.test.ts`:
 ```ts
 import type { PowerSyncDatabase } from '@powersync/node';
-import { DEV_COMPANY_ID, newId } from '@alatif/domain';
-import { decryptSyncFile } from '@alatif/sync';
+import { DEV_COMPANY_ID, newId } from '@engaz/domain';
+import { decryptSyncFile } from '@engaz/sync';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildSyncFile, exportPendingOps } from '../src/export';
 import { trialBalance } from '../src/queries';
@@ -2600,7 +2604,7 @@ describe('vouchers on the device', () => {
 `packages/data/test/connector.test.ts`:
 ```ts
 import { describe, expect, it, vi } from 'vitest';
-import { AlatifConnector } from '../src/connector';
+import { EngazConnector } from '../src/connector';
 import { createDraftVoucher } from '../src/vouchers';
 import { openRegisteredDb, voucherInput } from './helpers';
 
@@ -2608,7 +2612,7 @@ function connectorReturning(status: number) {
   const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
     return new Response(JSON.stringify({ applied: 1, quarantined: 0 }), { status });
   });
-  const connector = new AlatifConnector({
+  const connector = new EngazConnector({
     apiUrl: 'http://api.test',
     powersyncUrl: 'http://ps.test',
     getToken: async () => 'token-1',
@@ -2618,7 +2622,7 @@ function connectorReturning(status: number) {
   return { connector, fetchImpl };
 }
 
-describe('AlatifConnector', () => {
+describe('EngazConnector', () => {
   it('uploads one local transaction and completes it on 2xx', async () => {
     const db = await openRegisteredDb();
     await createDraftVoucher(db, voucherInput);
@@ -2650,7 +2654,7 @@ describe('AlatifConnector', () => {
 });
 ```
 
-Run: `pnpm --filter @alatif/data test`
+Run: `pnpm --filter @engaz/data test`
 Expected: FAIL بـ `Failed to resolve import "../src/device"`.
 
 - [ ] **Step 3: اكتب الكود**
@@ -2658,7 +2662,7 @@ Expected: FAIL بـ `Failed to resolve import "../src/device"`.
 `packages/data/src/crud.ts`:
 ```ts
 import type { CrudEntry } from '@powersync/common';
-import type { CrudOp } from '@alatif/sync';
+import type { CrudOp } from '@engaz/sync';
 
 export function toCrudOps(entries: CrudEntry[]): CrudOp[] {
   return entries.map((entry) => ({
@@ -2683,7 +2687,7 @@ export interface ConnectorOptions {
   fetchImpl?: typeof fetch;
 }
 
-export class AlatifConnector implements PowerSyncBackendConnector {
+export class EngazConnector implements PowerSyncBackendConnector {
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly options: ConnectorOptions) {
@@ -2712,7 +2716,7 @@ export class AlatifConnector implements PowerSyncBackendConnector {
 `packages/data/src/device.ts`:
 ```ts
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { newId } from '@alatif/domain';
+import { newId } from '@engaz/domain';
 
 export interface LocalDevice {
   deviceId: string;
@@ -2764,7 +2768,7 @@ export async function requireLocalDevice(db: AbstractPowerSyncDatabase): Promise
 `packages/data/src/vouchers.ts`:
 ```ts
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { counterKey, formatDocNumber, newId, postPaymentVoucher, toMoney } from '@alatif/domain';
+import { counterKey, formatDocNumber, newId, postPaymentVoucher, toMoney } from '@engaz/domain';
 import { requireLocalDevice } from './device';
 
 export interface DraftVoucherInput {
@@ -2870,7 +2874,7 @@ export async function finalizeVoucher(db: AbstractPowerSyncDatabase, voucherId: 
 `packages/data/src/export.ts`:
 ```ts
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { encryptSyncFile, type CrudOp } from '@alatif/sync';
+import { encryptSyncFile, type CrudOp } from '@engaz/sync';
 import { toCrudOps } from './crud';
 import { requireLocalDevice } from './device';
 
@@ -2892,7 +2896,7 @@ export async function buildSyncFile(db: AbstractPowerSyncDatabase, now: Date = n
 `packages/data/src/queries.ts`:
 ```ts
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { addMoney, type MoneyString } from '@alatif/domain';
+import { addMoney, type MoneyString } from '@engaz/domain';
 
 export const VOUCHERS_SQL =
   'SELECT id, doc_number, status, doc_date, amount, memo, quarantine_reason FROM payment_vouchers ORDER BY id DESC';
@@ -2916,7 +2920,7 @@ export async function trialBalance(db: AbstractPowerSyncDatabase): Promise<{ deb
 
 `packages/data/src/api-client.ts`:
 ```ts
-import type { CrudOp } from '@alatif/sync';
+import type { CrudOp } from '@engaz/sync';
 
 export interface DeviceRegistration {
   deviceId: string;
@@ -2973,7 +2977,7 @@ export * from './vouchers';
 
 - [ ] **Step 4: شغّل الاختبارات**
 
-Run: `pnpm --filter @alatif/data test && pnpm --filter @alatif/data typecheck`
+Run: `pnpm --filter @engaz/data test && pnpm --filter @engaz/data typecheck`
 Expected: PASS، 9 اختبارات.
 
 - [ ] **Step 5: Commit**
@@ -2991,15 +2995,15 @@ git commit -m "feat(data): device-side vouchers, numbering, connector and sync e
 - Create: `tools/spike/package.json`، `tools/spike/tsconfig.json`، `tools/spike/src/converge.ts`
 
 **Interfaces:**
-- Consumes: كل حاجة من `@alatif/data`، و`AppSchema`، و`DEV_COMPANY_ID`، والـ API والـ PowerSync شغالين (محلي أو staging).
-- Produces: الأمر `pnpm --filter @alatif/spike converge` (محلي) أو `pnpm --filter @alatif/spike exec tsx src/converge.ts` بمتغيرات staging. بيطبع جدول فحوصات، ويخرج بـ 0 لو كلها PASS. المتغيرات: `SPIKE_API_URL`، `POWERSYNC_URL`، `DATABASE_URL`، `SPIKE_DEV_SECRET` (اختياري).
+- Consumes: كل حاجة من `@engaz/data`، و`AppSchema`، و`DEV_COMPANY_ID`، والـ API والـ PowerSync شغالين (محلي أو staging).
+- Produces: الأمر `pnpm --filter @engaz/spike converge` (محلي) أو `pnpm --filter @engaz/spike exec tsx src/converge.ts` بمتغيرات staging. بيطبع جدول فحوصات، ويخرج بـ 0 لو كلها PASS. المتغيرات: `SPIKE_API_URL`، `POWERSYNC_URL`، `DATABASE_URL`، `SPIKE_DEV_SECRET` (اختياري).
 
 - [ ] **Step 1: اعمل الـ package**
 
 `tools/spike/package.json`:
 ```json
 {
-  "name": "@alatif/spike",
+  "name": "@engaz/spike",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -3022,8 +3026,8 @@ git commit -m "feat(data): device-side vouchers, numbering, connector and sync e
 Run:
 ```bash
 pnpm install
-pnpm --filter @alatif/spike add "@alatif/data@workspace:*" "@alatif/db@workspace:*" "@alatif/domain@workspace:*" @powersync/node better-sqlite3 pg
-pnpm --filter @alatif/spike add -D tsx @types/pg @types/node
+pnpm --filter @engaz/spike add "@engaz/data@workspace:*" "@engaz/db@workspace:*" "@engaz/domain@workspace:*" @powersync/node better-sqlite3 pg
+pnpm --filter @engaz/spike add -D tsx @types/pg @types/node
 ```
 
 - [ ] **Step 2: اكتب السكريبت**
@@ -3036,7 +3040,7 @@ import { join } from 'node:path';
 import { PowerSyncDatabase, SyncStreamConnectionMethod } from '@powersync/node';
 import pg from 'pg';
 import {
-  AlatifConnector,
+  EngazConnector,
   buildSyncFile,
   createApiClient,
   createDraftVoucher,
@@ -3044,9 +3048,9 @@ import {
   finalizeVoucher,
   saveLocalDevice,
   trialBalance,
-} from '@alatif/data';
-import { AppSchema } from '@alatif/db/client-schema';
-import { DEV_COMPANY_ID } from '@alatif/domain';
+} from '@engaz/data';
+import { AppSchema } from '@engaz/db/client-schema';
+import { DEV_COMPANY_ID } from '@engaz/domain';
 
 const API_URL = process.env.SPIKE_API_URL ?? 'http://localhost:3000';
 const POWERSYNC_URL = process.env.POWERSYNC_URL ?? 'http://localhost:8080';
@@ -3088,7 +3092,7 @@ async function makeClient(name: string, kind: 'desktop' | 'web' | 'mobile'): Pro
   const registration = await api.registerDevice(token, kind);
   const db = new PowerSyncDatabase({
     schema: AppSchema,
-    database: { dbFilename: `${name}.db`, dbLocation: mkdtempSync(join(tmpdir(), `alatif-${name}-`)) },
+    database: { dbFilename: `${name}.db`, dbLocation: mkdtempSync(join(tmpdir(), `engaz-${name}-`)) },
   });
   await db.init();
   await saveLocalDevice(db, {
@@ -3116,7 +3120,7 @@ async function workOffline(client: Client, count: number, docDate: string): Prom
 }
 
 async function connect(client: Client): Promise<void> {
-  const connector = new AlatifConnector({
+  const connector = new EngazConnector({
     apiUrl: API_URL,
     powersyncUrl: POWERSYNC_URL,
     getToken: () => api.devToken(client.name, DEV_COMPANY_ID),
@@ -3210,8 +3214,8 @@ process.exit(results.every((result) => result.pass) ? 0 : 1);
 
 Run (الـ stack والـ API شغالين من Task 6 وTask 10):
 ```bash
-pnpm --filter @alatif/spike typecheck
-pnpm --filter @alatif/spike converge
+pnpm --filter @engaz/spike typecheck
+pnpm --filter @engaz/spike converge
 ```
 Expected: جدول كل صفوفه `pass: true`، والأمر بيخرج بـ 0. لو فحص "local trial balance" وقف بسبب timeout، اطبع لوج PowerSync بـ `pnpm stack:logs` وسجّل السبب في تقرير Task 16.
 
@@ -3235,7 +3239,7 @@ git commit -m "test(spike): converge three offline devices through PowerSync"
 - Create: `apps/app/app/_layout.tsx`، `apps/app/app/index.tsx`
 
 **Interfaces:**
-- Consumes: `@alatif/data` (كل الدوال)، `AppSchema`، `DEV_COMPANY_ID`، `toHex` من `@alatif/sync`.
+- Consumes: `@engaz/data` (كل الدوال)، `AppSchema`، `DEV_COMPANY_ID`، `toHex` من `@engaz/sync`.
 - Produces: تطبيق واحد بيشتغل على الثلاث منصات، وفيه شاشة تجربة: لمبة المزامنة وعدد العمليات المستنية، وإنشاء سند وترحيله، وقايمة السندات، وتصدير ملف مزامنة على الويب. متغيرات البناء: `EXPO_PUBLIC_API_URL`، `EXPO_PUBLIC_POWERSYNC_URL`، `EXPO_PUBLIC_DEV_SECRET`، `EXPO_PUBLIC_DEV_HOST`.
 
 - [ ] **Step 1: اعمل التطبيق من الـ template وثبّت الباكدجات**
@@ -3245,18 +3249,18 @@ Run:
 pnpm dlx create-expo-app@latest apps/app --template default --no-install
 rm -rf apps/app/app apps/app/src apps/app/app-example apps/app/components apps/app/hooks apps/app/constants apps/app/scripts
 cd apps/app
-npm pkg set name=@alatif/app
+npm pkg set name=@engaz/app
 npm pkg set op-sqlite.sqlcipher=true --json
 npm pkg set scripts.web:assets="npx @powersync/web copy-assets"
 cd ../..
 pnpm install
-pnpm --filter @alatif/app exec expo install @powersync/react-native @op-engineering/op-sqlite @powersync/web @journeyapps/wa-sqlite @powersync/react @powersync/common react-native-get-random-values @azure/core-asynciterator-polyfill expo-secure-store expo-dev-client react-dom react-native-web
-pnpm --filter @alatif/app add "@alatif/data@workspace:*" "@alatif/db@workspace:*" "@alatif/domain@workspace:*" "@alatif/sync@workspace:*"
-pnpm --filter @alatif/app add -D @babel/plugin-transform-async-generator-functions
-pnpm --filter @alatif/app run web:assets
+pnpm --filter @engaz/app exec expo install @powersync/react-native @op-engineering/op-sqlite @powersync/web @journeyapps/wa-sqlite @powersync/react @powersync/common react-native-get-random-values @azure/core-asynciterator-polyfill expo-secure-store expo-dev-client react-dom react-native-web
+pnpm --filter @engaz/app add "@engaz/data@workspace:*" "@engaz/db@workspace:*" "@engaz/domain@workspace:*" "@engaz/sync@workspace:*"
+pnpm --filter @engaz/app add -D @babel/plugin-transform-async-generator-functions
+pnpm --filter @engaz/app run web:assets
 ls apps/app/public/@powersync
 ```
-Expected: `apps/app/package.json` فيه `"name": "@alatif/app"` و`"op-sqlite": { "sqlcipher": true }`، وآخر أمر بيعرض ملفات workers جوه `public/@powersync`.
+Expected: `apps/app/package.json` فيه `"name": "@engaz/app"` و`"op-sqlite": { "sqlcipher": true }`، وآخر أمر بيعرض ملفات workers جوه `public/@powersync`.
 
 - [ ] **Step 2: إعدادات Expo وMetro وBabel**
 
@@ -3264,14 +3268,14 @@ Expected: `apps/app/package.json` فيه `"name": "@alatif/app"` و`"op-sqlite":
 ```json
 {
   "expo": {
-    "name": "Alatif ERP",
-    "slug": "alatif-erp",
-    "scheme": "alatif",
+    "name": "إنجاز",
+    "slug": "engaz-erp",
+    "scheme": "engaz",
     "version": "0.0.1",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
-    "ios": { "bundleIdentifier": "com.alatif.erp.dev", "supportsTablet": true },
-    "android": { "package": "com.alatif.erp.dev" },
+    "ios": { "bundleIdentifier": "com.engaz.erp.dev", "supportsTablet": true },
+    "android": { "package": "com.engaz.erp.dev" },
     "web": { "bundler": "metro", "output": "single" },
     "plugins": ["expo-router", "expo-secure-store"],
     "experiments": { "typedRoutes": true }
@@ -3347,9 +3351,9 @@ export declare function getOrCreateDbKey(): Promise<string>;
 `apps/app/src/db/key.native.ts`:
 ```ts
 import * as SecureStore from 'expo-secure-store';
-import { toHex } from '@alatif/sync';
+import { toHex } from '@engaz/sync';
 
-const KEY_NAME = 'alatif.db.key';
+const KEY_NAME = 'engaz.db.key';
 
 export async function getOrCreateDbKey(): Promise<string> {
   const existing = await SecureStore.getItemAsync(KEY_NAME);
@@ -3362,9 +3366,9 @@ export async function getOrCreateDbKey(): Promise<string> {
 
 `apps/app/src/db/key.web.ts`:
 ```ts
-import { toHex } from '@alatif/sync';
+import { toHex } from '@engaz/sync';
 
-const KEY_NAME = 'alatif.db.key';
+const KEY_NAME = 'engaz.db.key';
 
 // M0 only: the web/Electron key sits in localStorage. M1 moves it behind the user's PIN and Electron safeStorage.
 export async function getOrCreateDbKey(): Promise<string> {
@@ -3387,13 +3391,13 @@ export declare function openDb(): Promise<AbstractPowerSyncDatabase>;
 `apps/app/src/db/open.native.ts`:
 ```ts
 import { PowerSyncDatabase } from '@powersync/react-native';
-import { AppSchema } from '@alatif/db/client-schema';
+import { AppSchema } from '@engaz/db/client-schema';
 import { getOrCreateDbKey } from './key';
 
 export async function openDb(): Promise<PowerSyncDatabase> {
   const db = new PowerSyncDatabase({
     schema: AppSchema,
-    database: { dbFilename: 'alatif.db', sqliteOptions: { encryptionKey: await getOrCreateDbKey() } },
+    database: { dbFilename: 'engaz.db', sqliteOptions: { encryptionKey: await getOrCreateDbKey() } },
   });
   await db.init();
   return db;
@@ -3403,13 +3407,13 @@ export async function openDb(): Promise<PowerSyncDatabase> {
 `apps/app/src/db/open.web.ts`:
 ```ts
 import { PowerSyncDatabase } from '@powersync/web';
-import { AppSchema } from '@alatif/db/client-schema';
+import { AppSchema } from '@engaz/db/client-schema';
 import { getOrCreateDbKey } from './key';
 
 export async function openDb(): Promise<PowerSyncDatabase> {
   const db = new PowerSyncDatabase({
     schema: AppSchema,
-    database: { dbFilename: 'alatif.db', worker: '/@powersync/worker.js', encryptionKey: await getOrCreateDbKey() },
+    database: { dbFilename: 'engaz.db', worker: '/@powersync/worker.js', encryptionKey: await getOrCreateDbKey() },
     sync: { worker: '/@powersync/worker.js' },
   });
   await db.init();
@@ -3420,8 +3424,8 @@ export async function openDb(): Promise<PowerSyncDatabase> {
 `apps/app/src/session.ts`:
 ```ts
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { AlatifConnector, createApiClient, getLocalDevice, saveLocalDevice, type LocalDevice } from '@alatif/data';
-import { DEV_COMPANY_ID } from '@alatif/domain';
+import { EngazConnector, createApiClient, getLocalDevice, saveLocalDevice, type LocalDevice } from '@engaz/data';
+import { DEV_COMPANY_ID } from '@engaz/domain';
 import { API_URL, DEV_SECRET, DEVICE_KIND, POWERSYNC_URL } from './config';
 
 const api = createApiClient(API_URL, { devSecret: DEV_SECRET });
@@ -3443,7 +3447,7 @@ export async function startSession(db: AbstractPowerSyncDatabase): Promise<Local
     await saveLocalDevice(db, device);
   }
   const deviceId = device.deviceId;
-  const connector = new AlatifConnector({
+  const connector = new EngazConnector({
     apiUrl: API_URL,
     powersyncUrl: POWERSYNC_URL,
     getToken: () => api.devToken(userId, DEV_COMPANY_ID),
@@ -3509,7 +3513,7 @@ export default function RootLayout() {
 `apps/app/app/index.tsx`:
 ```tsx
 import { usePowerSync, useQuery, useStatus } from '@powersync/react';
-import { buildSyncFile, createDraftVoucher, finalizeVoucher, PeriodClosedError, VOUCHERS_SQL, type VoucherListRow } from '@alatif/data';
+import { buildSyncFile, createDraftVoucher, finalizeVoucher, PeriodClosedError, VOUCHERS_SQL, type VoucherListRow } from '@engaz/data';
 import { useEffect, useState } from 'react';
 import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -3551,7 +3555,7 @@ export default function SpikeScreen() {
     const url = URL.createObjectURL(new Blob([file], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `alatif-${Date.now()}.alsync`;
+    link.download = `engaz-${Date.now()}.ezsync`;
     link.click();
     URL.revokeObjectURL(url);
     setMessage('اتصدّر ملف المزامنة');
@@ -3605,19 +3609,19 @@ const styles = StyleSheet.create({
 
 - [ ] **Step 5: Typecheck**
 
-Run: `pnpm --filter @alatif/app exec tsc --noEmit`
+Run: `pnpm --filter @engaz/app exec tsc --noEmit`
 Expected: من غير أخطاء.
 
 - [ ] **Step 6: جرّب على الويب (الـ stack والـ API شغالين)**
 
-Run: `pnpm --filter @alatif/app exec expo start --web`
+Run: `pnpm --filter @engaz/app exec expo start --web`
 افتح `http://localhost:8081` واعمل التالي:
 1. اللمبة بتقول "متصل" في خلال ثواني.
 2. "ترحيل" ← الرسالة `اترحّل: PV-W01-2026-000001` (أو رقم W بعده).
-3. `docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env exec pg-db psql -U alatif -d alatif -c "select doc_number, status from payment_vouchers order by created_at desc limit 3"` ← السند موجود `posted`.
+3. `docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env exec pg-db psql -U engaz -d engaz -c "select doc_number, status from payment_vouchers order by created_at desc limit 3"` ← السند موجود `posted`.
 4. offline: وقّف الـ API (Ctrl+C) و`docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env stop powersync`، واعمل 3 سندات ← "مستني رفع" أكبر من 0. رجّع الاتنين ← العدد بينزل لـ 0 والسندات بتظهر في Postgres.
 5. غيّر التاريخ لـ `2026-10-15` واضغط "ترحيل" ← `الفترة مقفولة على الجهاز ده`.
-6. "ملف مزامنة" ← ملف `.alsync` بيتنزل.
+6. "ملف مزامنة" ← ملف `.ezsync` بيتنزل.
 
 لو الكونسول طلّع 404 على `/@powersync/worker.js`: اعرض محتوى `apps/app/public/@powersync` بـ `ls -R`، وحط مسار ملف الـ DB worker في `database.worker` ومسار ملف الـ sync worker في `sync.worker` جوه `open.web.ts`، وسجّل التعديل في التقرير.
 
@@ -3625,23 +3629,23 @@ Run: `pnpm --filter @alatif/app exec expo start --web`
 
 Run (emulator أو simulator شغال):
 ```bash
-pnpm --filter @alatif/app exec expo run:android
-pnpm --filter @alatif/app exec expo run:ios
+pnpm --filter @engaz/app exec expo run:android
+pnpm --filter @engaz/app exec expo run:ios
 ```
 كرر خطوات 1-5 من Step 6 على كل منصة. الأرقام هتبقى `PV-M..`. وفي offline استخدم وضع الطيران.
 
 تأكد من التشفير على Android:
 ```bash
-adb shell run-as com.alatif.erp.dev find . -name 'alatif.db*'
-adb exec-out run-as com.alatif.erp.dev cat <المسار من الأمر اللي فات> > /tmp/alatif-android.db
-sqlite3 /tmp/alatif-android.db 'select count(*) from sqlite_master;'
+adb shell run-as com.engaz.erp.dev find . -name 'engaz.db*'
+adb exec-out run-as com.engaz.erp.dev cat <المسار من الأمر اللي فات> > /tmp/engaz-android.db
+sqlite3 /tmp/engaz-android.db 'select count(*) from sqlite_master;'
 ```
 Expected: `Error: file is not a database`.
 
 وعلى iOS:
 ```bash
-find "$(xcrun simctl get_app_container booted com.alatif.erp.dev data)" -name 'alatif.db*'
-sqlite3 <مسار alatif.db من الأمر اللي فات> 'select count(*) from sqlite_master;'
+find "$(xcrun simctl get_app_container booted com.engaz.erp.dev data)" -name 'engaz.db*'
+sqlite3 <مسار engaz.db من الأمر اللي فات> 'select count(*) from sqlite_master;'
 ```
 Expected: `Error: file is not a database`.
 
@@ -3668,7 +3672,7 @@ git commit -m "feat(app): Expo universal spike app with encrypted PowerSync on n
 `apps/desktop/package.json`:
 ```json
 {
-  "name": "@alatif/desktop",
+  "name": "@engaz/desktop",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -3680,7 +3684,7 @@ git commit -m "feat(app): Expo universal spike app with encrypted PowerSync on n
 }
 ```
 
-Run: `pnpm install && pnpm --filter @alatif/desktop add -D electron vitest`
+Run: `pnpm install && pnpm --filter @engaz/desktop add -D electron vitest`
 
 `apps/desktop/static-server.test.mjs`:
 ```js
@@ -3694,7 +3698,7 @@ let server;
 let base;
 
 beforeAll(async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'alatif-web-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'engaz-web-'));
   writeFileSync(path.join(dir, 'index.html'), '<html>app</html>');
   mkdirSync(path.join(dir, '@powersync'));
   writeFileSync(path.join(dir, '@powersync', 'worker.js'), 'self.ready = 1;');
@@ -3722,7 +3726,7 @@ describe('static server', () => {
 });
 ```
 
-Run: `pnpm --filter @alatif/desktop test`
+Run: `pnpm --filter @engaz/desktop test`
 Expected: FAIL بـ `Failed to load url ./static-server.mjs`.
 
 - [ ] **Step 2: اكتب السيرفر والـ main**
@@ -3781,9 +3785,9 @@ import { createStaticServer } from './static-server.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // M0 serves the Expo web export straight from the repo. M1 packages it next to this file.
-const WEB_DIR = process.env.ALATIF_WEB_DIR ?? path.resolve(here, '../app/dist');
+const WEB_DIR = process.env.ENGAZ_WEB_DIR ?? path.resolve(here, '../app/dist');
 // Fixed on purpose: browser storage (PowerSync's SQLite) is tied to the origin, port included.
-const PORT = Number(process.env.ALATIF_DESKTOP_PORT ?? 40031);
+const PORT = Number(process.env.ENGAZ_DESKTOP_PORT ?? 40031);
 
 app.whenReady().then(() => {
   const server = createStaticServer(WEB_DIR).listen(PORT, '127.0.0.1', () => {
@@ -3798,16 +3802,16 @@ app.on('window-all-closed', () => app.quit());
 
 - [ ] **Step 3: شغّل الاختبارات**
 
-Run: `pnpm --filter @alatif/desktop test`
+Run: `pnpm --filter @engaz/desktop test`
 Expected: PASS، 3 اختبارات.
 
 - [ ] **Step 4: جرّب Electron**
 
 Run:
 ```bash
-pnpm --filter @alatif/app exec expo export --platform web
+pnpm --filter @engaz/app exec expo export --platform web
 ls apps/app/dist/index.html apps/app/dist/@powersync
-pnpm --filter @alatif/desktop start
+pnpm --filter @engaz/desktop start
 ```
 Expected: الشباك بيفتح شاشة التجربة، واللمبة "متصل"، و"ترحيل" بيدّي `PV-D01-2026-...` (أو رقم D بعده).
 بعدها: وقّف الـ API وPowerSync، واعمل سندين، واقفل Electron وافتحه تاني ← السندين لسه موجودين و"مستني رفع" أكبر من 0. رجّع الخدمات ← العدد بينزل لـ 0.
@@ -3823,13 +3827,22 @@ git commit -m "feat(desktop): Electron shell serving the web build on a fixed lo
 
 ### Task 15: الـ staging على `fin.ahmedhelal.dev`
 
+> **قيم السيرفر:** السيرفر هو السيرفر المشترك الحالي (التفاصيل في `SERVER.md` المحلي)، وعليه لوحة تحكم بتدير الدومينات وشهادات HTTPS وnginx. الأماكن دي في الأوامر بتتملى من `SERVER.md`، وهو مستثنى من git زي مسار المفتاح بالظبط:
+> - `<ssh-user>@<server>`: مستخدم SSH وعنوان السيرفر (قيمة `ENGAZ_SERVER`).
+> - `<panel-bin>/`: فولدر أوامر لوحة التحكم (CLI).
+> - `<panel-user>`: مستخدم لوحة التحكم اللي الدومين بيتضاف تحته.
+> - `<backup-dir>`: فولدر النسخ الاحتياطية.
+> - `<other-site-1>` و`<other-site-2>`: مواقع تانية على نفس السيرفر، بنتأكد إنها لسه شغالة.
+>
+> الـ repo عام، فالقيم الحقيقية مابتتكتبش هنا.
+
 **Files:**
 - Create: `.dockerignore`، `infra/staging/docker-compose.yaml`، `infra/staging/.env.example`، `infra/staging/api.Dockerfile`
-- Create: `infra/staging/nginx/alatif-locations.conf`، `infra/staging/nginx/alatif-upgrade-map.conf`، `infra/staging/web.htaccess`
+- Create: `infra/staging/nginx/engaz-locations.conf`، `infra/staging/nginx/engaz-upgrade-map.conf`، `infra/staging/web.htaccess`
 
 **Interfaces:**
 - Consumes: كل اللي فات. قواعد `SERVER.md`. الـ DNS بتاع `fin.ahmedhelal.dev` جاهز ورا Cloudflare.
-- Produces: `https://fin.ahmedhelal.dev/` (الويب)، و`/api/` (الـ API على `127.0.0.1:3110`)، و`/powersync/` (PowerSync على `127.0.0.1:8110`)، وPostgres على `127.0.0.1:5442` (من جوه السيرفر بس). مشروع Docker Compose اسمه `alatif-staging` في `/opt/alatif-staging/repo`. والنسخ الاحتياطية في `<backup-dir>/alatif/`.
+- Produces: `https://fin.ahmedhelal.dev/` (الويب)، و`/api/` (الـ API على `127.0.0.1:3110`)، و`/powersync/` (PowerSync على `127.0.0.1:8110`)، وPostgres على `127.0.0.1:5442` (من جوه السيرفر بس). مشروع Docker Compose اسمه `engaz-staging` في `/opt/engaz-staging/repo`. والنسخ الاحتياطية في `<backup-dir>/engaz/`.
 
 - [ ] **Step 1: اكتب ملفات الـ staging**
 
@@ -3850,7 +3863,7 @@ SERVER.md
 
 `infra/staging/docker-compose.yaml`:
 ```yaml
-name: alatif-staging
+name: engaz-staging
 
 services:
   pg-db:
@@ -3920,7 +3933,7 @@ services:
       API_PORT: "3000"
       DATABASE_URL: postgres://${PG_USER}:${PG_PASSWORD}@pg-db:5432/${PG_DB}
       PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL}
-      JWT_AUDIENCE: alatif-dev
+      JWT_AUDIENCE: engaz-dev
       SYNC_FILE_KEY_HEX: ${SYNC_FILE_KEY_HEX}
       DEV_ROUTES_SECRET: ${DEV_ROUTES_SECRET}
     ports:
@@ -3933,13 +3946,13 @@ volumes:
 
 `infra/staging/.env.example`:
 ```
-PG_USER=alatif
+PG_USER=engaz
 PG_PASSWORD=generate-me
-PG_DB=alatif
+PG_DB=engaz
 PG_STORAGE_USER=powersync_storage
 PG_STORAGE_PASSWORD=generate-me
 PG_STORAGE_DB=powersync_storage
-POWERSYNC_TAG=latest
+POWERSYNC_TAG=1.29.1
 PS_JWT_SECRET_B64URL=generate-me
 SYNC_FILE_KEY_HEX=generate-me
 DEV_ROUTES_SECRET=generate-me
@@ -3952,14 +3965,14 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 WORKDIR /repo
 RUN corepack enable
 COPY . .
-RUN pnpm install --frozen-lockfile --filter "@alatif/api..."
+RUN pnpm install --frozen-lockfile --filter "@engaz/api..."
 WORKDIR /repo/apps/api
 CMD ["pnpm", "exec", "tsx", "src/server.ts"]
 ```
 
-`infra/staging/nginx/alatif-locations.conf`:
+`infra/staging/nginx/engaz-locations.conf`:
 ```nginx
-# Alatif staging (M0 plan, Task 15). Edit in the repo, then re-copy to the server.
+# ENGAZ staging (M0 plan, Task 15). Edit in the repo, then re-copy to the server.
 location ^~ /api/ {
     proxy_pass http://127.0.0.1:3110;
     proxy_http_version 1.1;
@@ -3975,7 +3988,7 @@ location ^~ /powersync/ {
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $alatif_connection_upgrade;
+    proxy_set_header Connection $engaz_connection_upgrade;
     proxy_buffering off;
     proxy_cache off;
     proxy_read_timeout 3600s;
@@ -3983,10 +3996,10 @@ location ^~ /powersync/ {
 }
 ```
 
-`infra/staging/nginx/alatif-upgrade-map.conf`:
+`infra/staging/nginx/engaz-upgrade-map.conf`:
 ```nginx
-# Used by the Alatif /powersync/ location for WebSocket upgrades.
-map $http_upgrade $alatif_connection_upgrade {
+# Used by the ENGAZ /powersync/ location for WebSocket upgrades.
+map $http_upgrade $engaz_connection_upgrade {
     default upgrade;
     ''      close;
 }
@@ -4008,40 +4021,40 @@ git commit -m "chore(infra): add staging stack for fin.ahmedhelal.dev"
 
 القيم من `SERVER.md` (الملف ده مش في git):
 ```bash
-export ALATIF_SERVER='root@<IP من SERVER.md>'
-export ALATIF_SSH_KEY="<مسار مفتاح SSH من SERVER.md>"
-SSH="ssh -i $ALATIF_SSH_KEY $ALATIF_SERVER"
+export ENGAZ_SERVER='<ssh-user>@<server>'
+export ENGAZ_SSH_KEY="<مسار مفتاح SSH من SERVER.md>"
+SSH="ssh -i $ENGAZ_SSH_KEY $ENGAZ_SERVER"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-$SSH "mkdir -p <backup-dir>/alatif && tar czf <backup-dir>/alatif/nginx-hestia-before-$STAMP.tgz /etc/nginx /home/<hestia-user>/conf/web && ls -la <backup-dir>/alatif/"
+$SSH "mkdir -p <backup-dir>/engaz && tar czf <backup-dir>/engaz/nginx-panel-before-$STAMP.tgz /etc/nginx /home/<panel-user>/conf/web && ls -la <backup-dir>/engaz/"
 ```
-Expected: ملف `nginx-hestia-before-<STAMP>.tgz` حجمه أكبر من صفر.
+Expected: ملف `nginx-panel-before-<STAMP>.tgz` حجمه أكبر من صفر.
 
-- [ ] **Step 3: ضيف الدومين في Hestia وفعّل HTTPS**
+- [ ] **Step 3: ضيف الدومين في لوحة التحكم وفعّل HTTPS**
 
 Run:
 ```bash
-$SSH "/usr/local/hestia/bin/v-add-web-domain <hestia-user> fin.ahmedhelal.dev"
-$SSH "/usr/local/hestia/bin/v-delete-web-domain-alias <hestia-user> fin.ahmedhelal.dev www.fin.ahmedhelal.dev || true"
-$SSH "/usr/local/hestia/bin/v-add-letsencrypt-domain <hestia-user> fin.ahmedhelal.dev"
+$SSH "<panel-bin>/v-add-web-domain <panel-user> fin.ahmedhelal.dev"
+$SSH "<panel-bin>/v-delete-web-domain-alias <panel-user> fin.ahmedhelal.dev www.fin.ahmedhelal.dev || true"
+$SSH "<panel-bin>/v-add-letsencrypt-domain <panel-user> fin.ahmedhelal.dev"
 curl -sI https://fin.ahmedhelal.dev/ | head -1
 ```
-Expected: آخر أمر بيطبع `HTTP/2 200` (صفحة Hestia الافتراضية).
+Expected: آخر أمر بيطبع `HTTP/2 200` (صفحة لوحة التحكم الافتراضية).
 لو Let's Encrypt فشل بسبب Cloudflare: **وقّف وابعت لأحمد** يخلي سجل `fin` في Cloudflare "DNS only" مؤقتاً، وبعدين أعد الأمر التالت، ورجّع الـ proxy تاني.
 
 - [ ] **Step 4: ارفع الكود وشغّل الـ stack**
 
 Run:
 ```bash
-$SSH "mkdir -p /opt/alatif-staging/repo"
-rsync -az --delete --exclude=node_modules --exclude=.env --exclude-from=.dockerignore -e "ssh -i $ALATIF_SSH_KEY" ./ "$ALATIF_SERVER:/opt/alatif-staging/repo/"
-$SSH 'cd /opt/alatif-staging/repo/infra/staging && test -f .env || { cp .env.example .env &&
+$SSH "mkdir -p /opt/engaz-staging/repo"
+rsync -az --delete --exclude=node_modules --include=.env.example --exclude=.env --exclude='.env.*' --exclude-from=.dockerignore -e "ssh -i $ENGAZ_SSH_KEY" ./ "$ENGAZ_SERVER:/opt/engaz-staging/repo/"
+$SSH 'cd /opt/engaz-staging/repo/infra/staging && test -f .env || { cp .env.example .env &&
   sed -i "s|^PG_PASSWORD=.*|PG_PASSWORD=$(openssl rand -hex 16)|" .env &&
   sed -i "s|^PG_STORAGE_PASSWORD=.*|PG_STORAGE_PASSWORD=$(openssl rand -hex 16)|" .env &&
   sed -i "s|^PS_JWT_SECRET_B64URL=.*|PS_JWT_SECRET_B64URL=$(openssl rand -base64 32 | tr "+/" "-_" | tr -d "=")|" .env &&
   sed -i "s|^SYNC_FILE_KEY_HEX=.*|SYNC_FILE_KEY_HEX=$(openssl rand -hex 32)|" .env &&
   sed -i "s|^DEV_ROUTES_SECRET=.*|DEV_ROUTES_SECRET=$(openssl rand -hex 16)|" .env; }; grep -c generate-me .env || true'
 COMPOSE="docker compose -f infra/staging/docker-compose.yaml --env-file infra/staging/.env"
-$SSH "cd /opt/alatif-staging/repo && $COMPOSE up -d --build && $COMPOSE ps --format '{{.Service}}: {{.Status}}'"
+$SSH "cd /opt/engaz-staging/repo && $COMPOSE up -d --build && $COMPOSE ps --format '{{.Service}}: {{.Status}}'"
 ```
 Expected: `0` (مفيش `generate-me`)، والخدمات الأربعة `Up`، وPostgres الاتنين `(healthy)`.
 
@@ -4049,7 +4062,7 @@ Expected: `0` (مفيش `generate-me`)، والخدمات الأربعة `Up`، 
 
 Run:
 ```bash
-$SSH "cd /opt/alatif-staging/repo && $COMPOSE exec -T api sh -c 'cd /repo/packages/db && pnpm exec tsx scripts/migrate.ts && cd /repo/apps/api && pnpm exec tsx scripts/seed-dev.ts' && $COMPOSE restart powersync"
+$SSH "cd /opt/engaz-staging/repo && $COMPOSE exec -T api sh -c 'cd /repo/packages/db && pnpm exec tsx scripts/migrate.ts && cd /repo/apps/api && pnpm exec tsx scripts/seed-dev.ts' && $COMPOSE restart powersync"
 ```
 Expected: `migrations applied` و`dev periods seeded`.
 
@@ -4057,9 +4070,9 @@ Expected: `migrations applied` و`dev periods seeded`.
 
 Run:
 ```bash
-scp -i "$ALATIF_SSH_KEY" infra/staging/nginx/alatif-upgrade-map.conf "$ALATIF_SERVER:/etc/nginx/conf.d/alatif-upgrade-map.conf"
-scp -i "$ALATIF_SSH_KEY" infra/staging/nginx/alatif-locations.conf "$ALATIF_SERVER:/home/<hestia-user>/conf/web/fin.ahmedhelal.dev/nginx.ssl.conf_alatif"
-scp -i "$ALATIF_SSH_KEY" infra/staging/nginx/alatif-locations.conf "$ALATIF_SERVER:/home/<hestia-user>/conf/web/fin.ahmedhelal.dev/nginx.conf_alatif"
+scp -i "$ENGAZ_SSH_KEY" infra/staging/nginx/engaz-upgrade-map.conf "$ENGAZ_SERVER:/etc/nginx/conf.d/engaz-upgrade-map.conf"
+scp -i "$ENGAZ_SSH_KEY" infra/staging/nginx/engaz-locations.conf "$ENGAZ_SERVER:/home/<panel-user>/conf/web/fin.ahmedhelal.dev/nginx.ssl.conf_engaz"
+scp -i "$ENGAZ_SSH_KEY" infra/staging/nginx/engaz-locations.conf "$ENGAZ_SERVER:/home/<panel-user>/conf/web/fin.ahmedhelal.dev/nginx.conf_engaz"
 $SSH "nginx -t && systemctl reload nginx"
 curl -s https://fin.ahmedhelal.dev/api/health
 curl -s -o /dev/null -w '%{http_code}\n' https://fin.ahmedhelal.dev/powersync/probes/liveness
@@ -4073,12 +4086,12 @@ Expected: `nginx: configuration file /etc/nginx/nginx.conf test is successful`،
 
 Run:
 ```bash
-DEV_SECRET=$($SSH "grep ^DEV_ROUTES_SECRET= /opt/alatif-staging/repo/infra/staging/.env | cut -d= -f2")
+DEV_SECRET=$($SSH "grep ^DEV_ROUTES_SECRET= /opt/engaz-staging/repo/infra/staging/.env | cut -d= -f2")
 (cd apps/app && EXPO_PUBLIC_API_URL=https://fin.ahmedhelal.dev EXPO_PUBLIC_POWERSYNC_URL=https://fin.ahmedhelal.dev/powersync EXPO_PUBLIC_DEV_SECRET="$DEV_SECRET" npx expo export --platform web)
 cp infra/staging/web.htaccess apps/app/dist/.htaccess
-$SSH "tar czf <backup-dir>/alatif/public_html-before-$STAMP.tgz -C /home/<hestia-user>/web/fin.ahmedhelal.dev public_html"
-rsync -az --delete -e "ssh -i $ALATIF_SSH_KEY" apps/app/dist/ "$ALATIF_SERVER:/home/<hestia-user>/web/fin.ahmedhelal.dev/public_html/"
-$SSH "chown -R <hestia-user>:<hestia-user> /home/<hestia-user>/web/fin.ahmedhelal.dev/public_html"
+$SSH "tar czf <backup-dir>/engaz/public_html-before-$STAMP.tgz -C /home/<panel-user>/web/fin.ahmedhelal.dev public_html"
+rsync -az --delete -e "ssh -i $ENGAZ_SSH_KEY" apps/app/dist/ "$ENGAZ_SERVER:/home/<panel-user>/web/fin.ahmedhelal.dev/public_html/"
+$SSH "chown -R <panel-user>:<panel-user> /home/<panel-user>/web/fin.ahmedhelal.dev/public_html"
 ```
 افتح `https://fin.ahmedhelal.dev` ← شاشة التجربة، واللمبة "متصل"، و"ترحيل" بيدّي رقم `PV-W..`.
 ملاحظة أمان: الـ dev secret بيبقى جوه ملف الويب، فأي حد يقدر يطلع توكن تطوير. ده مقبول في M0 لأن الـ staging فيه بيانات تجربة بس، وM1 بيبدّل التوكنات دي بدخول حقيقي.
@@ -4087,11 +4100,11 @@ $SSH "chown -R <hestia-user>:<hestia-user> /home/<hestia-user>/web/fin.ahmedhela
 
 Run:
 ```bash
-ssh -i "$ALATIF_SSH_KEY" -N -L 15442:127.0.0.1:5442 "$ALATIF_SERVER" &
+ssh -i "$ENGAZ_SSH_KEY" -N -L 15442:127.0.0.1:5442 "$ENGAZ_SERVER" &
 TUNNEL_PID=$!
-PG_PASSWORD=$($SSH "grep ^PG_PASSWORD= /opt/alatif-staging/repo/infra/staging/.env | cut -d= -f2")
+PG_PASSWORD=$($SSH "grep ^PG_PASSWORD= /opt/engaz-staging/repo/infra/staging/.env | cut -d= -f2")
 SPIKE_API_URL=https://fin.ahmedhelal.dev POWERSYNC_URL=https://fin.ahmedhelal.dev/powersync SPIKE_DEV_SECRET="$DEV_SECRET" \
-  DATABASE_URL="postgres://alatif:$PG_PASSWORD@localhost:15442/alatif" pnpm --filter @alatif/spike exec tsx src/converge.ts
+  DATABASE_URL="postgres://engaz:$PG_PASSWORD@localhost:15442/engaz" pnpm --filter @engaz/spike exec tsx src/converge.ts
 kill $TUNNEL_PID
 ```
 Expected: كل الفحوصات `pass: true` ورا Cloudflare وnginx.
@@ -4099,9 +4112,9 @@ Expected: كل الفحوصات `pass: true` ورا Cloudflare وnginx.
 موبايل حقيقي (Android وiPhone) على نت الموبايل:
 ```bash
 EXPO_PUBLIC_API_URL=https://fin.ahmedhelal.dev EXPO_PUBLIC_POWERSYNC_URL=https://fin.ahmedhelal.dev/powersync EXPO_PUBLIC_DEV_SECRET="$DEV_SECRET" \
-  pnpm --filter @alatif/app exec expo run:android --device
+  pnpm --filter @engaz/app exec expo run:android --device
 EXPO_PUBLIC_API_URL=https://fin.ahmedhelal.dev EXPO_PUBLIC_POWERSYNC_URL=https://fin.ahmedhelal.dev/powersync EXPO_PUBLIC_DEV_SECRET="$DEV_SECRET" \
-  pnpm --filter @alatif/app exec expo run:ios --device
+  pnpm --filter @engaz/app exec expo run:ios --device
 ```
 على كل موبايل: وضع الطيران ← 3 سندات ← اقفل وضع الطيران ← السندات بتظهر في `https://fin.ahmedhelal.dev` في خلال ثواني.
 
@@ -4113,7 +4126,7 @@ git add infra/staging .dockerignore
 git commit -m "chore(infra): staging adjustments from first deploy" || echo "nothing to commit"
 ```
 
-**للرجوع (لو احتجنا):** `$SSH "cd /opt/alatif-staging/repo && $COMPOSE down"` ← `$SSH "rm /etc/nginx/conf.d/alatif-upgrade-map.conf /home/<hestia-user>/conf/web/fin.ahmedhelal.dev/nginx*_alatif && nginx -t && systemctl reload nginx"` ← `$SSH "/usr/local/hestia/bin/v-delete-web-domain <hestia-user> fin.ahmedhelal.dev"`.
+**للرجوع (لو احتجنا):** `$SSH "cd /opt/engaz-staging/repo && $COMPOSE down"` ← `$SSH "rm /etc/nginx/conf.d/engaz-upgrade-map.conf /home/<panel-user>/conf/web/fin.ahmedhelal.dev/nginx*_engaz && nginx -t && systemctl reload nginx"` ← `$SSH "<panel-bin>/v-delete-web-domain <panel-user> fin.ahmedhelal.dev"`.
 
 ---
 
@@ -4130,9 +4143,9 @@ git commit -m "chore(infra): staging adjustments from first deploy" || echo "not
 
 Run:
 ```bash
-docker image inspect journeyapps/powersync-service:latest --format '{{index .RepoDigests 0}}'
+docker image inspect journeyapps/powersync-service:1.29.1 --format '{{index .RepoDigests 0}}'
 pnpm test
-pnpm --filter @alatif/spike converge | tail -n 25
+pnpm --filter @engaz/spike converge | tail -n 25
 ```
 Expected: الـ digest بتاع صورة PowerSync، و`pnpm test` كله أخضر، وجدول المحاكاة.
 

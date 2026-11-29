@@ -1,0 +1,65 @@
+name: engaz-dev
+
+services:
+  pg-db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: ${PG_DB}
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "127.0.0.1:${PG_PORT}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER} -d ${PG_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pg-storage:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_STORAGE_USER}
+      POSTGRES_PASSWORD: ${PG_STORAGE_PASSWORD}
+      POSTGRES_DB: ${PG_STORAGE_DB}
+    volumes:
+      - pg_storage_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_STORAGE_USER} -d ${PG_STORAGE_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  powersync:
+    image: journeyapps/powersync-service:${POWERSYNC_TAG}
+    restart: unless-stopped
+    command: ["start", "-r", "unified"]
+    depends_on:
+      pg-db:
+        condition: service_healthy
+      pg-storage:
+        condition: service_healthy
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      NODE_OPTIONS: --max-old-space-size=1000
+      PS_DATA_SOURCE_URI: postgres://${PG_USER}:${PG_PASSWORD}@pg-db:5432/${PG_DB}
+      PS_STORAGE_SOURCE_URI: postgres://${PG_STORAGE_USER}:${PG_STORAGE_PASSWORD}@pg-storage:5432/${PG_STORAGE_DB}
+      PS_PORT: "8080"
+      PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL}
+    volumes:
+      - ./powersync:/config:ro
+    ports:
+      - "127.0.0.1:${PS_PORT}:8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/probes/liveness').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 20
+
+volumes:
+  pg_data:
+  pg_storage_data:

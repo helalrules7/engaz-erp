@@ -1,0 +1,13 @@
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.turbo
+.superpowers
+apps/app/dist
+apps/app/ios
+apps/app/android
+docs
+*.mp4
+SERVER.md
