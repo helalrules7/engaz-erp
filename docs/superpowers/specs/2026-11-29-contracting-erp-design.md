@@ -88,7 +88,7 @@
 | 10 | المنصات | تطبيق واحد Expo Universal (Android + iOS + Web) + Electron للديسكتوب |
 | 11 | الـ offline | كامل على كل الأجهزة: ترحيل واعتماد وترقيم |
 | 12 | المزامنة | PowerSync (self-hosted)، وأول خطوة تجربة (spike) |
-| 13 | الستاك | TypeScript في كل حتة، PostgreSQL، VPS بـ Docker |
+| 13 | الستاك | TypeScript في كل حتة، PostgreSQL، والسيرفر الحالي بـ Docker على `fin.ahmedhelal.dev` |
 | 14 | اللغة | عربي (أساسي) + إنجليزي |
 | 15 | الأدوار | 6 أدوار ثابتة، ولكل شخص حد اعتماد ونطاق مشروعات |
 | 16 | الأجهزة الجديدة | بتدخل على طول من غير موافقة، بس بتتسجل وممكن تتلغى من الإدارة |
@@ -143,10 +143,12 @@ alatif/
 | الرسوم البيانية | Victory Native على الموبايل، Recharts على الويب | الاختيار النهائي في M1 |
 | الاختبارات | Vitest، fast-check، Testcontainers، Playwright، Maestro | |
 
-### 4.3 السيرفر (VPS واحد بـ Docker Compose)
-الخدمات: `caddy` (HTTPS) · `api` · `postgres` · `powersync` · `powersync-storage` · `minio` · `backup` (pgBackRest) · `uptime-kuma`.
-- التكلفة تقريباً 8-15 دولار في الشهر (Hetzner).
-- البيئات: local (نفس الـ compose على جهاز أحمد)، staging، production.
+### 4.3 السيرفر
+- **السيرفر:** السيرفر الحالي (Ubuntu 20.04 + HestiaCP، وnginx قدام apache). مشترك مع مواقع شغالة تانية، وطريقة الاتصال وقواعده في `SERVER.md` (ملف محلي مش في git).
+- **الدومين:** `fin.ahmedhelal.dev` ورا Cloudflare، والـ DNS جاهز. المسارات: `/` تطبيق الويب، و`/api/` الـ API، و`/powersync/` المزامنة. الـ HTTPS من Let's Encrypt عن طريق Hestia زي باقي الدومينات.
+- **الخدمات:** Docker Compose project منفصل (`alatif-staging` في M0، وبعدين `alatif`)، وفيه `api` · `postgres` · `powersync` · `powersync-storage` · `minio` · `backup` (pgBackRest). كلها على `127.0.0.1` ببورتات مش مستخدمة (3110 و8110 و5442).
+- **قواعد السيرفر:** نسخة احتياطية قبل أي تعديل، وممنوع نلمس أي موقع أو كونتينر تاني، و`nginx -t` قبل أي reload.
+- **البيئات:** local (نفس الـ compose على جهاز أحمد)، وstaging ثم production على السيرفر.
 
 ---
 
@@ -502,9 +504,9 @@ https://claude.ai/artifact/NjbhgvkArLDKRwCGRmc2Mx: لوحة التحكم (غام
 ---
 
 ## 11. التشغيل والنشر
-- Docker Compose على الـ VPS، ونفس الـ compose بيشتغل محلي.
+- Docker Compose على السيرفر الحالي ورا nginx بتاع Hestia، ونفس الـ compose بيشتغل محلي.
 - **الباك أب:** pgBackRest يومي + WAL (ترجع لأي لحظة خلال 14 يوم) على مكان تاني، ونسخة شهرية بتتحفظ سنة، والمرفقات بتتنسخ. تجربة استرجاع كل شهر.
-- **المراقبة:** Uptime Kuma + تتبع الأخطاء (Sentry أو GlitchTip).
+- **المراقبة:** Uptime Kuma + تتبع الأخطاء بـ GlitchTip (فيه نسخة شغالة على السيرفر).
 - **الديسكتوب:** ملف تسطيب Windows (electron-builder + Wine) + تحديث أوتوماتيك.
 - **الموبايل:** EAS Build لـ Android وiOS (محتاج حساب Apple Developer) + EAS Update.
 
@@ -541,7 +543,7 @@ https://claude.ai/artifact/NjbhgvkArLDKRwCGRmc2Mx: لوحة التحكم (غام
 | المطلوب | قبل |
 |---|---|
 | اسم الشركة واللوجو | M1 |
-| VPS ودومين | M1 |
+| السيرفر والدومين: اتوفروا (السيرفر الحالي + `fin.ahmedhelal.dev`) | ✅ |
 | حساب Apple Developer | أول نسخة iOS (M1) |
 | مراجعة قالب دليل الحسابات | M2 |
 | نموذج السندات الحالي | M2 |
@@ -561,3 +563,4 @@ https://claude.ai/artifact/NjbhgvkArLDKRwCGRmc2Mx: لوحة التحكم (غام
 | جهاز ضاع وعليه بيانات ماترفعتش | بيانات ضايعة وفجوة في الترقيم | تنبيه 7 أيام + ملف المزامنة + المحاسب شايف الأجهزة المتأخرة |
 | المشروع كبير على مطور واحد | تأخير | مراحل واضحة + TDD + Claude Code |
 | قوانين الضرايب بتتغير | حسابات المستخلصات | كل النسب في الإعدادات، مفيش نسبة مكتوبة في الكود |
+| السيرفر مشترك مع مواقع شغالة، وعليه Ubuntu 20.04 | أي غلطة ممكن توقع موقع تاني | compose project منفصل، وبورتات على localhost، ونسخة احتياطية قبل أي تعديل، و`nginx -t` قبل أي reload، وترقية السيرفر تتناقش قبل production |
