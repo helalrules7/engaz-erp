@@ -142,6 +142,13 @@ describe('auditEntryRowSchema', () => {
     expect(auditEntryRowSchema.parse({ ...entry, row_id: 'x'.repeat(64) }).row_id).toHaveLength(64);
   });
 
+  it('reads a key missing from a device PUT as null (PowerSync drops NULL columns from opData)', () => {
+    const { before: _before, ...withoutBefore } = entry;
+    expect(auditEntryRowSchema.parse(withoutBefore).before).toBeNull();
+    const { device_id: _device, table_name: _table, row_id: _row, after: _after, ...required } = withoutBefore;
+    expect(auditEntryRowSchema.parse(required)).toMatchObject({ device_id: null, table_name: null, row_id: null, before: null, after: null });
+  });
+
   it.each(['before', 'after'] as const)('rejects NUL anywhere in %s, in both forms', (field) => {
     const bad = [
       { a: 'x\u0000y' },

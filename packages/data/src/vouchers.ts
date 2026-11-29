@@ -1,6 +1,5 @@
 import type { AbstractPowerSyncDatabase, Transaction } from '@powersync/common';
 import {
-  can,
   counterKey,
   formatDocNumber,
   newId,
@@ -73,6 +72,7 @@ interface LocalVoucherRow {
   memo: string | null;
   rev: number;
   created_at: string;
+  held_status: string | null;
 }
 
 async function loadCashBox(tx: Transaction, id: string): Promise<CashBoxRef | null> {
@@ -83,10 +83,15 @@ async function loadCashBox(tx: Transaction, id: string): Promise<CashBoxRef | nu
   return row ? { id: row.id, kind: row.kind as CashBoxKind, ownerDeviceId: row.owner_device_id, accountCode: row.account_code } : null;
 }
 
+/** A draft, or a draft ingest held (Task 13 review I1): the server keeps both open to their own device. */
+function isOpenDraft(row: LocalVoucherRow): boolean {
+  return row.status === 'draft' || (row.status === 'quarantined' && row.held_status === 'draft');
+}
+
 async function loadDraft(tx: Transaction, principal: Principal, id: string): Promise<LocalVoucherRow> {
-  const row = await tx.getOptional<LocalVoucherRow>(`SELECT ${COLUMNS} FROM payment_vouchers WHERE id = ?`, [id]);
+  const row = await tx.getOptional<LocalVoucherRow>(`SELECT ${COLUMNS}, held_status FROM payment_vouchers WHERE id = ?`, [id]);
   // Spec 5.2: a draft is edited only on the device that made it.
-  if (!row || row.status !== 'draft' || row.device_id !== principal.deviceId) throw new NotDraftError(`Voucher ${id} is not a draft of this device`);
+  if (!row || !isOpenDraft(row) || row.device_id !== principal.deviceId) throw new NotDraftError(`Voucher ${id} is not a draft of this device`);
   return row;
 }
 
@@ -162,6 +167,7 @@ export async function updateDraftVoucher(db: AbstractPowerSyncDatabase, id: stri
     assertAllowed(principal, projectId, cashBox);
     const row = validate({
       ...schemaFields(current),
+      status: 'draft',
       doc_date: patch.docDate ?? current.doc_date,
       amount: patch.amount ?? current.amount,
       cash_box_id: cashBox.id,
@@ -171,22 +177,25 @@ export async function updateDraftVoucher(db: AbstractPowerSyncDatabase, id: stri
       memo: patch.memo !== undefined ? patch.memo : current.memo,
       rev: current.rev + 1,
     });
+    // A held draft becomes a plain draft again; the server re-checks it on upload.
     await tx.execute(
-      'UPDATE payment_vouchers SET doc_date = ?, amount = ?, cash_box_id = ?, cash_account = ?, expense_account = ?, project_id = ?, memo = ?, rev = ? WHERE id = ?',
+      "UPDATE payment_vouchers SET status = 'draft', quarantine_reason = NULL, held_status = NULL, doc_date = ?, amount = ?, cash_box_id = ?, cash_account = ?, expense_account = ?, project_id = ?, memo = ?, rev = ? WHERE id = ?",
       [row.doc_date, row.amount, row.cash_box_id, row.cash_account, row.expense_account, row.project_id, row.memo, row.rev, id],
     );
-    await recordAudit(tx, principal, { action: 'pv.update', tableName: 'payment_vouchers', rowId: id, before: business(validate(schemaFields(current))), after: business(row) }, now);
+    // The stored row as is: a draft saved under an older schema must stay editable.
+    await recordAudit(tx, principal, { action: 'pv.update', tableName: 'payment_vouchers', rowId: id, before: business(current), after: business(row) }, now);
   });
 }
 
 /** Drafts are never deleted: 'discarded' is a tombstone with a newer rev, so a late older write cannot bring it back. */
 export async function discardDraftVoucher(db: AbstractPowerSyncDatabase, id: string, now: Date = new Date()): Promise<void> {
   const principal = await getLocalPrincipal(db);
-  if (!can(principal.role, 'pv.write')) throw new PermissionDeniedError('forbidden');
   await db.writeTransaction(async (tx) => {
     const current = await loadDraft(tx, principal, id);
-    await tx.execute("UPDATE payment_vouchers SET status = 'discarded', rev = ? WHERE id = ?", [current.rev + 1, id]);
-    await recordAudit(tx, principal, { action: 'pv.discard', tableName: 'payment_vouchers', rowId: id, before: { status: 'draft' }, after: { status: 'discarded' } }, now);
+    // The full rule, as ingest applies it to a discard: role, project scope and cash box owner.
+    assertAllowed(principal, current.project_id, await loadCashBox(tx, current.cash_box_id));
+    await tx.execute("UPDATE payment_vouchers SET status = 'discarded', quarantine_reason = NULL, held_status = NULL, rev = ? WHERE id = ?", [current.rev + 1, id]);
+    await recordAudit(tx, principal, { action: 'pv.discard', tableName: 'payment_vouchers', rowId: id, before: { status: current.status }, after: { status: 'discarded' } }, now);
   });
 }
 
@@ -216,7 +225,7 @@ export async function finalizeVoucher(db: AbstractPowerSyncDatabase, voucherId: 
 
     const docNumber = formatDocNumber('PV', device.deviceCode, year, seq);
     const row = validate({ ...schemaFields(voucher), status: 'posted', doc_number: docNumber, seq, cash_account: cashBox.accountCode, rev: voucher.rev + 1 });
-    await tx.execute("UPDATE payment_vouchers SET status = 'posted', doc_number = ?, seq = ?, cash_account = ?, rev = ? WHERE id = ?", [
+    await tx.execute("UPDATE payment_vouchers SET status = 'posted', quarantine_reason = NULL, held_status = NULL, doc_number = ?, seq = ?, cash_account = ?, rev = ? WHERE id = ?", [
       docNumber,
       seq,
       row.cash_account,
@@ -255,7 +264,7 @@ export async function finalizeVoucher(db: AbstractPowerSyncDatabase, voucherId: 
     await recordAudit(
       tx,
       principal,
-      { action: 'pv.finalize', tableName: 'payment_vouchers', rowId: voucherId, before: { status: 'draft' }, after: { status: 'posted', doc_number: docNumber } },
+      { action: 'pv.finalize', tableName: 'payment_vouchers', rowId: voucherId, before: { status: voucher.status }, after: { status: 'posted', doc_number: docNumber } },
       now,
     );
     return docNumber;

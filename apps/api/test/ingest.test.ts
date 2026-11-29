@@ -262,6 +262,14 @@ describe('sync upload', () => {
     expect(await quarantineReasons(id)).toEqual(['period_closed']);
   });
 
+  it('stores a draft whose NULL columns PowerSync dropped from the PUT, and applies its replay', async () => {
+    const id = newId();
+    const { doc_number: _number, seq: _seq, project_id: _project, memo: _memo, ...data } = voucherData();
+    expect((await upload([put(id, data)])).json()).toEqual({ applied: 1, quarantined: 0 });
+    expect(await stored(id)).toMatchObject({ status: 'draft', docNumber: null, seq: null, projectId: null, memo: null });
+    expect((await upload([put(id, data)])).json()).toEqual({ applied: 1, quarantined: 0 });
+  });
+
   it('rejects uploads whose body names another device', async () => {
     expect((await upload([], { token: device.token, deviceId: newId() })).statusCode).toBe(403);
   });
@@ -659,6 +667,15 @@ describe('device journal rows (spec 5.5, M0 report task 1.10)', () => {
     expect(await quarantineReasons(entryId)).toEqual(['append_only']);
   });
 
+  it('accepts device journal lines whose NULL project_id PowerSync dropped from the PUT', async () => {
+    const id = newId();
+    const data = posted(68);
+    const ops = journalOps(id, data, (lines) => {
+      for (const line of lines) delete line.project_id;
+    });
+    expect((await upload([put(id, data), ...ops])).json()).toEqual({ applied: 4, quarantined: 0 });
+  });
+
   it('compares money exactly: 48600 equals 48600.00', async () => {
     const id = newId();
     const data = posted(63);
@@ -764,6 +781,16 @@ describe('audit log from devices (spec 8.3)', () => {
   it('accepts an audit op carrying the device-only server_at key', async () => {
     const id = newId();
     expect((await upload([auditOp(id, { server_at: '2026-11-28T08:00:01.000Z' })])).json()).toEqual({ applied: 1, quarantined: 0 });
+  });
+
+  it('accepts an audit op whose NULL columns PowerSync dropped from the PUT, and treats a missing key as NULL on replay', async () => {
+    const id = newId();
+    const { before: _before, table_name: _table, row_id: _row, server_at: _serverAt, ...data } = auditOp(id).data;
+    const dropped = { op: 'PUT', table: 'audit_log', id, data };
+    expect((await upload([dropped])).json()).toEqual({ applied: 1, quarantined: 0 });
+    const [row] = await env.db.select().from(auditLog).where(eq(auditLog.id, id));
+    expect(row).toMatchObject({ before: null, tableName: null, rowId: null });
+    expect((await upload([dropped, auditOp(id, { table_name: null, row_id: null })])).json()).toEqual({ applied: 2, quarantined: 0 });
   });
 
   it('refuses a replay with another device_at', async () => {

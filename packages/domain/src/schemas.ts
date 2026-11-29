@@ -135,8 +135,9 @@ function cleanJson(value: unknown, depth = 0): { value: unknown } | null {
 /**
  * The device stores before/after as JSON text; the server stores jsonb. Both forms must be a JSON object or null,
  * hold no NUL (jsonb 22P05), get lone surrogates replaced (jsonb 22P02) and stay under 20,000 characters.
+ * A missing key is null: PowerSync leaves NULL columns out of a PUT's opData.
  */
-const jsonObject = z.unknown().transform((input, ctx): Record<string, unknown> | null => {
+const jsonObject = nullable(z.unknown()).transform((input, ctx): Record<string, unknown> | null => {
   const fail = (message: string) => {
     ctx.addIssue({ code: 'custom', message });
     return z.NEVER;
@@ -165,14 +166,14 @@ const jsonObject = z.unknown().transform((input, ctx): Record<string, unknown> |
   return clean.value as Record<string, unknown>;
 });
 
-/** One audit_log row (spec 8.3): who, from which device, what, before and after, device time. */
+/** One audit_log row (spec 8.3): who, from which device, what, before and after, device time. Nullable keys may be missing (PowerSync PUT opData). */
 export const auditEntryRowSchema = z.strictObject({
   company_id: z.uuid(),
   user_id: z.uuid(),
-  device_id: z.uuid().nullable(),
+  device_id: nullable(z.uuid()),
   action: z.string().max(64).regex(/^[a-z]+(\.[a-z_]+)+$/),
-  table_name: z.string().max(64).regex(/^[a-z_]+$/).nullable(),
-  row_id: idText(64).nullable(),
+  table_name: nullable(z.string().max(64).regex(/^[a-z_]+$/)),
+  row_id: nullable(idText(64)),
   before: jsonObject,
   after: jsonObject,
   device_at: z.iso.datetime({ offset: true }),
