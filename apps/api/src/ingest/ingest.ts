@@ -3,6 +3,8 @@ import { withTenant, type Db, type Tx } from '@engaz/db';
 import { crudOpSchema, type ApplyResult, type CrudOpInput, type IngestContext } from './types';
 import { classifyDbError } from './db-errors';
 import { recordQuarantine } from './quarantine';
+import { applyAuditOp } from './audit-ops';
+import { applyJournalEntryOp, applyJournalLineOp } from './journal';
 import { applyVoucherOp } from './vouchers';
 
 export interface IngestOptions {
@@ -17,9 +19,11 @@ async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<App
     case 'payment_vouchers':
       return applyVoucherOp(tx, ctx, op);
     case 'journal_entries':
+      return applyJournalEntryOp(tx, ctx, op);
     case 'journal_lines':
-      // The server recomputes postings from documents; deterministic ids make the rows identical.
-      return { kind: 'applied' };
+      return applyJournalLineOp(tx, ctx, op);
+    case 'audit_log':
+      return applyAuditOp(tx, ctx, op);
     case 'companies':
     case 'users':
     case 'user_projects':
