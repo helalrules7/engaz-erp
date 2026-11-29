@@ -20,6 +20,11 @@ const row = {
   created_at: '2026-11-28T08:00:00.000Z',
 };
 
+function firstIssue(result: { success: boolean; error?: { issues: { path: PropertyKey[]; code: string }[] } }) {
+  expect(result.success).toBe(false);
+  return result.error!.issues[0]!;
+}
+
 describe('paymentVoucherRowSchema', () => {
   it('normalizes the amount and fills optional fields', () => {
     const parsed = paymentVoucherRowSchema.parse({ ...row, memo: undefined, project_id: undefined });
@@ -29,19 +34,58 @@ describe('paymentVoucherRowSchema', () => {
   });
 
   it.each([
-    ['zero amount', { amount: '0.00' }],
-    ['negative amount', { amount: '-5' }],
-    ['17 integer digits', { amount: '12345678901234567' }],
-    ['impossible date', { doc_date: '2026-02-30' }],
-    ['year before 2000', { doc_date: '1999-12-31' }],
-    ['unknown status', { status: 'approved' }],
-    ['rev zero', { rev: 0 }],
-    ['missing cash box', { cash_box_id: undefined }],
-    ['NUL in memo', { memo: 'a\u0000b' }],
-    ['memo over 500 chars', { memo: 'x'.repeat(501) }],
-    ['created_at not ISO', { created_at: 'yesterday' }],
-  ])('rejects %s', (_label, override) => {
-    expect(paymentVoucherRowSchema.safeParse({ ...row, ...override }).success).toBe(false);
+    ['zero amount', { amount: '0.00' }, 'amount'],
+    ['negative amount', { amount: '-5' }, 'amount'],
+    ['17 integer digits', { amount: '12345678901234567' }, 'amount'],
+    ['third decimal', { amount: '1.005' }, 'amount'],
+    ['exponent', { amount: '1e5' }, 'amount'],
+    ['leading space', { amount: ' 5' }, 'amount'],
+    ['trailing dot', { amount: '5.' }, 'amount'],
+    ['trailing newline', { amount: '5\n' }, 'amount'],
+    ['Arabic-Indic digits', { amount: '٥٠٠' }, 'amount'],
+    ['impossible date', { doc_date: '2026-02-30' }, 'doc_date'],
+    ['29 Feb in a non-leap year', { doc_date: '2026-02-29' }, 'doc_date'],
+    ['month 00', { doc_date: '2026-00-10' }, 'doc_date'],
+    ['month 13', { doc_date: '2026-13-10' }, 'doc_date'],
+    ['year before 2000', { doc_date: '1999-12-31' }, 'doc_date'],
+    ['unknown status', { status: 'approved' }, 'status'],
+    ['rev zero', { rev: 0 }, 'rev'],
+    ['missing cash box', { cash_box_id: undefined }, 'cash_box_id'],
+    ['NUL in memo', { memo: 'a\u0000b' }, 'memo'],
+    ['memo over 500 chars', { memo: 'x'.repeat(501) }, 'memo'],
+    ['created_at not ISO', { created_at: 'yesterday' }, 'created_at'],
+    ['whitespace-only cash_account', { cash_account: '   ' }, 'cash_account'],
+    ['empty expense_account', { expense_account: '' }, 'expense_account'],
+    ['empty doc_number', { doc_number: '' }, 'doc_number'],
+    ['NUL in doc_number', { doc_number: 'PV-M03-2026-000412\u0000' }, 'doc_number'],
+    ['lone surrogate in doc_number', { doc_number: 'PV-M03-2026-00041\ud83d' }, 'doc_number'],
+    ['free text as doc_number', { doc_number: 'whatever' }, 'doc_number'],
+    ['bad device code in doc_number', { doc_number: 'PV-X-2026-000412' }, 'doc_number'],
+    ['zero sequence in doc_number', { doc_number: 'PV-M03-2026-000000' }, 'doc_number'],
+    ['short sequence in doc_number', { doc_number: 'PV-M03-2026-412' }, 'doc_number'],
+    ['year out of range in doc_number', { doc_number: 'PV-M03-1999-000412' }, 'doc_number'],
+  ])('rejects %s', (_label, override, field) => {
+    const issue = firstIssue(paymentVoucherRowSchema.safeParse({ ...row, ...override }));
+    expect(issue.path).toEqual([field]);
+  });
+
+  it('accepts amounts and dates at their boundaries', () => {
+    expect(paymentVoucherRowSchema.parse({ ...row, amount: '9999999999999999' }).amount).toBe('9999999999999999.00');
+    expect(paymentVoucherRowSchema.parse({ ...row, doc_date: '2028-02-29' }).doc_date).toBe('2028-02-29');
+    expect(paymentVoucherRowSchema.parse({ ...row, doc_date: '2999-12-31' }).doc_date).toBe('2999-12-31');
+    expect(paymentVoucherRowSchema.parse({ ...row, memo: 'x'.repeat(500) }).memo).toHaveLength(500);
+  });
+
+  it('accepts a null or a well-formed document number', () => {
+    expect(paymentVoucherRowSchema.parse(row).doc_number).toBeNull();
+    expect(paymentVoucherRowSchema.parse({ ...row, doc_number: 'PV-M03-2026-000412' }).doc_number).toBe('PV-M03-2026-000412');
+    expect(paymentVoucherRowSchema.parse({ ...row, doc_number: 'SIPC-D12-2999-999999' }).doc_number).toBe('SIPC-D12-2999-999999');
+  });
+
+  it('rejects a key the table does not have', () => {
+    const issue = firstIssue(paymentVoucherRowSchema.safeParse({ ...row, id: '0193a0c4-0000-7000-8000-000000000001' }));
+    expect(issue.code).toBe('unrecognized_keys');
+    expect((issue as { keys?: string[] }).keys).toEqual(['id']);
   });
 
   it('replaces lone surrogates in free text so a replay compares equal', () => {
@@ -70,13 +114,71 @@ describe('auditEntryRowSchema', () => {
     expect(auditEntryRowSchema.parse(entry).after).toEqual({ amount: '48600.00' });
   });
 
+  it('accepts before/after as an object', () => {
+    expect(auditEntryRowSchema.parse({ ...entry, before: { amount: '1.00' }, after: { amount: '2.00' } }).before).toEqual({ amount: '1.00' });
+  });
+
   it('rejects a JSON array or broken JSON in after', () => {
-    expect(auditEntryRowSchema.safeParse({ ...entry, after: '[1]' }).success).toBe(false);
-    expect(auditEntryRowSchema.safeParse({ ...entry, after: '{' }).success).toBe(false);
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, after: '[1]' })).path).toEqual(['after']);
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, after: '{' })).path).toEqual(['after']);
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, before: [1] })).path).toEqual(['before']);
   });
 
   it('rejects an action outside the dotted lowercase form', () => {
-    expect(auditEntryRowSchema.safeParse({ ...entry, action: 'DROP TABLE' }).success).toBe(false);
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, action: 'DROP TABLE' })).path).toEqual(['action']);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['NUL', 'a\u0000b'],
+    ['lone surrogate', 'a\ud83db'],
+    ['over 64 chars', 'x'.repeat(65)],
+  ])('rejects a %s row_id', (_label, rowId) => {
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, row_id: rowId })).path).toEqual(['row_id']);
+  });
+
+  it('accepts a null row_id and a 64-char row_id', () => {
+    expect(auditEntryRowSchema.parse({ ...entry, row_id: null }).row_id).toBeNull();
+    expect(auditEntryRowSchema.parse({ ...entry, row_id: 'x'.repeat(64) }).row_id).toHaveLength(64);
+  });
+
+  it.each(['before', 'after'] as const)('rejects NUL anywhere in %s, in both forms', (field) => {
+    const bad = [
+      { a: 'x\u0000y' },
+      { 'k\u0000ey': 'x' },
+      { n: { deep: ['ok', { s: 'x\u0000' }] } },
+    ];
+    for (const value of bad) {
+      expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: value })).path).toEqual([field]);
+      expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: JSON.stringify(value) })).path).toEqual([field]);
+    }
+    // a raw \u0000 escape inside JSON text decodes to NUL and is rejected the same way
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: '{"a":"x\\u0000y"}' })).path).toEqual([field]);
+  });
+
+  it.each(['before', 'after'] as const)('replaces lone surrogates anywhere in %s, in both forms', (field) => {
+    const value = { 'k\ud83d': 'a\ud83db', list: ['\udc00', { n: 'x\ud83d' }] };
+    const expected = { 'k�': 'a�b', list: ['�', { n: 'x�' }] };
+    expect(auditEntryRowSchema.parse({ ...entry, [field]: value })[field]).toEqual(expected);
+    expect(auditEntryRowSchema.parse({ ...entry, [field]: JSON.stringify(value) })[field]).toEqual(expected);
+    // the result survives JSON.stringify without a \udXXX escape (jsonb 22P02)
+    expect(JSON.stringify(auditEntryRowSchema.parse({ ...entry, [field]: value })[field])).not.toMatch(/\\ud[89a-f]/i);
+  });
+
+  it.each(['before', 'after'] as const)('caps %s at 20,000 characters in both forms', (field) => {
+    const fits = { s: 'x'.repeat(20_000 - '{"s":""}'.length) };
+    expect(JSON.stringify(fits)).toHaveLength(20_000);
+    expect(auditEntryRowSchema.safeParse({ ...entry, [field]: fits }).success).toBe(true);
+    expect(auditEntryRowSchema.safeParse({ ...entry, [field]: JSON.stringify(fits) }).success).toBe(true);
+    const big = { s: 'x'.repeat(20_000) };
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: big })).path).toEqual([field]);
+    expect(firstIssue(auditEntryRowSchema.safeParse({ ...entry, [field]: JSON.stringify(big) })).path).toEqual([field]);
+  });
+
+  it('rejects a key the audit table does not have', () => {
+    const issue = firstIssue(auditEntryRowSchema.safeParse({ ...entry, server_at: null }));
+    expect(issue.code).toBe('unrecognized_keys');
+    expect((issue as { keys?: string[] }).keys).toEqual(['server_at']);
   });
 });
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { compareMoney, toMoney } from './money';
+import { isDeviceCode } from './numbering';
 import { hasNul, toWellFormedText } from './text';
 
 function isRealDate(value: string): boolean {
@@ -28,7 +29,35 @@ export const amountSchema = z
   .transform((value) => toMoney(value))
   .refine((value) => compareMoney(value, '0.00') === 1, 'must be positive');
 
-export const accountCodeSchema = freeText(64).refine((value) => value.length > 0, 'required');
+export const accountCodeSchema = freeText(64).refine((value) => value.trim().length > 0, 'required');
+
+/** An identifier: unlike free text it is never silently rewritten, so NUL and lone surrogates are rejected. */
+function idText(max: number) {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !hasNul(value), 'NUL is not allowed')
+    .refine((value) => toWellFormedText(value) === value, 'lone surrogate is not allowed');
+}
+
+/** `{TYPE}-{DEVICE}-{YYYY}-{SEQ6}` as formatDocNumber writes it, e.g. PV-M03-2026-000412. */
+const docNumberSchema = z
+  .string()
+  .max(32)
+  .refine((value) => {
+    const parts = value.split('-');
+    if (parts.length !== 4) return false;
+    const [type, device, year, seq] = parts as [string, string, string, string];
+    return (
+      /^[A-Z]{2,4}$/.test(type) &&
+      isDeviceCode(device) &&
+      /^\d{4}$/.test(year) &&
+      Number(year) >= 2000 &&
+      /^\d{6}$/.test(seq) &&
+      Number(seq) >= 1
+    );
+  }, 'not a document number');
 
 /** A10: zero or more; 0.00 sends every approval of that role to the owner. */
 export const approvalLimitSchema = z
@@ -47,10 +76,10 @@ export const roleApprovalLimitsSchema = z.strictObject({
 export const VOUCHER_STATUSES = ['draft', 'posted', 'discarded'] as const;
 
 /** One payment_vouchers row as the device writes it and the server stores it. Used by packages/data and ingest. */
-export const paymentVoucherRowSchema = z.object({
+export const paymentVoucherRowSchema = z.strictObject({
   company_id: z.uuid(),
   device_id: z.uuid(),
-  doc_number: nullable(z.string().max(32)),
+  doc_number: nullable(docNumberSchema),
   seq: nullable(z.number().int().min(1).max(999_999)),
   status: z.enum(VOUCHER_STATUSES),
   doc_date: docDateSchema,
@@ -66,31 +95,74 @@ export const paymentVoucherRowSchema = z.object({
 
 export type PaymentVoucherRow = z.infer<typeof paymentVoucherRowSchema>;
 
-/** The device stores before/after as JSON text; the server stores jsonb. Both must be a JSON object or null. */
-const jsonObjectText = z
-  .string()
-  .max(20_000)
-  .transform((text, ctx) => {
-    try {
-      const value: unknown = JSON.parse(text);
-      if (value === null || (typeof value === 'object' && !Array.isArray(value))) return value as Record<string, unknown> | null;
-    } catch {
-      // fall through to the issue below
-    }
-    ctx.addIssue({ code: 'custom', message: 'expected a JSON object' });
-    return z.NEVER;
-  });
+const MAX_JSON_CHARS = 20_000;
 
-const jsonObject = z.union([z.null(), z.record(z.string(), z.unknown()), jsonObjectText]);
+/** Same rules as freeText, applied to every key and string of a JSON value; null when it holds a NUL. */
+function cleanJson(value: unknown): { value: unknown } | null {
+  if (typeof value === 'string') return hasNul(value) ? null : { value: toWellFormedText(value) };
+  if (Array.isArray(value)) {
+    const items: unknown[] = [];
+    for (const item of value) {
+      const clean = cleanJson(item);
+      if (!clean) return null;
+      items.push(clean.value);
+    }
+    return { value: items };
+  }
+  if (value !== null && typeof value === 'object') {
+    const entries: [string, unknown][] = [];
+    for (const [key, item] of Object.entries(value)) {
+      const cleanKey = cleanJson(key);
+      const clean = cleanJson(item);
+      if (!cleanKey || !clean) return null;
+      entries.push([cleanKey.value as string, clean.value]);
+    }
+    return { value: Object.fromEntries(entries) };
+  }
+  return { value };
+}
+
+/**
+ * The device stores before/after as JSON text; the server stores jsonb. Both forms must be a JSON object or null,
+ * hold no NUL (jsonb 22P05), get lone surrogates replaced (jsonb 22P02) and stay under 20,000 characters.
+ */
+const jsonObject = z.unknown().transform((input, ctx): Record<string, unknown> | null => {
+  const fail = (message: string) => {
+    ctx.addIssue({ code: 'custom', message });
+    return z.NEVER;
+  };
+  if (input === null) return null;
+  let parsed: unknown = input;
+  if (typeof input === 'string') {
+    if (input.length > MAX_JSON_CHARS) return fail('too long');
+    try {
+      parsed = JSON.parse(input);
+    } catch {
+      return fail('expected a JSON object');
+    }
+    if (parsed === null) return null;
+  }
+  if (typeof parsed !== 'object' || Array.isArray(parsed)) return fail('expected a JSON object');
+  const clean = cleanJson(parsed);
+  if (!clean) return fail('NUL is not allowed');
+  let size: number;
+  try {
+    size = JSON.stringify(clean.value).length;
+  } catch {
+    return fail('expected a JSON object');
+  }
+  if (size > MAX_JSON_CHARS) return fail('too long');
+  return clean.value as Record<string, unknown>;
+});
 
 /** One audit_log row (spec 8.3): who, from which device, what, before and after, device time. */
-export const auditEntryRowSchema = z.object({
+export const auditEntryRowSchema = z.strictObject({
   company_id: z.uuid(),
   user_id: z.uuid(),
   device_id: z.uuid().nullable(),
   action: z.string().max(64).regex(/^[a-z]+(\.[a-z_]+)+$/),
   table_name: z.string().max(64).regex(/^[a-z_]+$/).nullable(),
-  row_id: z.string().max(64).nullable(),
+  row_id: idText(64).nullable(),
   before: jsonObject,
   after: jsonObject,
   device_at: z.iso.datetime({ offset: true }),
