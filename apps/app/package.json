@@ -51,9 +51,10 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web",
+    "web": "pnpm run web:assets && expo start --web",
     "lint": "expo lint",
     "web:assets": "npx @powersync/web copy-assets",
+    "export:web": "pnpm run web:assets && expo export --platform web",
     "typecheck": "tsc --noEmit"
   },
   "private": true,

@@ -13,13 +13,17 @@ export default function RootLayout() {
 
   useEffect(() => {
     let cancelled = false;
+    let opened: AbstractPowerSyncDatabase | undefined;
     (async () => {
-      const opened = await openDb();
+      opened = await openDb();
       await startSession(opened);
       if (!cancelled) setDb(opened);
+      else await opened.disconnect().then(() => opened?.close());
     })().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)));
     return () => {
       cancelled = true;
+      const toClose = opened;
+      if (toClose) void toClose.disconnect().then(() => toClose.close()).catch(() => undefined);
     };
   }, []);
 
