@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { syncQuarantine, type Db } from '@engaz/db';
 import { newId } from '@engaz/domain';
 import { crudOpSchema, type ApplyResult, type CrudOpInput, type IngestContext } from './types';
@@ -35,6 +36,8 @@ async function applyGuarded(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promis
 
 export async function ingestOps(db: Db, ctx: IngestContext, ops: readonly unknown[]): Promise<{ applied: number; quarantined: number }> {
   return db.transaction(async (tx) => {
+    // One ingest per device at a time: a stale sync-file import must not interleave with the same device's upload.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${ctx.deviceId}))`);
     let applied = 0;
     let quarantined = 0;
     for (const raw of ops) {

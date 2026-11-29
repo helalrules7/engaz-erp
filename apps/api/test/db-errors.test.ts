@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyDbError, sanitizeForPg } from '../src/ingest/db-errors';
+import { classifyDbError, sanitizeForPg, toWellFormedText } from '../src/ingest/db-errors';
 
 describe('classifyDbError', () => {
   it('classifies data exceptions as invalid_payload', () => {
@@ -30,5 +30,27 @@ describe('sanitizeForPg', () => {
     expect(sanitizeForPg(5)).toBe(5);
     expect(sanitizeForPg(true)).toBe(true);
     expect(sanitizeForPg(null)).toBeNull();
+  });
+  it('replaces a lone high surrogate', () => {
+    expect(sanitizeForPg('a\uD83Db')).toBe('a\uFFFDb');
+    expect(sanitizeForPg('end\uD83D')).toBe('end\uFFFD');
+  });
+  it('replaces a lone low surrogate', () => {
+    expect(sanitizeForPg('a\uDE00b')).toBe('a\uFFFDb');
+    expect(sanitizeForPg('\uDE00start')).toBe('\uFFFDstart');
+  });
+  it('leaves a valid surrogate pair intact', () => {
+    expect(sanitizeForPg('a\uD83D\uDE00b')).toBe('a\uD83D\uDE00b');
+  });
+  it('replaces lone surrogates in nested keys and values', () => {
+    expect(sanitizeForPg({ 'k\uD800': { inner: ['\uDC00v', 'ok\uD83D\uDE00'] } })).toEqual({
+      'k\uFFFD': { inner: ['\uFFFDv', 'ok\uD83D\uDE00'] },
+    });
+  });
+});
+
+describe('toWellFormedText', () => {
+  it('replaces lone surrogates and keeps NUL for the database to reject', () => {
+    expect(toWellFormedText('x\uD800\u0000\uDFFF\uD83D\uDE00')).toBe('x\uFFFD\u0000\uFFFD\uD83D\uDE00');
   });
 });

@@ -1,8 +1,9 @@
 import { and, eq } from 'drizzle-orm';
 import { journalEntries, journalLines, paymentVouchers, periods, syncQuarantine } from '@engaz/db';
 import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
+import { encryptSyncFile, type CrudOp } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { registerTestDevice, startTestEnv, tokenFor, type TestDevice, type TestEnv } from './helpers';
+import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestDevice, type TestEnv } from './helpers';
 
 let env: TestEnv;
 let token: string;
@@ -250,7 +251,83 @@ describe('sync upload', () => {
     await expectInvalid(posted(15, { doc_date: '1999-12-31' }));
   });
 
+  it('quarantines a posted voucher with a lone surrogate in a closed period without a 500', async () => {
+    const id = newId();
+    const data = posted(30, { doc_date: '2026-10-15', memo: 'a\ud83db' });
+    const response = await upload([{ op: 'PUT', table: 'payment_vouchers', id, data }]);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    const [voucher] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id));
+    expect(voucher?.quarantineReason).toBe('period_closed');
+    expect(voucher?.memo).toBe('a\uFFFDb');
+    expect(await quarantineReasons(id)).toEqual(['period_closed']);
+  });
+
+  it('replays a posted voucher with a lone surrogate without an immutable_document quarantine', async () => {
+    const id = newId();
+    const ops = [{ op: 'PUT', table: 'payment_vouchers', id, data: posted(31, { doc_date: '2026-10-16', memo: 'a\ud83db' }) }];
+    expect((await upload(ops)).json()).toEqual({ applied: 0, quarantined: 1 });
+    const replay = await upload(ops);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual({ applied: 1, quarantined: 0 });
+    expect(await quarantineReasons(id)).toEqual(['period_closed']);
+  });
+
+  it('quarantines a malformed op whose table has a lone surrogate without a 500', async () => {
+    const rowId = `bad-${newId()}`;
+    const response = await upload([{ op: 'PUT', table: 'x\ud800', id: rowId }]);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    const rows = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, rowId));
+    expect(rows.map((row) => [row.reason, row.tableName])).toEqual([['invalid_payload', 'x\uFFFD']]);
+  });
+
   it('rejects uploads from unknown devices with 403', async () => {
     expect((await upload([], newId())).statusCode).toBe(403);
+  });
+});
+
+describe('per-device ingest serialization', () => {
+  async function importFile(ops: CrudOp[]) {
+    const file = encryptSyncFile(
+      { v: 1, companyId: DEV_COMPANY_ID, deviceId: device.deviceId, exportedAt: new Date().toISOString(), ops },
+      testConfig.syncFileKeyHex,
+    );
+    return env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${token}` }, payload: { file } });
+  }
+
+  function postingOps(id: string, seq: number): { number: string; draft: CrudOp; post: CrudOp } {
+    const number = formatDocNumber('PV', device.code, 2026, seq);
+    return {
+      number,
+      draft: { op: 'PUT', table: 'payment_vouchers', id, data: voucherData() },
+      post: { op: 'PATCH', table: 'payment_vouchers', id, data: { status: 'posted', doc_number: number, seq } },
+    };
+  }
+
+  async function expectPostedOnce(id: string, number: string): Promise<void> {
+    const [voucher] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id));
+    expect(voucher?.status).toBe('posted');
+    expect(voucher?.docNumber).toBe(number);
+    expect(await env.db.select().from(journalEntries).where(eq(journalEntries.documentId, id))).toHaveLength(1);
+  }
+
+  it('keeps a voucher posted when a stale sync-file draft races the online upload', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const id = newId();
+      const { number, draft, post } = postingOps(id, 100 + round);
+      const [online, imported] = await Promise.all([upload([draft, post]), importFile([draft])]);
+      expect(online.json()).toEqual({ applied: 2, quarantined: 0 });
+      expect(imported.json()).toEqual({ applied: 1, quarantined: 0 });
+      await expectPostedOnce(id, number);
+    }
+  });
+
+  it('keeps a voucher posted when a stale sync-file draft arrives after posting', async () => {
+    const id = newId();
+    const { number, draft, post } = postingOps(id, 120);
+    expect((await upload([draft, post])).json()).toEqual({ applied: 2, quarantined: 0 });
+    expect((await importFile([draft])).json()).toEqual({ applied: 1, quarantined: 0 });
+    await expectPostedOnce(id, number);
   });
 });

@@ -1,5 +1,6 @@
 import { compareMoney, toMoney } from '@engaz/domain';
 import { z } from 'zod';
+import { toWellFormedText } from './db-errors';
 
 export const crudOpSchema = z.object({
   op: z.enum(['PUT', 'PATCH', 'DELETE']),
@@ -22,10 +23,12 @@ function isRealDate(value: string): boolean {
 
 export type CrudOpInput = z.infer<typeof crudOpSchema>;
 
+// Free-text fields get the same lone-surrogate normalization as the stored text, so a replay compares equal.
+// The uuid, enum, date and amount fields are pattern-checked, which already rejects any surrogate.
 export const voucherRowSchema = z.object({
   company_id: z.string().uuid(),
   device_id: z.string().uuid(),
-  doc_number: z.string().nullish().transform((value) => value ?? null),
+  doc_number: z.string().transform(toWellFormedText).nullish().transform((value) => value ?? null),
   seq: z.number().int().min(1).max(999999).nullish().transform((value) => value ?? null),
   status: z.enum(['draft', 'posted']),
   doc_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate),
@@ -34,10 +37,10 @@ export const voucherRowSchema = z.object({
     .regex(/^\d{1,16}(\.\d{1,2})?$/)
     .transform((value) => toMoney(value))
     .refine((value) => compareMoney(value, '0.00') === 1),
-  cash_account: z.string().min(1),
-  expense_account: z.string().min(1),
+  cash_account: z.string().min(1).transform(toWellFormedText),
+  expense_account: z.string().min(1).transform(toWellFormedText),
   project_id: z.string().uuid().nullish().transform((value) => value ?? null),
-  memo: z.string().nullish().transform((value) => value ?? null),
+  memo: z.string().transform(toWellFormedText).nullish().transform((value) => value ?? null),
 });
 
 export type VoucherRow = z.infer<typeof voucherRowSchema>;

@@ -50,7 +50,11 @@ async function upsertVoucher(tx: Tx, id: string, row: VoucherRow, quarantineReas
     memo: row.memo,
     quarantineReason,
   };
-  await tx.insert(paymentVouchers).values({ id, ...fields }).onConflictDoUpdate({ target: paymentVouchers.id, set: fields });
+  // Only a row still in draft may be overwritten; a posted or quarantined row is final.
+  await tx
+    .insert(paymentVouchers)
+    .values({ id, ...fields })
+    .onConflictDoUpdate({ target: paymentVouchers.id, set: fields, setWhere: eq(paymentVouchers.status, 'draft') });
 }
 
 async function insertEntry(tx: Tx, companyId: string, entry: JournalEntry): Promise<void> {
