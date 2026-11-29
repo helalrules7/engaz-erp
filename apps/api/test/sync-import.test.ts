@@ -140,7 +140,10 @@ describe('sync file import', () => {
     const rows = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, id));
     expect(rows).toHaveLength(3);
     expect(new Set(rows.map((row) => row.payloadHash)).size).toBe(3);
-    expect((await importAs(accountant, file)).json()).toEqual({ applied: 0, quarantined: 3 });
+    // Task 13: the held voucher is one stored row that took every newer op; a replay's revs are not newer, so it is a no-op.
+    const [voucher] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, id));
+    expect([voucher?.status, voucher?.heldStatus, voucher?.memo, voucher?.rev]).toEqual(['quarantined', 'posted', 'edited', 3]);
+    expect((await importAs(accountant, file)).json()).toEqual({ applied: 3, quarantined: 0 });
     expect(await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, id))).toHaveLength(3);
   });
 

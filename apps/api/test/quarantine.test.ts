@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app';
 import { canFallBackToMinimalRow, recordQuarantine } from '../src/ingest/quarantine';
 import type { IngestContext } from '../src/ingest/types';
-import { loginAs, seedTestCompany, startTestEnv, testConfig, type SeededCompany, type TestEnv, type TestSession } from './helpers';
+import { addCashBox, loginAs, seedTestCompany, startTestEnv, testConfig, type SeededCompany, type TestEnv, type TestSession } from './helpers';
 
 let env: TestEnv;
 let seeded: SeededCompany;
@@ -96,6 +96,7 @@ describe('quarantine rows (M0 report task 1.8)', () => {
     try {
       const voucherId = newId();
       const poisonId = newId();
+      const cashBoxId = await addCashBox(env.db, device);
       const response = await upload([
         {
           op: 'PUT',
@@ -109,10 +110,13 @@ describe('quarantine rows (M0 report task 1.8)', () => {
             status: 'draft',
             doc_date: '2026-11-28',
             amount: '10.00',
+            cash_box_id: cashBoxId,
             cash_account: '1101-SITE',
             expense_account: '5201-LABOR',
             project_id: null,
             memo: 'm',
+            rev: 1,
+            created_at: '2026-11-28T08:00:00.000Z',
           },
         },
         { op: 'PUT', table: 'nope', id: poisonId, data: { poison: 1 } },

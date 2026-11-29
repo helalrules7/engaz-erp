@@ -99,7 +99,20 @@ const EXPECTED: Record<Role, State> = {
 };
 
 function voucher(id: string, companyId: string, deviceId: string, projectId: string | null) {
-  return { id, companyId, deviceId, status: 'draft', docDate: '2026-11-20', amount: '10.00', cashAccount: '1101', expenseAccount: '5201', projectId };
+  return {
+    id,
+    companyId,
+    deviceId,
+    status: 'draft',
+    docDate: '2026-11-20',
+    amount: '10.00',
+    cashBoxId: mainBox,
+    cashAccount: '1101',
+    expenseAccount: '5201',
+    projectId,
+    rev: 1,
+    createdAt: new Date('2026-11-20T08:00:00.000Z'),
+  };
 }
 
 async function seed(): Promise<void> {

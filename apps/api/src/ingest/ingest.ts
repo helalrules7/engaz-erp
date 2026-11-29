@@ -11,7 +11,8 @@ export interface IngestOptions {
 
 async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
   // A6 + C3: a sync file from a device revoked by the owner without wipe or from a disabled user is stored and held, never applied.
-  if (ctx.holdReason !== null) return { kind: 'quarantined', reason: ctx.holdReason };
+  // Vouchers go through applyVoucherOp, which stores them as quarantined rows with their numbers.
+  if (ctx.holdReason !== null && op.table !== 'payment_vouchers') return { kind: 'quarantined', reason: ctx.holdReason };
   switch (op.table) {
     case 'payment_vouchers':
       return applyVoucherOp(tx, ctx, op);
@@ -19,6 +20,12 @@ async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<App
     case 'journal_lines':
       // The server recomputes postings from documents; deterministic ids make the rows identical.
       return { kind: 'applied' };
+    case 'companies':
+    case 'users':
+    case 'user_projects':
+    case 'projects':
+    case 'cash_boxes':
+    case 'warehouses':
     case 'periods':
       return { kind: 'quarantined', reason: 'read_only_table' };
     default:

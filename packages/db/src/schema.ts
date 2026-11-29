@@ -56,16 +56,33 @@ export const paymentVouchers = pgTable(
     docNumber: text('doc_number'),
     seq: integer('seq'),
     status: text('status').notNull(),
-    docDate: date('doc_date').notNull(),
-    amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
-    cashAccount: text('cash_account').notNull(),
-    expenseAccount: text('expense_account').notNull(),
+    docDate: date('doc_date'),
+    amount: numeric('amount', { precision: 18, scale: 2 }),
+    cashBoxId: uuid('cash_box_id'),
+    cashAccount: text('cash_account'),
+    expenseAccount: text('expense_account'),
     projectId: uuid('project_id'),
     memo: text('memo'),
     quarantineReason: text('quarantine_reason'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The status the device sent when ingest held the row ('draft', 'posted', 'discarded'); null for a row never held (review I1). */
+    heldStatus: text('held_status'),
+    /** Bumped by the device on every write; ingest ignores ops whose rev is not newer (replays, late sync files). */
+    rev: integer('rev').notNull().default(0),
+    /** Device time (spec 8.3, M0 report task 5.1). */
+    createdAt: timestamp('created_at', { withTimezone: true }),
+    /** Server time. */
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('payment_vouchers_company_doc_number_uq').on(t.companyId, t.docNumber)],
+  (t) => [
+    uniqueIndex('payment_vouchers_company_doc_number_uq').on(t.companyId, t.docNumber),
+    check('payment_vouchers_status_ck', sql`${t.status} IN ('draft', 'posted', 'discarded', 'quarantined')`),
+    // A quarantined row keeps whatever was valid in a bad op (M0 report task 1.7); every other row is complete.
+    check(
+      'payment_vouchers_complete_ck',
+      sql`${t.status} = 'quarantined' OR (${t.docDate} IS NOT NULL AND ${t.amount} IS NOT NULL AND ${t.cashBoxId} IS NOT NULL AND ${t.cashAccount} IS NOT NULL AND ${t.expenseAccount} IS NOT NULL AND ${t.createdAt} IS NOT NULL)`,
+    ),
+    check('payment_vouchers_held_status_ck', sql`${t.heldStatus} IS NULL OR (${t.status} = 'quarantined' AND ${t.heldStatus} IN ('draft', 'posted', 'discarded'))`),
+  ],
 );
 
 export const journalEntries = pgTable(
