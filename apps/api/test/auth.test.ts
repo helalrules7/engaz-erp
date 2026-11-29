@@ -481,7 +481,9 @@ describe('device binding on authenticated routes (the device_id claim)', () => {
     const mine = await loggedIn(seeded.emails.treasurer);
     const other = await loggedIn(seeded.emails.treasurer);
     expect((await upload(mine.accessToken, mine.device.id)).statusCode).toBe(200);
-    expect((await upload(mine.accessToken, other.device.id)).statusCode).toBe(403);
+    const mismatch = await upload(mine.accessToken, other.device.id);
+    expect(mismatch.statusCode).toBe(403);
+    expect(mismatch.json()).toEqual({ error: 'device_mismatch' });
   });
 
   it('refuses upload and import with a token whose device_id belongs to another user of the company', async () => {
@@ -495,8 +497,10 @@ describe('device binding on authenticated routes (the device_id claim)', () => {
     });
     const uploaded = await upload(token, theirs.device.id);
     expect(uploaded.statusCode).toBe(403);
+    expect(uploaded.json()).toEqual({ error: 'device_mismatch' });
     const imported = await importFile(token);
     expect(imported.statusCode).toBe(403);
+    expect(imported.json()).toEqual({ error: 'device_mismatch' });
   });
 
   it('refuses upload and import once the token device is revoked, while its access token is still valid', async () => {

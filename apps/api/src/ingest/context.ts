@@ -27,7 +27,7 @@ export async function loadIngestContext(db: Db, companyId: string, deviceId: str
     if (!profile || (profile.disabled && mode === 'upload')) return { kind: 'user_disabled' };
     const ownerRevoked = device.revokedAt !== null && device.revokedReason !== 'signed_out';
     const holdReason: HoldAllReason | null = ownerRevoked ? 'device_revoked' : profile.disabled ? 'user_disabled' : null;
-    if (holdReason === null && device.revokedAt === null) await touchDevice(tx, device.id);
+    if (mode === 'upload' && holdReason === null && device.revokedAt === null) await touchDevice(tx, device.id);
     return {
       kind: 'ok',
       context: { companyId, deviceId: device.id, deviceCode: device.code, principal: principalFor(profile, device.id), holdReason },

@@ -162,6 +162,64 @@ describe('device identity on upload', () => {
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual({ error: 'device_not_found' });
   });
+
+  it('refuses uploads from a disabled user', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const leaver = await loginAs(env.app, company, 'engineer');
+    await env.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, company.users.engineer));
+    const response = await uploadAs(leaver, []);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'user_disabled' });
+  });
+
+  it('refuses an import by a disabled importer', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'accountant', 'desktop');
+    const file = encryptSyncFile({ v: 2, companyId: company.companyId, deviceId: boss.deviceId, exportedAt: new Date().toISOString(), ops: [] }, boss.syncFileKeyHex);
+    await env.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, company.users.accountant));
+    const response = await importAs(boss, file);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'user_disabled' });
+  });
+});
+
+describe('device identity on import', () => {
+  it('lets the owner import a file', async () => {
+    const owner = await loginAs(env.app, seeded, 'owner', 'desktop');
+    expect((await importAs(owner, fileFor([]))).json()).toEqual({ applied: 0, quarantined: 0 });
+  });
+
+  it('refuses a file whose device the server does not know', async () => {
+    const ghost = await loginAs(env.app, seeded, 'treasurer', 'mobile');
+    const file = fileFrom(ghost, []);
+    await env.db.delete(refreshSessions).where(eq(refreshSessions.deviceId, ghost.deviceId));
+    await env.db.delete(devices).where(eq(devices.id, ghost.deviceId));
+    const response = await importAs(accountant, file);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'device_not_found' });
+  });
+
+  it('holds the ops of a signed-out device whose user is disabled', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const leaver = await loginAs(env.app, company, 'engineer');
+    const boss = await loginAs(env.app, company, 'accountant', 'desktop');
+    const id = newId();
+    const file = fileFrom(leaver, postedVoucherOps(id, 1, leaver, newId()));
+    await env.app.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken: leaver.refreshToken, deviceId: leaver.deviceId } });
+    await env.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, company.users.engineer));
+    expect((await importAs(boss, file)).json()).toEqual({ applied: 0, quarantined: 1 });
+    expect(await reasonsFor(id)).toEqual(['user_disabled']);
+  });
+
+  it('does not touch lastSeenAt of the file device', async () => {
+    const sender = await loginAs(env.app, seeded, 'treasurer', 'mobile');
+    const file = fileFrom(sender, []);
+    const seen = new Date('2026-01-01T00:00:00.000Z');
+    await env.db.update(devices).set({ lastSeenAt: seen }).where(eq(devices.id, sender.deviceId));
+    expect((await importAs(accountant, file)).statusCode).toBe(200);
+    const [row] = await env.db.select().from(devices).where(eq(devices.id, sender.deviceId));
+    expect(row?.lastSeenAt?.toISOString()).toBe(seen.toISOString());
+  });
 });
 
 describe('sync file import: malformed input', () => {
