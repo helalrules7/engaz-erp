@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { journalEntries } from '@engaz/db';
 import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
-import { encryptSyncFile, type CrudOp, type SyncFilePayload } from '@engaz/sync';
+import { deriveDeviceSyncKey, encryptSyncFile, type CrudOp, type SyncFilePayload } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestDevice, type TestEnv } from './helpers';
 
@@ -44,8 +44,8 @@ function postedVoucherOps(id: string): CrudOp[] {
   ];
 }
 
-function fileFor(ops: CrudOp[], keyHex = testConfig.syncFileKeyHex): string {
-  return encryptSyncFile({ v: 1, companyId: DEV_COMPANY_ID, deviceId: device.deviceId, exportedAt: new Date().toISOString(), ops }, keyHex);
+function fileFor(ops: CrudOp[], keyHex = device.syncFileKeyHex, deviceId = device.deviceId): string {
+  return encryptSyncFile({ v: 2, companyId: DEV_COMPANY_ID, deviceId, exportedAt: new Date().toISOString(), ops }, keyHex);
 }
 
 describe('sync file import', () => {
@@ -79,6 +79,19 @@ describe('sync file import', () => {
     });
     expect(response.statusCode).toBe(400);
   });
+
+  it('refuses a file whose header names another device, even with a valid key', async () => {
+    const other = await registerTestDevice(env.app, engineerToken, 'mobile');
+    const response = await env.app.inject({
+      method: 'POST',
+      url: '/api/sync/import-file',
+      headers: { authorization: `Bearer ${accountantToken}` },
+      payload: { file: fileFor([], device.syncFileKeyHex, other.deviceId) },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: 'invalid_sync_file' });
+    expect(deriveDeviceSyncKey(testConfig.syncFileKeyHex, DEV_COMPANY_ID, other.deviceId)).toBe(other.syncFileKeyHex);
+  });
 });
 
 describe('sync file import: malformed input', () => {
@@ -91,8 +104,8 @@ describe('sync file import: malformed input', () => {
     });
   const encrypt = (overrides: Record<string, unknown>) =>
     encryptSyncFile(
-      { v: 1, companyId: DEV_COMPANY_ID, deviceId: device.deviceId, exportedAt: new Date().toISOString(), ops: [], ...overrides } as unknown as SyncFilePayload,
-      testConfig.syncFileKeyHex,
+      { v: 2, companyId: DEV_COMPANY_ID, deviceId: device.deviceId, exportedAt: new Date().toISOString(), ops: [], ...overrides } as unknown as SyncFilePayload,
+      device.syncFileKeyHex,
     );
 
   it('returns 400 when ops is missing', async () => {

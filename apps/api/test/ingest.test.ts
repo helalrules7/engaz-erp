@@ -3,7 +3,7 @@ import { journalEntries, journalLines, paymentVouchers, periods, syncQuarantine 
 import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
 import { encryptSyncFile, type CrudOp } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { registerTestDevice, startTestEnv, testConfig, tokenFor, type TestDevice, type TestEnv } from './helpers';
+import { registerTestDevice, startTestEnv, tokenFor, type TestDevice, type TestEnv } from './helpers';
 
 let env: TestEnv;
 let token: string;
@@ -291,8 +291,8 @@ describe('sync upload', () => {
 describe('per-device ingest serialization', () => {
   async function importFile(ops: CrudOp[]) {
     const file = encryptSyncFile(
-      { v: 1, companyId: DEV_COMPANY_ID, deviceId: device.deviceId, exportedAt: new Date().toISOString(), ops },
-      testConfig.syncFileKeyHex,
+      { v: 2, companyId: DEV_COMPANY_ID, deviceId: device.deviceId, exportedAt: new Date().toISOString(), ops },
+      device.syncFileKeyHex,
     );
     return env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${token}` }, payload: { file } });
   }

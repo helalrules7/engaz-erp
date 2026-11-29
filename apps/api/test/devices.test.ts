@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { base64url, SignJWT } from 'jose';
 import { eq } from 'drizzle-orm';
 import { createDb, devices } from '@engaz/db';
+import { DEV_COMPANY_ID } from '@engaz/domain';
+import { deriveDeviceSyncKey } from '@engaz/sync';
 import { buildApp } from '../src/app';
 import { registerTestDevice, startTestEnv, TEST_DEV_SECRET, testConfig, tokenFor, type TestEnv } from './helpers';
 
@@ -121,9 +123,13 @@ describe('device registration', () => {
     expect((await registerTestDevice(env.app, token, 'desktop')).code).toBe('D01');
   });
 
-  it('returns the sync file key used for offline exports', async () => {
+  it('gives every device its own sync file key, derived from the master key', async () => {
     const token = await tokenFor(env.app, 'acc-mahmoud');
-    expect((await registerTestDevice(env.app, token, 'web')).syncFileKeyHex).toHaveLength(64);
+    const first = await registerTestDevice(env.app, token, 'web');
+    const second = await registerTestDevice(env.app, token, 'web');
+    expect(first.syncFileKeyHex).toHaveLength(64);
+    expect(first.syncFileKeyHex).not.toBe(second.syncFileKeyHex);
+    expect(first.syncFileKeyHex).toBe(deriveDeviceSyncKey(testConfig.syncFileKeyHex, DEV_COMPANY_ID, first.deviceId));
   });
 
   it('counts revoked devices so codes are never reused', async () => {
