@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-29-contracting-erp-design.md` · **Roadmap:** `docs/superpowers/plans/2026-11-29-roadmap.md` · **تقرير M0:** `docs/superpowers/spikes/2026-11-29-m0-report.md` · **خطة M0 (الشكل والأسماء):** `docs/superpowers/plans/2026-11-29-m0-sync-spike.md`
 
-**الفرع:** `m1a-auth-roles-sync` من `master` (`751928a`). commit بعد كل task، و`git push` بعد كل task.
+**الفرع:** `m1a-auth-roles-sync` من `master` (`e08c696` أو أحدث). commit بعد كل task، و`git push` بعد كل task.
 
 ## Global Constraints
 
@@ -19,7 +19,8 @@
 - Postgres: المبالغ `numeric(18,2)`، والكميات `numeric(18,3)`، والفئات `numeric(18,4)`.
 - كل صف `id` بتاعه UUIDv7 بيتولد على الجهاز (`newId()`)، وأرقام القيود وسطورها UUIDv5 ثابتة (`journalEntryId` و`journalLineId`) تحت `ENGAZ_NAMESPACE = '6f1c7a52-3c1e-4c2a-9a37-2f0b6f0d8e11'`، وممنوع يتغير.
 - رقم المستند: `{TYPE}-{DEVICE}-{YYYY}-{SEQ6}` زي `PV-M03-2026-000412`. كود الجهاز حرف من `D` أو `W` أو `M` + رقمين على الأقل. العداد لكل (كود جهاز، نوع، سنة) ومفتاحه `M03:PV:2026`.
-- المستند المترحّل مابيتعدلش. السيرفر مابيرفضش بيانات جهاز: بيخزن ويحجز (`quarantined`) ويرد 2xx. الـ 5xx للأعطال المؤقتة بس (ومنها `503 busy`). أي مستند مترحّل السيرفر حجزه بيتخزن دايماً كصف `quarantined` ومعاه السبب والرقم (لو الرقم سليم)، عشان PowerSync مايرجّعش الجهاز لحالة قديمة.
+- المستند المترحّل مابيتعدلش. السيرفر مابيرفضش بيانات جهاز: بيخزن ويحجز (`quarantined`) ويرد 2xx، حتى ملف مزامنة من جهاز اتلغى من غير مسح أو مستخدمه اتوقف (كل عملياته بتتحجز، A6). الـ 5xx للأعطال المؤقتة بس (ومنها `503 busy`). أي سند من الجهاز ده السيرفر حجزه (مترحّل أو مسودة) بيتخزن دايماً كصف `quarantined` ومعاه السبب والرقم (لو الرقم من سلسلة الجهاز)، عشان PowerSync مايرجّعش الجهاز لحالة قديمة ولا يمسح صفه.
+- **الشغل المحلي مابيضيعش أبداً** (قاعدة ملزمة من أحمد): قبل أي مسح محلي (`device_unknown`، تغيير `API_URL`، تسجيل الخروج، تغيير المستخدم، زرار المسح) الجهاز بيعدّ طابور الرفع، ولو فيه شغل بينبّه ويطلب تصدير ملف مزامنة ومابيمسحش غير بعد التصدير وموافقة صريحة. الاستثناء الوحيد "إلغاء ومسح" من صاحب الشركة (A6). الجلسة اللي خلصت مابتمسحش حاجة: الشغل المحلي مكمل ورا الـ PIN والمزامنة بس اللي بتستنى دخول بالباسورد.
 - كل كتابة من الجهاز على صف مستند بتزوّد `rev` بواحد، والمسودة مابتتمسحش أبداً (`status = 'discarded'`). الجهاز مابيبعتش `DELETE` لجدول مستندات.
 - كل جدول على السيرفر فيه `company_id` وعليه RLS. كل استعلام للـ API على بيانات شركة بيتم جوه `withTenant(db, companyId, fn)`. البحث قبل ما نعرف الشركة بيتم بالدالتين `engaz_login_lookup` و`engaz_refresh_lookup` بس.
 - الدخول (المخطط 8.2): JWT HS256 مدته 15 دقيقة (`ACCESS_TOKEN_TTL_SECONDS=900`)، وrefresh token مدته 30 يوم وبيتجدد مع كل استخدام (rotation) ومربوط بالجهاز. claims التوكن: `sub` (رقم المستخدم)، `company_id`، `role`، `project_ids`، `device_id`. الـ `kid` هو `dev-key-1` والـ audience `engaz-dev` في dev والاختبارات.
@@ -45,8 +46,8 @@
 | `packages/domain/src/text.ts` | تنضيف النصوص (surrogates، NUL، القص) | 1 |
 | `packages/domain/src/numbering.ts` | `counterKey(deviceCode, type, year)` | 1 |
 | `packages/domain/src/roles.ts` | الأدوار الستة، الصلاحيات، `Principal`، نطاق المشروعات، الملكية، حدود الاعتماد | 2 |
-| `packages/domain/src/schemas.ts` | zod schemas مشتركة: صف سند الصرف وصف سجل التعديلات | 3 |
-| `packages/domain/src/quarantine.ts` | أسباب الحجز | 3 |
+| `packages/domain/src/schemas.ts` | zod schemas مشتركة: صف سند الصرف وصف سجل التعديلات وحدود الاعتماد لكل دور | 3 |
+| `packages/domain/src/quarantine.ts` | أسباب الحجز (ومنها `device_revoked` و`user_disabled`) | 3 |
 | `packages/domain/src/constants.ts` | `DEV_USER_EMAILS` لبيانات التطوير | 19 |
 | `packages/db/src/schema.ts` | جداول السيرفر الجديدة والمعدّلة | 4، 8، 12، 13 |
 | `packages/db/src/client-schema.ts` | جداول الأجهزة (synced + local-only) | 4، 13، 15، 16 |
@@ -59,10 +60,11 @@
 | `apps/api/src/auth/passwords.ts` | argon2id | 7 |
 | `apps/api/src/auth/tokens.ts` | access token وrefresh token | 7 |
 | `apps/api/src/auth/guard.ts` | `requireAuth` و`requirePermission` | 8 |
+| `apps/api/src/auth/admin-guard.ts` | `requireAdmin`: صلاحية الإدارة من حالة السيرفر دلوقتي (الجهاز والمستخدم والدور) | 10 |
 | `apps/api/src/auth/sessions.ts` | login وrefresh وlogout والقفل بعد المحاولات | 8 |
 | `apps/api/src/devices.ts`، `principal.ts`، `audit.ts` | الأجهزة، صلاحيات المستخدم، سجل التعديلات من السيرفر | 8 |
 | `apps/api/src/routes/auth.ts`، `dev-token.ts` | مسارات الدخول، وتوكن dev بسر إجباري | 8 |
-| `apps/api/src/routes/admin-*.ts` | المستخدمين، المشروعات والخزائن والمخازن وملكيتها، الأجهزة وإلغاؤها | 10 |
+| `apps/api/src/routes/admin-*.ts` | المستخدمين، المشروعات والخزائن والمخازن وملكيتها، الأجهزة وإلغاؤها، حدود الاعتماد لكل دور (`admin-settings.ts`) | 10 |
 | `apps/api/src/routes/sync-upload.ts`، `sync-import.ts`، `ingest/context.ts` | هوية الجهاز والصلاحية في الرفع والاستيراد | 11 |
 | `apps/api/src/ingest/quarantine.ts` | صف الحجز في savepoint + fallback + قص + hash | 12 |
 | `apps/api/src/ingest/vouchers.ts` | `rev` والإلغاء والصلاحيات والملكية وحجز المترحّل دايماً | 13 |
@@ -70,35 +72,37 @@
 | `infra/dev/powersync/sync-config.yaml` | Sync Streams حسب الدور | 9 |
 | `apps/api/test/powersync-stack.ts`، `streams.test.ts` | Postgres + PowerSync حقيقي ونطاق كل دور | 9 |
 | `packages/data/src/api-client.ts`، `session.ts`، `token-manager.ts`، `wipe.ts` | الدخول على الجهاز، الجلسة، تجديد التوكن، المسح عن بعد | 15 |
-| `packages/data/src/pin.ts`، `key-wrap.ts` | الـ PIN، ومفتاح داتابيز الويب ورا الـ PIN | 16 |
+| `packages/data/src/pin.ts`، `key-wrap.ts` | الـ PIN، ومفتاح داتابيز الويب في نسختين (ورا الـ PIN وورا escrow الجهاز) | 16 |
 | `packages/data/src/vouchers.ts`، `audit.ts` | السندات بـ `rev` والإلغاء والصلاحيات وسجل التعديلات | 17 |
 | `packages/data/test/crash.test.ts`، `test/fixtures/finalize-child.ts` | SIGKILL حقيقي في نص الترحيل | 18 |
 | `apps/api/scripts/seed-dev.ts`، `tools/spike/src/converge.ts` | بيانات تطوير لكل الأدوار، وconverge حسب الدور | 19 |
-| `apps/app/src/app-state.tsx`، `src/screens/*`، `app/*`، `src/db/*` | دخول وPIN ورئيسية بسيطة حسب الدور ومسح الجهاز | 20 |
+| `apps/app/src/app-state.tsx`، `src/screens/*`، `app/*`، `src/db/*` | دخول وPIN ورئيسية بسيطة حسب الدور، وشاشة حدود الاعتماد لأول تشغيل، والتصدير قبل أي مسح | 20 |
 
-## قرارات مفترضة محتاجة تأكيد
+## القرارات (اتأكدت مع أحمد في 2026-11-29)
 
-المخطط ماحسمش النقط دي. الخطة ماشية بالافتراضي المكتوب، والمراجع يأكدها مع أحمد قبل التنفيذ. كل قرار ليه رقم بيتذكر في الكود والاختبارات.
+أحمد راجع الجدول ده في 2026-11-29، وقراراته ملزمة. كل صف فيه القرار النهائي، والصفوف اللي أحمد غيّرها عليها **(اتغيّر)**. كل قرار ليه رقم بيتذكر في الكود والاختبارات. ومعاهم قاعدة ملزمة من نفس الجلسة:
 
-| # | الموضوع | الافتراضي في الخطة |
+> **الشغل المحلي مابيضيعش أبداً.** قبل أي مسح محلي (`device_unknown`، تغيير `API_URL`، تسجيل الخروج، تغيير المستخدم، زرار المسح) التطبيق بيعدّ طابور الرفع. لو فيه شغل: بينبّه، وبيطلب "تصدير ملف مزامنة"، ومابيمسحش غير بعد التصدير وموافقة صريحة تانية. الاستثناء الوحيد "إلغاء ومسح" من صاحب الشركة (A6). الجلسة اللي خلصت (أكتر من 30 يوم offline) مابتمسحش حاجة: البيانات وطابور الرفع فاضلين، والشغل المحلي مكمل ورا الـ PIN، والمزامنة بس اللي بتستنى دخول بالباسورد، وبعده الطابور بيترفع بنفس الجهاز. في `packages/data` الدالة `wipeLocalData` نفسها بترفض المسح والطابور مش فاضي (`PendingWorkError`) إلا لو اللي بيناديها قال `discardPending: true`.
+
+| # | الموضوع | القرار النهائي |
 |---|---|---|
-| A1 | سياسة الباسورد | من 10 لـ 128 حرف، من غير شروط تركيب (NIST). |
-| A2 | القفل بعد محاولات فاشلة | 5 محاولات غلط ورا بعض = قفل 15 دقيقة (`429 too_many_attempts`)، والعداد بيتصفر مع أول دخول صح. وكمان rate limit 10 طلبات في الدقيقة لكل IP على login وrefresh. الرد `429` بيكشف إن الحساب موجود، ومقبول. |
-| A3 | مدة التوكنات | access 15 دقيقة وrefresh 30 يوم (من المخطط). refresh بيتجدد مع كل استخدام، ولو refresh قديم اتستخدم تاني كل جلسات الجهاز بتتلغي. |
-| A4 | الـ PIN | 6 أرقام، مرفوض لو كله رقم واحد أو متسلسل (`123456`، `654321`). بيتطلب مع كل فتح للتطبيق (من غير قفل تلقائي بعد مدة في M1a). |
-| A5 | محاولات الـ PIN والمسح | 5 محاولات غلط = الـ PIN يتقفل. على الموبايل لازم دخول بالباسورد online وبعده الـ PIN يرجع يشتغل. على الويب مفتاح الداتابيز متشفّر بالـ PIN، فالقفل معناه تسجيل خروج ومسح البيانات المحلية (والبيانات بترجع من السيرفر). مفيش مسح تلقائي على الموبايل بسبب الـ PIN. |
-| A6 | المسح عن بعد | بيحصل بس لما صاحب الشركة يلغي الجهاز ويختار "إلغاء ومسح". الإلغاء من غير مسح بيوقف المزامنة والرفع وبيسيب البيانات. ملف مزامنة من جهاز ملغي بيترفض `403 device_revoked`. الإلغاء بيوصل لـ PowerSync لما التوكن الحالي يخلص (أقصى حد 15 دقيقة). |
-| A7 | مستخدم واحد لكل تسطيبة | تغيير المستخدم على نفس الجهاز = تسجيل خروج (تنبيه لو فيه حاجة ماترفعتش) + مسح + جهاز جديد بكود جديد. تسجيل الخروج بيلغي الجهاز (`revoked_reason = 'signed_out'`). |
-| A8 | مين بياخد إيه (5.9) | owner وaccountant وauditor: كل بيانات الشركة ومعاها القيود وسجل التعديلات. treasurer: كل المشروعات وكل الخزائن (ومنها العهد والبنوك) وكل سندات الصرف، من غير قيود ولا سجل تعديلات. storekeeper: كل المشروعات ومخازنه بس. engineer: مشروعاته، وخزائنه (`owner_user_id`)، وسندات مشروعاته. الكل: الشركة، وصفه في `users`، ومشروعاته في `user_projects`، والفترات. |
-| A9 | نطاق المشروعات | بيتطبق على المهندس بس في M1a. باقي الأدوار على مستوى الشركة، و`user_projects` مسموحة للمهندس بس (الـ API بيرفض غير كده وبيمسحها لو الدور اتغير). |
-| A10 | حدود الاعتماد | owner من غير حد (`null`) وماينفعش يتحطله حد. accountant افتراضي `100000.00`. الباقي `0.00`. الـ auditor ماينفعش يعتمد. الأحداث نفسها (جدول `approvals`) في M2. |
-| A11 | 5.7 مع جهاز واحد مالك | (لـ M2) الجهاز اللي عمل المستند بيرقّمه وهو `final`، والسيرفر بيرحّل القيد لما يوصله آخر اعتماد مطلوب. جهاز المعتمد يقدر يحسب نفس القيد offline لأن رقمه UUIDv5 ثابت، والسيرفر بيشيل المكرر. ده اقتراح تقرير M0. |
-| A12 | ملكية الخزائن والمخازن | bank: جهاز accountant أو treasurer (المخطط 5.4). custody (عهدة): جهاز مهندس. cash: جهاز owner أو accountant أو treasurer أو engineer. warehouse: جهاز storekeeper. نقل الملكية في M1a أمر من صاحب الشركة online، ومستند التسليم والاستلام في M2/M4. |
-| A13 | استيراد ملف المزامنة | owner وaccountant بس. العمليات بتتنسب للجهاز اللي عمل الملف وبصلاحيات صاحبه وقت الاستيراد. |
-| A14 | بيانات M0 على dev وstaging | migration `0004` بتمسح بيانات التجربة (أجهزة ومستندات وقيود وحجز)، لأن `devices.user_id` بقى UUID مربوط بمستخدم حقيقي. لازم نسخة احتياطية لـ staging قبل نشر M1a (في M1c). |
-| A15 | تغيير الدور وهو offline | الاستقبال بيستخدم صلاحيات المستخدم وقت الرفع، فشغل قديم ممكن يتحجز `forbidden` أو `out_of_scope` والمحاسب يقرر. |
-| A16 | مفتاح الويب وElectron | مفتاح الداتابيز على الويب بيتشفّر بمفتاح من الـ PIN (argon2id + AES-GCM) ومابيتخزنش خام. `safeStorage` في Electron في M1c. |
-| A17 | الدخول بموبايل | الدخول بالإيميل أو رقم الموبايل كما هو مكتوب (`+201...`)، والإيميل من غير حساسية لحالة الحروف وفريد على مستوى السيرفر كله. |
+| A1 | سياسة الباسورد | من 10 لـ 128 حرف، من غير شروط تركيب (NIST). اتأكد. |
+| A2 | القفل بعد محاولات فاشلة | 5 محاولات غلط = قفل 15 دقيقة (`429 too_many_attempts`)، والعداد بيتصفر مع أول دخول صح. كل محاولة غلط بتزوّد العداد بـ `UPDATE` ذري، فالمحاولات المتوازية مابتعدّيش القفل (المراجعة I5). وكمان rate limit 10 طلبات في الدقيقة لكل IP على login وrefresh، والـ IP ده اللي الـ proxy الموثوق شافه (`TRUST_PROXY` لستة عناوين الـ proxy أو `uniquelocal`/`loopback`، مش "صدّق الكل" ولا عدد hops، المراجعة I6). الرد `429` بيكشف إن الحساب موجود، ومقبول. معروف ومقبول: أي حد عارف الإيميل يقدر يقفل الحساب ربع ساعة كل 5 محاولات، حتى صاحب الشركة (المراجعة M10). اتأكد. |
+| A3 | مدة التوكنات | access 15 دقيقة وrefresh 30 يوم (من المخطط). refresh بيتجدد مع كل استخدام. refresh قديم اتستخدم تاني بعد أكتر من 60 ثانية من تجديده، أو بعد ما اللي جه بعده اتستخدم، = سرقة، وكل جلسات الجهاز بتتلغي. جوه الـ 60 ثانية (رد ضاع، أو تابين على الويب) السيرفر بيلغي التوكن اللي ماحدش استخدمه ويدّي واحد جديد، وعلى الويب التجديد بيتم جوه `navigator.locks` فالتابات ماتتسابقش (المراجعة I4). اتأكد. |
+| A4 | الـ PIN | 6 أرقام، مرفوض لو كله رقم واحد أو متسلسل (`123456`، `654321`). بيتطلب مع كل فتح للتطبيق (من غير قفل تلقائي بعد مدة في M1a). اتأكد. |
+| A5 **(اتغيّر)** | محاولات الـ PIN | 5 محاولات غلط = الـ PIN يتقفل، ودخول بالباسورد online بيفكه على كل المنصات، ومفيش مسح. على الموبايل البيانات ماتتلمسش. على الويب مفتاح الداتابيز متغلّف مرتين: نسخة بمفتاح من الـ PIN، ونسخة بمفتاح escrow لكل جهاز السيرفر بيشتقه (HKDF من المفتاح الرئيسي) ومابيطلّعهوش غير في رد دخول بالباسورد لنفس الجهاز. بعد 5 محاولات غلط نسخة الـ PIN بس بتتشال؛ الدخول بالباسورد بيرجّع مفتاح الـ escrow، فنفس الداتابيز بتتفتح ويتطلب PIN جديد. المسح بيحصل بس مع "إلغاء ومسح"، أو لما المستخدم يختاره صراحة بعد تنبيه إن الشغل اللي ماترفعش هيضيع. |
+| A6 **(اتغيّر)** | المسح عن بعد | بيحصل بس لما صاحب الشركة يلغي الجهاز ويختار "إلغاء ومسح"، ودي الحالة الوحيدة اللي الجهاز بيمسح فيها من غير ما يسأل. الإلغاء من غير مسح بيوقف التجديد والرفع (`403 device_revoked`) وبيسيب البيانات. ملف مزامنة من جهاز اتلغى من غير مسح، أو عمل تسجيل خروج، أو مستخدمه اتوقف، بيتقبل بـ `200`: السيرفر بيتحقق من توقيع الملف بمفتاح الجهاز ده، وبيخزن كل عملياته محجوزة بالسبب `device_revoked` أو `user_disabled` (المخطط 5.1: السيرفر مابيرفضش). الملف بيترفض `403` بس لو الجهاز عليه "إلغاء ومسح" (المسروق، المخطط 5.12). الإلغاء بيوصل لـ PowerSync لما التوكن الحالي يخلص (أقصى حد 15 دقيقة). (أحمد أكّد A6 بنص "ملف الجهاز الملغي بيترفض"، والجزء ده اتغيّر بقاعدة الشغل المحلي وثابت المخطط 5.1.) |
+| A7 **(اتغيّر)** | مستخدم واحد لكل تسطيبة | تغيير المستخدم على نفس الجهاز = تسجيل خروج + مسح + جهاز جديد بكود جديد. لو فيه شغل ماترفعش: تنبيه، وتصدير ملف مزامنة، وبعدين موافقة صريحة على المسح (قاعدة الشغل المحلي). لو حد تاني دخل على جهاز عليه جهاز مستخدم تاني (`409 device_unknown`) نفس القاعدة بالظبط. تسجيل الخروج بيلغي الجهاز (`revoked_reason = 'signed_out'`). |
+| A8 | مين بياخد إيه (5.9) | owner وaccountant وauditor: كل بيانات الشركة ومعاها القيود وسجل التعديلات. treasurer: كل المشروعات وكل الخزائن (ومنها العهد والبنوك) وكل سندات الصرف، من غير قيود ولا سجل تعديلات. storekeeper: كل المشروعات ومخازنه بس. engineer: مشروعاته، وخزائنه (`owner_user_id`)، وسندات مشروعاته. الكل: الشركة (ومعاها حدود الاعتماد، A10)، وصفه في `users`، ومشروعاته في `user_projects`، والفترات، والسندات اللي جهازه هو اللي كتبها حتى لو اتحجزت أو خرجت من نطاقه. اتأكد. |
+| A9 | نطاق المشروعات | بيتطبق على المهندس بس في M1a. باقي الأدوار على مستوى الشركة، و`user_projects` مسموحة للمهندس بس (الـ API بيرفض غير كده وبيمسحها لو الدور اتغير). اتأكد. |
+| A10 **(اتغيّر)** | حدود الاعتماد | مفيش أرقام ثابتة في الكود. حد كل دور بيعتمد (accountant، treasurer، storekeeper، engineer) إعداد للشركة صاحب الشركة بيحطه (أعمدة `companies.approval_limit_*` و`approval_limits_set_at`). صاحب الشركة من غير حد ومايتحطلوش حد، والمراجع مابيعتمدش أبداً. `users.approval_limit` حد خاص اختياري للمستخدم (`null` = حد دوره). الحد الفعلي = حد المستخدم ?? حد الدور، وهو `0.00` لكل حد غير صاحب الشركة لحد ما صاحب الشركة يحفظ الحدود (فكل اعتماد بيروح له). `PUT /api/admin/approval-limits` لصاحب الشركة بس وبيطلب كل الأدوار مرة واحدة، و`GET` بيرجّع الحدود و`configured`. الحدود بتنزل لكل جهاز مع صف الشركة، فـ `canApproveAmount` بيشتغل offline. بعد ما صاحب الشركة يدخل، لو الحدود مش محفوظة، شاشة أول تشغيل إجبارية قبل أي شاشة تانية ومالهاش تخطي. الأحداث نفسها (جدول `approvals`) في M2. |
+| A11 **(اتوافق عليه)** | 5.7 مع جهاز واحد مالك | (لـ M2) الجهاز اللي عمل المستند بيرقّمه وهو `final`، والسيرفر بيرحّل القيد لما يوصله آخر اعتماد مطلوب. جهاز المعتمد يقدر يحسب نفس القيد offline لأن رقمه UUIDv5 ثابت، والسيرفر بيشيل المكرر. أحمد وافق على الخروج ده عن المخطط 5.7، واتسجل كملاحظة في المخطط (5.7). |
+| A12 | ملكية الخزائن والمخازن | bank: جهاز accountant أو treasurer (المخطط 5.4). custody (عهدة): جهاز مهندس. cash: جهاز owner أو accountant أو treasurer أو engineer. warehouse: جهاز storekeeper. نقل الملكية في M1a أمر من صاحب الشركة online، ومستند التسليم والاستلام في M2/M4. تغيير دور مستخدم جهازه مالك أصل الدور الجديد مايقدرش يملكه بيترفض `409 owns_assets` (المراجعة M5). اتأكد. |
+| A13 **(اتغيّر)** | استيراد ملف المزامنة | owner وaccountant وtreasurer. العمليات بتتنسب للجهاز اللي عمل الملف وبصلاحيات صاحبه وقت الاستيراد. |
+| A14 | بيانات M0 على dev وstaging | migration `0004` بتمسح بيانات التجربة (أجهزة ومستندات وقيود وحجز)، لأن `devices.user_id` بقى UUID مربوط بمستخدم حقيقي. لازم نسخة احتياطية لـ staging قبل نشر M1a (في M1c). اتأكد كافتراضي تقني. |
+| A15 | تغيير الدور وهو offline | الاستقبال بيستخدم صلاحيات المستخدم وقت الرفع، فشغل قديم ممكن يتحجز `forbidden` أو `out_of_scope` والمحاسب يقرر. السند المحجوز بيفضل متخزن صف `quarantined` بمبلغه ومشروعه، وبيفضل ظاهر على الجهاز اللي كتبه. اتأكد كافتراضي تقني. |
+| A16 | مفتاح الويب وElectron | مفتاح الداتابيز على الويب مابيتخزنش خام: نسختين متغلّفين في localStorage، واحدة بمفتاح من الـ PIN (argon2id + AES-GCM) وواحدة بمفتاح الـ escrow (AES-GCM، A5). أي `destroy` بيمسح ملف الداتابيز القديم من المتصفح كمان (IndexedDB أو OPFS، المراجعة M15). معروف ومقبول: اللي ينسخ profile المتصفح يقدر يجرب المليون PIN offline في ساعات (argon2id بـ 19 MiB لكل محاولة، وعداد المحاولات في localStorage)، فالـ PIN بيحمي من حد فاتح الجهاز مش من نسخة من الـ profile. `safeStorage` في Electron في M1c بيقفل الثغرة دي على الديسكتوب. اتأكد كافتراضي تقني. |
+| A17 | الدخول بموبايل | الدخول بالإيميل أو رقم الموبايل كما هو مكتوب (`+201...`)، والإيميل من غير حساسية لحالة الحروف وفريد على مستوى السيرفر كله. اتأكد. |
 
 ---
 
@@ -109,7 +113,7 @@
 - Modify: `packages/domain/src/ids.test.ts`
 - Modify: `packages/domain/src/numbering.ts`، `packages/domain/src/numbering.test.ts`
 - Create: `packages/domain/src/text.ts`، `packages/domain/src/text.test.ts`
-- Modify: `packages/domain/src/posting.ts`، `packages/domain/src/index.ts`
+- Modify: `packages/domain/src/posting.ts`، `packages/domain/src/posting.test.ts`، `packages/domain/src/index.ts`
 - Modify: `packages/data/src/queries.ts`، `packages/data/src/vouchers.ts`، `packages/data/test/vouchers.test.ts`
 - Modify: `apps/api/src/ingest/db-errors.ts`
 
@@ -309,6 +313,16 @@ export class UnbalancedEntryError extends Error {
 }
 ```
 
+في `packages/domain/src/posting.test.ts` (الاختبار نفسه بيلتزم بقاعدة `sumMoney`): بدّل سطر `import { addMoney } from './money';` بـ:
+```ts
+import { sumMoney, toMoney } from './money';
+```
+وبدّل السطرين اللي جوه `fc.property` في `is balanced for any positive amount` بدول:
+```ts
+        expect(sumMoney(entry.lines.map((line) => line.debit))).toBe(toMoney(amount));
+        expect(sumMoney(entry.lines.map((line) => line.credit))).toBe(toMoney(amount));
+```
+
 `packages/domain/src/index.ts`:
 ```ts
 export * from './constants';
@@ -390,13 +404,13 @@ git push -u origin m1a-auth-roles-sync
 - Produces:
   - `ROLES: readonly ['owner','accountant','treasurer','storekeeper','engineer','auditor']`، و`type Role`، و`isRole(value: unknown): value is Role`.
   - `type SyncScope = 'full' | 'treasury' | 'stores' | 'site'`، و`syncScopeFor(role: Role): SyncScope`.
-  - `type Permission = 'pv.write' | 'sync.import' | 'users.manage' | 'devices.manage' | 'assets.manage' | 'audit.read'`، و`can(role: Role, permission: Permission): boolean`.
+  - `type Permission = 'pv.write' | 'sync.import' | 'users.manage' | 'devices.manage' | 'assets.manage' | 'settings.manage' | 'audit.read'`، و`can(role: Role, permission: Permission): boolean`. `sync.import` لـ owner وaccountant وtreasurer (A13)، و`settings.manage` لـ owner بس (A10).
   - `interface Principal { userId; companyId; deviceId; role: Role; projectIds: readonly string[]; approvalLimit: MoneyString | null }`.
   - `hasProjectScope(role)`، و`canActOnProject(principal, projectId: string | null): boolean`.
   - `type CashBoxKind = 'cash' | 'bank' | 'custody'`، و`interface CashBoxRef { id; kind: CashBoxKind; ownerDeviceId: string | null; accountCode: string }`.
   - `type VoucherDenial = 'forbidden' | 'out_of_scope' | 'not_owner' | 'unknown_cash_box'`، و`voucherWriteDenial(principal, { projectId, cashBox }): VoucherDenial | null`.
   - `canOwnAsset(role: Role, kind: CashBoxKind | 'warehouse'): boolean`.
-  - `DEFAULT_APPROVAL_LIMIT: Record<Role, MoneyString | null>`، و`canApproveAmount(principal, amount): boolean`.
+  - حدود الاعتماد (A10، من غير أرقام ثابتة): `APPROVING_ROLES = ['accountant','treasurer','storekeeper','engineer']`، و`type ApprovingRole`، و`isApprovingRole(role): role is ApprovingRole`، و`type RoleApprovalLimits = Readonly<Record<ApprovingRole, MoneyString>>`، و`effectiveApprovalLimit(role, userOverride: MoneyString | null, roleLimits: RoleApprovalLimits | null): MoneyString | null` (owner = `null` يعني من غير حد، auditor = `'0.00'`، الباقي = override ?? حد الدور ?? `'0.00'`)، و`canApproveAmount(principal, amount): boolean` (`Principal.approvalLimit` هو الحد الفعلي).
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -404,21 +418,25 @@ git push -u origin m1a-auth-roles-sync
 ```ts
 import { describe, expect, it } from 'vitest';
 import {
+  APPROVING_ROLES,
   can,
   canActOnProject,
   canApproveAmount,
   canOwnAsset,
-  DEFAULT_APPROVAL_LIMIT,
+  effectiveApprovalLimit,
   isRole,
   ROLES,
   syncScopeFor,
   voucherWriteDenial,
   type CashBoxRef,
   type Principal,
+  type RoleApprovalLimits,
 } from './roles';
 
 const base: Principal = { userId: 'u1', companyId: 'c1', deviceId: 'd1', role: 'treasurer', projectIds: [], approvalLimit: '0.00' };
 const ownBox: CashBoxRef = { id: 'b1', kind: 'cash', ownerDeviceId: 'd1', accountCode: '1101' };
+/** What an owner might save (A10). The numbers live in this test only; the code has no business defaults. */
+const limits: RoleApprovalLimits = { accountant: '100000.00', treasurer: '20000.00', storekeeper: '0.00', engineer: '5000.00' };
 
 describe('roles', () => {
   it('has exactly the six fixed roles', () => {
@@ -435,8 +453,9 @@ describe('roles', () => {
   it('grants permissions per spec 8.1', () => {
     expect(can('owner', 'users.manage')).toBe(true);
     expect(can('accountant', 'users.manage')).toBe(false);
-    expect(can('accountant', 'sync.import')).toBe(true);
-    expect(can('treasurer', 'sync.import')).toBe(false);
+    expect(can('owner', 'settings.manage')).toBe(true);
+    expect(can('accountant', 'settings.manage')).toBe(false);
+    expect(ROLES.filter((role) => can(role, 'sync.import'))).toEqual(['owner', 'accountant', 'treasurer']);
     expect(can('auditor', 'pv.write')).toBe(false);
     expect(can('auditor', 'audit.read')).toBe(true);
     expect(can('storekeeper', 'pv.write')).toBe(false);
@@ -490,12 +509,27 @@ describe('asset ownership (A12)', () => {
 });
 
 describe('approval limits (A10)', () => {
-  it('lets the owner approve any amount and caps everyone else', () => {
-    expect(canApproveAmount({ ...base, role: 'owner', approvalLimit: null }, '99999999.00')).toBe(true);
-    const accountant: Principal = { ...base, role: 'accountant', approvalLimit: DEFAULT_APPROVAL_LIMIT.accountant };
+  it('gives every non-owner 0.00 and the owner no limit until the owner saves the role limits', () => {
+    expect([...APPROVING_ROLES]).toEqual(['accountant', 'treasurer', 'storekeeper', 'engineer']);
+    for (const role of ROLES) expect(effectiveApprovalLimit(role, null, null), role).toBe(role === 'owner' ? null : '0.00');
+    expect(canApproveAmount({ ...base, role: 'owner', approvalLimit: effectiveApprovalLimit('owner', null, null) }, '99999999.00')).toBe(true);
+    expect(canApproveAmount({ ...base, role: 'accountant', approvalLimit: effectiveApprovalLimit('accountant', null, null) }, '0.01')).toBe(false);
+  });
+
+  it('applies the role limit once saved, and a per-user override wins', () => {
+    expect(effectiveApprovalLimit('accountant', null, limits)).toBe('100000.00');
+    expect(effectiveApprovalLimit('engineer', '750', limits)).toBe('750.00');
+    expect(effectiveApprovalLimit('engineer', '0.00', limits)).toBe('0.00');
+    const accountant: Principal = { ...base, role: 'accountant', approvalLimit: effectiveApprovalLimit('accountant', null, limits) };
     expect(canApproveAmount(accountant, '100000.00')).toBe(true);
     expect(canApproveAmount(accountant, '100000.01')).toBe(false);
     expect(canApproveAmount({ ...base, approvalLimit: '0.00' }, '1.00')).toBe(false);
+  });
+
+  it('never caps the owner and never lets the auditor approve', () => {
+    expect(effectiveApprovalLimit('owner', '10.00', limits)).toBeNull();
+    expect(effectiveApprovalLimit('auditor', '50.00', limits)).toBe('0.00');
+    expect(canApproveAmount({ ...base, role: 'owner', approvalLimit: '10.00' }, '99999999.00')).toBe(true);
     expect(canApproveAmount({ ...base, role: 'auditor', approvalLimit: '50.00' }, '1.00')).toBe(false);
     expect(canApproveAmount({ ...base, role: 'accountant', approvalLimit: null }, '1.00')).toBe(false);
   });
@@ -542,12 +576,13 @@ export type Permission =
   | 'users.manage'
   | 'devices.manage'
   | 'assets.manage' // projects, cash boxes, warehouses and their owner devices
+  | 'settings.manage' // company settings, starting with the role approval limits (A10)
   | 'audit.read';
 
 const PERMISSIONS: Record<Role, readonly Permission[]> = {
-  owner: ['pv.write', 'sync.import', 'users.manage', 'devices.manage', 'assets.manage', 'audit.read'],
+  owner: ['pv.write', 'sync.import', 'users.manage', 'devices.manage', 'assets.manage', 'settings.manage', 'audit.read'],
   accountant: ['pv.write', 'sync.import', 'audit.read'],
-  treasurer: ['pv.write'],
+  treasurer: ['pv.write', 'sync.import'],
   storekeeper: [],
   engineer: ['pv.write'],
   auditor: ['audit.read'],
@@ -565,7 +600,7 @@ export interface Principal {
   role: Role;
   /** Only meaningful for engineers (A9): the projects they may see and act on. */
   projectIds: readonly string[];
-  /** null = no limit, owner only (A10). */
+  /** The effective limit from effectiveApprovalLimit (A10). null = no limit, owner only. */
   approvalLimit: MoneyString | null;
 }
 
@@ -613,18 +648,32 @@ export function canOwnAsset(role: Role, kind: CashBoxKind | 'warehouse'): boolea
   return OWNER_ROLES[kind].includes(role);
 }
 
-export const DEFAULT_APPROVAL_LIMIT: Record<Role, MoneyString | null> = {
-  owner: null,
-  accountant: '100000.00',
-  treasurer: '0.00',
-  storekeeper: '0.00',
-  engineer: '0.00',
-  auditor: '0.00',
-};
+/** Roles that approve up to a limit (A10). The owner has no limit; the auditor never approves. */
+export const APPROVING_ROLES = ['accountant', 'treasurer', 'storekeeper', 'engineer'] as const;
+export type ApprovingRole = (typeof APPROVING_ROLES)[number];
+
+export function isApprovingRole(role: Role): role is ApprovingRole {
+  return (APPROVING_ROLES as readonly Role[]).includes(role);
+}
+
+/** The owner's company setting (A10): one limit per approving role. The code holds no business defaults. */
+export type RoleApprovalLimits = Readonly<Record<ApprovingRole, MoneyString>>;
+
+/**
+ * A10: the limit that applies to one user. The owner is never capped (null); the auditor never approves (0.00).
+ * Everyone else: their own override, else the owner's role limit, else 0.00 while the owner has not saved the
+ * limits yet, so every approval goes to the owner.
+ */
+export function effectiveApprovalLimit(role: Role, userOverride: MoneyString | null, roleLimits: RoleApprovalLimits | null): MoneyString | null {
+  if (role === 'owner') return null;
+  if (!isApprovingRole(role)) return '0.00';
+  return toMoney(userOverride ?? roleLimits?.[role] ?? '0.00');
+}
 
 export function canApproveAmount(principal: Principal, amount: MoneyString): boolean {
   if (principal.role === 'auditor') return false;
-  if (principal.approvalLimit === null) return principal.role === 'owner';
+  if (principal.role === 'owner') return true;
+  if (principal.approvalLimit === null) return false;
   if (compareMoney(principal.approvalLimit, '0.00') <= 0) return false;
   return compareMoney(toMoney(amount), principal.approvalLimit) <= 0;
 }
@@ -638,13 +687,13 @@ export * from './roles';
 - [ ] **Step 4: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/domain test && pnpm --filter @engaz/domain typecheck`
-Expected: `Test Files 6 passed`، `Tests 36 passed`، والـ typecheck نضيف.
+Expected: `Test Files 6 passed`، `Tests 38 passed` (26 + 12 في `roles.test.ts`)، والـ typecheck نضيف.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add packages/domain
-git commit -m "feat(domain): six fixed roles, permissions, project scope, ownership and approval limits"
+git commit -m "feat(domain): six fixed roles, permissions, project scope, ownership and owner-set approval limits"
 git push
 ```
 
@@ -658,12 +707,13 @@ git push
 - Modify: `packages/domain/src/index.ts`
 
 **Interfaces:**
-- Consumes: `toMoney`، `compareMoney` (Task 1)، و`hasNul`، `toWellFormedText` (Task 1).
+- Consumes: `toMoney`، `compareMoney` (Task 1)، و`hasNul`، `toWellFormedText` (Task 1)، و`RoleApprovalLimits` (Task 2، في الاختبار).
 - Produces:
   - `VOUCHER_STATUSES = ['draft', 'posted', 'discarded']`.
   - `paymentVoucherRowSchema` (zod object، أسماء الأعمدة snake_case زي الجدول) و`type PaymentVoucherRow`. الحقول: `company_id`، `device_id`، `doc_number`، `seq`، `status`، `doc_date`، `amount`، `cash_box_id`، `cash_account`، `expense_account`، `project_id`، `memo`، `rev`، `created_at`.
   - `auditEntryRowSchema` و`type AuditEntryRow`: `company_id`، `user_id`، `device_id`، `action`، `table_name`، `row_id`، `before`، `after` (object أو نص JSON أو null)، `device_at`.
-  - `QUARANTINE_REASONS` و`type QuarantineReason`.
+  - `approvalLimitSchema` (صفر أو أكتر، رقمين عشري) و`roleApprovalLimitsSchema` (`z.strictObject` فيه الأدوار الأربعة اللي بتعتمد، كلهم إجباريين، A10). الـ API والتطبيق بيستخدموه.
+  - `QUARANTINE_REASONS` و`type QuarantineReason`، ومنهم `device_revoked` و`user_disabled` (ملف من جهاز اتلغى من غير مسح أو مستخدم اتوقف، A6).
 
 - [ ] **Step 1: ضيف zod لـ domain**
 
@@ -676,7 +726,8 @@ Expected: `packages/domain/package.json` فيه `"zod": "^4.6.7"` تحت `depend
 ```ts
 import { describe, expect, it } from 'vitest';
 import { QUARANTINE_REASONS } from './quarantine';
-import { auditEntryRowSchema, paymentVoucherRowSchema } from './schemas';
+import type { RoleApprovalLimits } from './roles';
+import { auditEntryRowSchema, paymentVoucherRowSchema, roleApprovalLimitsSchema } from './schemas';
 
 const row = {
   company_id: '00000000-0000-4000-8000-000000000001',
@@ -755,9 +806,19 @@ describe('auditEntryRowSchema', () => {
   });
 });
 
+describe('roleApprovalLimitsSchema (A10)', () => {
+  it('needs every approving role in one set, zero or more, and nothing else', () => {
+    const typed: RoleApprovalLimits = roleApprovalLimitsSchema.parse({ accountant: '100000', treasurer: '20000', storekeeper: '0', engineer: '5000.5' });
+    expect(typed).toEqual({ accountant: '100000.00', treasurer: '20000.00', storekeeper: '0.00', engineer: '5000.50' });
+    expect(roleApprovalLimitsSchema.safeParse({ accountant: '100000', treasurer: '20000', storekeeper: '0' }).success).toBe(false);
+    expect(roleApprovalLimitsSchema.safeParse({ accountant: '-1', treasurer: '0', storekeeper: '0', engineer: '0' }).success).toBe(false);
+    expect(roleApprovalLimitsSchema.safeParse({ accountant: '1', treasurer: '0', storekeeper: '0', engineer: '0', owner: '5' }).success).toBe(false);
+  });
+});
+
 describe('quarantine reasons', () => {
-  it('covers the reasons listed in spec 5.5', () => {
-    for (const reason of ['period_closed', 'not_owner', 'entry_mismatch', 'duplicate_number', 'forbidden'] as const) {
+  it('covers the reasons listed in spec 5.5 and the held files of A6', () => {
+    for (const reason of ['period_closed', 'not_owner', 'entry_mismatch', 'duplicate_number', 'forbidden', 'device_revoked', 'user_disabled'] as const) {
       expect(QUARANTINE_REASONS).toContain(reason);
     }
   });
@@ -793,6 +854,9 @@ export const QUARANTINE_REASONS = [
   'not_owner',
   'unknown_cash_box',
   'entry_mismatch',
+  // A6 (C3): a sync file from a device revoked without wipe (or signed out), or from a disabled user. Stored, never applied.
+  'device_revoked',
+  'user_disabled',
 ] as const;
 
 export type QuarantineReason = (typeof QUARANTINE_REASONS)[number];
@@ -831,6 +895,20 @@ export const amountSchema = z
   .refine((value) => compareMoney(value, '0.00') === 1, 'must be positive');
 
 export const accountCodeSchema = freeText(64).refine((value) => value.length > 0, 'required');
+
+/** A10: zero or more; 0.00 sends every approval of that role to the owner. */
+export const approvalLimitSchema = z
+  .string()
+  .regex(/^\d{1,16}(\.\d{1,2})?$/)
+  .transform((value) => toMoney(value));
+
+/** The owner's company setting (A10): every approving role in one set, no partial update, no extra key. */
+export const roleApprovalLimitsSchema = z.strictObject({
+  accountant: approvalLimitSchema,
+  treasurer: approvalLimitSchema,
+  storekeeper: approvalLimitSchema,
+  engineer: approvalLimitSchema,
+});
 
 export const VOUCHER_STATUSES = ['draft', 'posted', 'discarded'] as const;
 
@@ -896,7 +974,7 @@ export * from './schemas';
 - [ ] **Step 5: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/domain test && pnpm --filter @engaz/domain typecheck`
-Expected: `Test Files 7 passed`، `Tests 54 passed`، والـ typecheck نضيف.
+Expected: `Test Files 7 passed`، `Tests 57 passed` (38 + 19 في `schemas.test.ts`)، والـ typecheck نضيف (السطر `const typed: RoleApprovalLimits = ...` في الاختبار بيثبت إن الـ schema والنوع متطابقين).
 
 - [ ] **Step 6: Commit**
 
@@ -922,6 +1000,8 @@ git push
 - Consumes: الجداول الموجودة من M0.
 - Produces:
   - جداول Drizzle: `companies`، `users`، `userCredentials`، `refreshSessions`، `projects`، `userProjects`، `cashBoxes`، `warehouses`، `auditLog`.
+  - في `companies`: حدود الاعتماد لكل دور (A10) `approvalLimitAccountant`، `approvalLimitTreasurer`، `approvalLimitStorekeeper`، `approvalLimitEngineer` (`numeric(18,2)`) و`approvalLimitsSetAt`، والـ CHECK `companies_approval_limits_ck` (كلهم فاضيين أو كلهم متحطين وصفر أو أكتر). في `users`: `approvalLimit` بقى الحد الخاص الاختياري (`null` = حد الدور).
+  - في `refreshSessions`: `replacedBy` (الجلسة اللي جت بعدها، للسماح بإعادة التجديد جوه 60 ثانية، المراجعة I4).
   - `SYNCED_TABLES = ['companies','users','user_projects','projects','cash_boxes','warehouses','periods','payment_vouchers','journal_entries','journal_lines','audit_log']`.
   - `APP_ROLE = 'engaz_app'`، و`type Db`، و`type Tx`، و`withTenant<T>(db, companyId, fn: (tx: Tx) => Promise<T>): Promise<T>`، و`withAppRole<T>(db, fn): Promise<T>` من `@engaz/db`.
   - دوال SQL: `engaz_current_company()`، و`engaz_login_lookup(text) → (user_id uuid, company_id uuid)`، و`engaz_refresh_lookup(text) → (session_id uuid, company_id uuid)`.
@@ -987,7 +1067,7 @@ describe('schemas', () => {
 `packages/db/test/migrations.test.ts`:
 ```ts
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { auditLog, companies, createDb, migrateDb, projects, SYNCED_TABLES, users, withAppRole, withTenant, type Db } from '../src/index';
@@ -1078,6 +1158,24 @@ describe('row-level security', () => {
   });
 });
 
+describe('company settings (A10)', () => {
+  it('keeps the role approval limits all set or all empty, never negative', async () => {
+    await expect(db.update(companies).set({ approvalLimitAccountant: '100.00' }).where(eq(companies.id, A))).rejects.toSatisfy(failsWith('23514'));
+    await expect(
+      db
+        .update(companies)
+        .set({ approvalLimitAccountant: '-1.00', approvalLimitTreasurer: '0.00', approvalLimitStorekeeper: '0.00', approvalLimitEngineer: '0.00', approvalLimitsSetAt: new Date() })
+        .where(eq(companies.id, A)),
+    ).rejects.toSatisfy(failsWith('23514'));
+    await db
+      .update(companies)
+      .set({ approvalLimitAccountant: '100000.00', approvalLimitTreasurer: '0.00', approvalLimitStorekeeper: '0.00', approvalLimitEngineer: '0.00', approvalLimitsSetAt: new Date() })
+      .where(eq(companies.id, B));
+    const [row] = await db.select().from(companies).where(eq(companies.id, B));
+    expect(row?.approvalLimitAccountant).toBe('100000.00');
+  });
+});
+
 describe('PowerSync publication', () => {
   it('publishes exactly the synced tables', async () => {
     const result = await db.execute<{ tablename: string }>(sql`SELECT tablename FROM pg_publication_tables WHERE pubname = 'powersync'`);
@@ -1116,11 +1214,27 @@ export const SYNCED_TABLES = [
 
 وضيف في آخر الملف:
 ```ts
-export const companies = pgTable('companies', {
-  id: uuid('id').primaryKey(),
-  name: text('name').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const companies = pgTable(
+  'companies',
+  {
+    id: uuid('id').primaryKey(),
+    name: text('name').notNull(),
+    /** A10: the owner's limit per approving role. All null until the owner saves them; until then every non-owner is 0.00. */
+    approvalLimitAccountant: numeric('approval_limit_accountant', { precision: 18, scale: 2 }),
+    approvalLimitTreasurer: numeric('approval_limit_treasurer', { precision: 18, scale: 2 }),
+    approvalLimitStorekeeper: numeric('approval_limit_storekeeper', { precision: 18, scale: 2 }),
+    approvalLimitEngineer: numeric('approval_limit_engineer', { precision: 18, scale: 2 }),
+    approvalLimitsSetAt: timestamp('approval_limits_set_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // COALESCE: a NULL compared with >= is NULL, and a CHECK lets NULL through.
+    check(
+      'companies_approval_limits_ck',
+      sql`(${t.approvalLimitsSetAt} IS NULL AND num_nonnulls(${t.approvalLimitAccountant}, ${t.approvalLimitTreasurer}, ${t.approvalLimitStorekeeper}, ${t.approvalLimitEngineer}) = 0) OR (${t.approvalLimitsSetAt} IS NOT NULL AND COALESCE(${t.approvalLimitAccountant}, -1) >= 0 AND COALESCE(${t.approvalLimitTreasurer}, -1) >= 0 AND COALESCE(${t.approvalLimitStorekeeper}, -1) >= 0 AND COALESCE(${t.approvalLimitEngineer}, -1) >= 0)`,
+    ),
+  ],
+);
 
 export const users = pgTable(
   'users',
@@ -1133,6 +1247,7 @@ export const users = pgTable(
     role: text('role').notNull(),
     /** Kept equal to syncScopeFor(role) by the API and by users_sync_scope_ck; Sync Streams filter on it. */
     syncScope: text('sync_scope').notNull(),
+    /** A10: this user's own override; null = the role limit from companies. Never set for the owner or the auditor. */
     approvalLimit: numeric('approval_limit', { precision: 18, scale: 2 }),
     disabledAt: timestamp('disabled_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1170,6 +1285,8 @@ export const refreshSessions = pgTable(
     tokenHash: text('token_hash').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     rotatedAt: timestamp('rotated_at', { withTimezone: true }),
+    /** The session this one rotated into; a retry within 60 s swaps it while it is still unused (review I4). */
+    replacedBy: uuid('replaced_by'),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1258,7 +1375,7 @@ export const auditLog = pgTable(
 - [ ] **Step 5: ولّد migration 0002**
 
 Run: `pnpm --filter @engaz/db db:generate --name tenancy_auth`
-Expected: `packages/db/migrations/0002_tenancy_auth.sql` اتعمل، وفيه `CREATE TABLE` لـ `audit_log` و`cash_boxes` و`companies` و`projects` و`refresh_sessions` و`user_credentials` و`user_projects` و`users` و`warehouses`، والـ `CONSTRAINT ... CHECK` الخمسة، و`CREATE UNIQUE INDEX "users_email_uq" ON "users" USING btree (lower("email"))`. الأمر مابيسألش أي سؤال لأن مفيش أعمدة اتشالت.
+Expected: `packages/db/migrations/0002_tenancy_auth.sql` اتعمل، وفيه `CREATE TABLE` لـ `audit_log` و`cash_boxes` و`companies` و`projects` و`refresh_sessions` و`user_credentials` و`user_projects` و`users` و`warehouses`، والـ `CONSTRAINT ... CHECK` السبعة (`companies_approval_limits_ck`، `users_identifier_ck`، `users_role_ck`، `users_sync_scope_ck`، `cash_boxes_kind_ck`، `cash_boxes_owner_ck`، `warehouses_owner_ck`)، و`CREATE UNIQUE INDEX "users_email_uq" ON "users" USING btree (lower("email"))`. الأمر مابيسألش أي سؤال لأن مفيش أعمدة اتشالت.
 
 - [ ] **Step 6: اعمل migration 0003 (RLS) واكتب محتواها**
 
@@ -1268,6 +1385,8 @@ Expected: `packages/db/migrations/0003_rls.sql` فاضي، وسطر جديد ف�
 اكتب في `packages/db/migrations/0003_rls.sql` المحتوى ده بالظبط:
 ```sql
 -- The API runs every tenant query as this role (SET LOCAL ROLE engaz_app inside withTenant). It owns nothing and has no BYPASSRLS.
+-- Production (M1c): the API's login user needs GRANT engaz_app TO <api_user> for SET LOCAL ROLE, and the PowerSync
+-- replication user needs BYPASSRLS (or superuser), or its initial snapshot sees zero rows.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engaz_app') THEN
@@ -1407,7 +1526,16 @@ export async function migrateDb(db: Db): Promise<void> {
 
 في `packages/db/src/client-schema.ts` ضيف قبل `local_counters`:
 ```ts
-const companies = new Table({ name: column.text, created_at: column.text });
+/** Carries the owner's role approval limits (A10), so the device checks canApproveAmount offline. */
+const companies = new Table({
+  name: column.text,
+  approval_limit_accountant: column.text,
+  approval_limit_treasurer: column.text,
+  approval_limit_storekeeper: column.text,
+  approval_limit_engineer: column.text,
+  approval_limits_set_at: column.text,
+  created_at: column.text,
+});
 
 const users = new Table({
   company_id: column.text,
@@ -1491,7 +1619,7 @@ export const clientTables = {
 - [ ] **Step 9: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/db test && pnpm typecheck`
-Expected: `schema.test.ts` 2 passed، و`migrations.test.ts` 8 passed، والإجمالي `Tests 10 passed`. الـ typecheck نضيف في كل الحزم.
+Expected: `schema.test.ts` 2 passed، و`migrations.test.ts` 9 passed، والإجمالي `Tests 11 passed`. الـ typecheck نضيف في كل الحزم.
 
 - [ ] **Step 10: طبّق الـ migrations على dev**
 
@@ -1520,9 +1648,9 @@ git push
 **Interfaces:**
 - Consumes: `withTenant`، `Tx` (Task 4)، `QuarantineReason` (Task 3).
 - Produces:
-  - `interface ApiConfig { databaseUrl; host; port; trustProxy; jwtSecretB64Url; jwtAudience; accessTokenTtlSeconds; refreshTokenTtlDays; authRateLimitPerMinute; powersyncUrl; syncFileKeyHex; ingestLockTimeoutMs; devRoutes: { secret: string } | null }`. `syncFileKeyHex` من هنا ورايح هو المفتاح الرئيسي اللي بنشتق منه مفتاح كل جهاز (Task 6).
-  - `loadConfig(env)`: `host` افتراضي `127.0.0.1`، والـ dev routes مقفولة إلا لو `ENABLE_DEV_ROUTES=1` ومعاها `DEV_ROUTES_SECRET` طوله 32 حرف على الأقل، وممنوعة في `production`.
-  - `sqlState(error: unknown): string | null` من `apps/api/src/ingest/db-errors.ts`، و`classifyDbError` بيرجّع `id_conflict` لتصادم الـ primary key و`company_mismatch` لـ `42501`.
+  - `interface ApiConfig { databaseUrl; host; port; trustProxy: string[] | false; jwtSecretB64Url; jwtAudience; accessTokenTtlSeconds; refreshTokenTtlDays; authRateLimitPerMinute; powersyncUrl; syncFileKeyHex; ingestLockTimeoutMs; devRoutes: { secret: string } | null }`. `syncFileKeyHex` من هنا ورايح هو المفتاح الرئيسي اللي بنشتق منه مفتاح كل جهاز (Task 6).
+  - `loadConfig(env)`: `host` افتراضي `127.0.0.1`، والـ dev routes مقفولة إلا لو `ENABLE_DEV_ROUTES=1` ومعاها `DEV_ROUTES_SECRET` طوله 32 حرف على الأقل، وممنوعة في `production`. `TRUST_PROXY` لستة مفصولة بفاصلة من عناوين IP أو CIDR أو أسماء `proxy-addr` (`loopback`، `linklocal`، `uniquelocal`)، وأي قيمة تانية بترمي: `true` (الـ client بيكتب أول `X-Forwarded-For`) وعدد hops (Fastify 5.12 بيقفل على الأرقام ومابيصدّقش أي hop، فكل العملاء يبقوا IP واحد) (المراجعة I6).
+  - `sqlState(error: unknown): string | null` من `apps/api/src/ingest/db-errors.ts`، و`classifyDbError` بيرجّع `id_conflict` لتصادم الـ primary key، و`company_mismatch` لـ `42501` جاي من RLS بس؛ أي `42501` تاني (GRANT ناقص) مؤقت فبيرجّع `null` (المراجعة M11).
   - في `apps/api/test/helpers.ts`: `TEST_DEV_SECRET`، و`testConfig` بالشكل الجديد، و`startTestEnv` بـ Postgres فيه `wal_level=logical`.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
@@ -1547,6 +1675,14 @@ describe('loadConfig', () => {
     expect(cfg.accessTokenTtlSeconds).toBe(900);
     expect(cfg.refreshTokenTtlDays).toBe(30);
     expect(cfg.authRateLimitPerMinute).toBe(10);
+    expect(cfg.trustProxy).toBe(false);
+  });
+
+  it('parses TRUST_PROXY as proxy addresses only, never trust-everything or a hop count (review I6)', () => {
+    expect(loadConfig({ ...base, TRUST_PROXY: 'uniquelocal' }).trustProxy).toEqual(['uniquelocal']);
+    expect(loadConfig({ ...base, TRUST_PROXY: '2001:db8::1, 2001:db8:1::/48' }).trustProxy).toEqual(['2001:db8::1', '2001:db8:1::/48']);
+    expect(() => loadConfig({ ...base, TRUST_PROXY: 'true' })).toThrow('TRUST_PROXY');
+    expect(() => loadConfig({ ...base, TRUST_PROXY: '1' })).toThrow('TRUST_PROXY');
   });
 
   it('keeps dev routes off when only a secret is set', () => {
@@ -1583,7 +1719,11 @@ describe('loadConfig', () => {
     expect(classifyDbError({ code: '23505', constraint: 'payment_vouchers_company_doc_number_uq' })).toBe('duplicate_number');
   });
   it('maps an RLS violation to company_mismatch', () => {
-    expect(classifyDbError({ code: '42501' })).toBe('company_mismatch');
+    const rls = { code: '42501', message: 'new row violates row-level security policy for table "payment_vouchers"' };
+    expect(classifyDbError({ message: 'Failed query: insert into "payment_vouchers"', cause: rls })).toBe('company_mismatch');
+  });
+  it('treats any other 42501 as transient, so a missing GRANT answers 5xx (review M11)', () => {
+    expect(classifyDbError({ code: '42501', message: 'permission denied for table payment_vouchers' })).toBeNull();
   });
 ```
 
@@ -1635,11 +1775,14 @@ Expected: FAIL. `config.test.ts` بـ `expected '0.0.0.0'`… أو `cfg.host` un
 - [ ] **Step 3: اكتب `apps/api/src/config.ts`**
 
 ```ts
+import { isIP } from 'node:net';
+
 export interface ApiConfig {
   databaseUrl: string;
   host: string;
   port: number;
-  trustProxy: boolean;
+  /** The proxy addresses Fastify trusts; false = no proxy. Never true and never a hop count (review I6). */
+  trustProxy: string[] | false;
   jwtSecretB64Url: string;
   jwtAudience: string;
   accessTokenTtlSeconds: number;
@@ -1651,6 +1794,30 @@ export interface ApiConfig {
   ingestLockTimeoutMs: number;
   /** null = /api/dev/* not registered. */
   devRoutes: { secret: string } | null;
+}
+
+/** Names proxy-addr understands: 127.0.0.0/8 + ::1, 169.254.0.0/16 + fe80::/10, and the private ranges + fc00::/7. */
+const PROXY_RANGE_NAMES = new Set(['loopback', 'linklocal', 'uniquelocal']);
+
+/**
+ * Review I6: "trust every hop" (true) makes request.ip the left-most X-Forwarded-For value, which the client writes,
+ * so the per-IP rate limit (A2) would not hold. A hop count does not help either: Fastify 5.12 fails closed on a
+ * number and trusts no hop, so every client would share the proxy's address. Only explicit addresses: staging uses
+ * `uniquelocal` (the nginx on the host reaches the container from the Docker bridge, a private address).
+ */
+function parseTrustProxy(raw: string | undefined): string[] | false {
+  if (raw === undefined || raw.trim() === '') return false;
+  const entries = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+  const valid = entries.every((entry) => {
+    if (PROXY_RANGE_NAMES.has(entry)) return true;
+    const [address = '', bits, extra] = entry.split('/');
+    return extra === undefined && isIP(address) !== 0 && (bits === undefined || /^\d{1,3}$/.test(bits));
+  });
+  if (!valid) throw new Error('TRUST_PROXY must list proxy IPs, CIDRs or loopback/linklocal/uniquelocal (never true, never a hop count)');
+  return entries;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -1684,7 +1851,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     databaseUrl: required('DATABASE_URL'),
     host: env.API_HOST || '127.0.0.1',
     port: positiveInt('API_PORT', 3000),
-    trustProxy: env.TRUST_PROXY === '1',
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
     jwtSecretB64Url,
     jwtAudience: env.JWT_AUDIENCE || 'engaz-dev',
     accessTokenTtlSeconds: positiveInt('ACCESS_TOKEN_TTL_SECONDS', 900),
@@ -1855,12 +2022,24 @@ export function sqlState(error: unknown): string | null {
   return pgField(error, 'code');
 }
 
+/** True when any error in the cause chain is Postgres refusing a row under row-level security. */
+function isRlsRefusal(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 10 && typeof current === 'object' && current !== null; depth += 1) {
+    const message = (current as { message?: unknown }).message;
+    if (typeof message === 'string' && message.includes('row-level security')) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** Maps a permanent database error (bad data) to a quarantine reason; null means transient, so rethrow. */
 export function classifyDbError(error: unknown): QuarantineReason | null {
   const code = sqlState(error);
   if (code === null) return null;
   if (code === '23505') return pgField(error, 'constraint')?.endsWith('_pkey') ? 'id_conflict' : 'duplicate_number';
-  if (code === '42501') return 'company_mismatch';
+  // Review M11: only an RLS refusal means another company's row. A missing GRANT is a server fault: 5xx, the device retries.
+  if (code === '42501') return isRlsRefusal(error) ? 'company_mismatch' : null;
   if (code.startsWith('22') || code.startsWith('23')) return 'invalid_payload';
   return null;
 }
@@ -1939,7 +2118,9 @@ DEV_ROUTES_SECRET=
       NODE_ENV: staging
       API_HOST: 0.0.0.0
       API_PORT: "3000"
-      TRUST_PROXY: "1"
+      # The nginx on the host reaches this container from the Docker bridge (a private address). It must take the
+      # client address from CF-Connecting-IP (real_ip) and append it to X-Forwarded-For; that nginx side is M1c (review I6).
+      TRUST_PROXY: "uniquelocal"
       DATABASE_URL: postgres://${PG_USER:?PG_USER must be set in infra/staging/.env}:${PG_PASSWORD:?PG_PASSWORD must be set in infra/staging/.env}@pg-db:5432/${PG_DB:?PG_DB must be set in infra/staging/.env}
       PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL:?PS_JWT_SECRET_B64URL must be set in infra/staging/.env}
       JWT_AUDIENCE: engaz-dev
@@ -1950,7 +2131,7 @@ DEV_ROUTES_SECRET=
 - [ ] **Step 7: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/api test && pnpm --filter @engaz/api typecheck`
-Expected: كل ملفات الـ API PASS (منها `config.test.ts` 6 passed)، والـ typecheck نضيف. لو `infra/dev/.env` المحلي فيه `DEV_ROUTES_SECRET` وconverge القديم لسه بيستخدمه، ضيف `ENABLE_DEV_ROUTES=1` وخلي السر 32 حرف أو أكتر (converge هيتكتب من جديد في Task 19).
+Expected: كل ملفات الـ API PASS (منها `config.test.ts` 7 passed)، والـ typecheck نضيف. لو `infra/dev/.env` المحلي فيه `DEV_ROUTES_SECRET` وconverge القديم لسه بيستخدمه، ضيف `ENABLE_DEV_ROUTES=1` وخلي السر 32 حرف أو أكتر (converge هيتكتب من جديد في Task 19).
 
 - [ ] **Step 8: Commit**
 
@@ -1976,6 +2157,7 @@ git push
 - Consumes: `fromHex`، `toHex` (M0).
 - Produces:
   - `deriveDeviceSyncKey(masterKeyHex: string, companyId: string, deviceId: string): string` (HKDF-SHA256، 32 بايت hex).
+  - `deriveDeviceEscrowKey(masterKeyHex, companyId, deviceId): string`: مفتاح الـ escrow لداتابيز الويب (HKDF بـ salt تاني `engaz-db-escrow-v1`، A5/C2). السيرفر مابيخزنش حاجة جديدة، وبيطلّعه في رد الدخول بالباسورد بس (Task 8).
   - `interface SyncFileHeader { companyId: string; deviceId: string }`، و`interface SyncFilePayload extends SyncFileHeader { v: 2; exportedAt: string; ops: CrudOp[] }`.
   - `encryptSyncFile(payload, deviceKeyHex): string`، و`readSyncFileHeader(fileText): SyncFileHeader`، و`decryptSyncFile(fileText, deviceKeyHex): SyncFilePayload`، و`class InvalidSyncFileError`.
   - `/api/devices/register` بيرجّع `syncFileKeyHex` الخاص بالجهاز ده بس.
@@ -1990,7 +2172,7 @@ Expected: `packages/sync/package.json` فيه `"@noble/hashes": "^2.4.0"`.
 `packages/sync/src/keys.test.ts`:
 ```ts
 import { describe, expect, it } from 'vitest';
-import { deriveDeviceSyncKey } from './keys';
+import { deriveDeviceEscrowKey, deriveDeviceSyncKey } from './keys';
 
 const master = 'ab'.repeat(32);
 const company = '00000000-0000-4000-8000-000000000001';
@@ -2009,6 +2191,16 @@ describe('deriveDeviceSyncKey', () => {
     expect(() => deriveDeviceSyncKey('ab', company, device)).toThrow();
     expect(() => deriveDeviceSyncKey(master, 'not-a-uuid', device)).toThrow();
     expect(() => deriveDeviceSyncKey(master, company, device.toUpperCase())).toThrow();
+  });
+});
+
+describe('deriveDeviceEscrowKey (A5, C2)', () => {
+  it('derives a stable per-device escrow key that differs from the sync-file key (golden value)', () => {
+    const escrow = deriveDeviceEscrowKey(master, company, device);
+    expect(escrow).toBe('d7ec705ae2b267d878aa16eda8dad290bee73561a3caa2088d5c1ec32b567e08');
+    expect(escrow).not.toBe(deriveDeviceSyncKey(master, company, device));
+    expect(deriveDeviceEscrowKey(master, company, '0193a0c4-0000-7000-8000-0000000000d2')).not.toBe(escrow);
+    expect(() => deriveDeviceEscrowKey(master, company, device.toUpperCase())).toThrow();
   });
 });
 ```
@@ -2097,11 +2289,23 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * Per-device sync-file key = HKDF-SHA256(master, salt "engaz-sync-file-v2", info "<company>:<device>").
  * The server keeps only the master key and re-derives this on import; a leaked device key forges files for that device only.
  */
-export function deriveDeviceSyncKey(masterKeyHex: string, companyId: string, deviceId: string): string {
+function deriveDeviceKey(masterKeyHex: string, salt: string, companyId: string, deviceId: string): string {
   const master = fromHex(masterKeyHex);
   if (master.length !== 32) throw new Error('Sync file master key must be 32 bytes');
   if (!UUID.test(companyId) || !UUID.test(deviceId)) throw new Error('companyId and deviceId must be lowercase UUIDs');
-  return toHex(hkdf(sha256, master, encoder.encode('engaz-sync-file-v2'), encoder.encode(`${companyId}:${deviceId}`), 32));
+  return toHex(hkdf(sha256, master, encoder.encode(salt), encoder.encode(`${companyId}:${deviceId}`), 32));
+}
+
+export function deriveDeviceSyncKey(masterKeyHex: string, companyId: string, deviceId: string): string {
+  return deriveDeviceKey(masterKeyHex, 'engaz-sync-file-v2', companyId, deviceId);
+}
+
+/**
+ * A5 + C2: the key behind the second copy of a web device's database key. Derived like the sync-file key under its
+ * own salt, so the server stores nothing new; it is handed out only in a password-login response for that device.
+ */
+export function deriveDeviceEscrowKey(masterKeyHex: string, companyId: string, deviceId: string): string {
+  return deriveDeviceKey(masterKeyHex, 'engaz-db-escrow-v1', companyId, deviceId);
 }
 ```
 
@@ -2334,7 +2538,7 @@ function fileFor(ops: CrudOp[], keyHex = device.syncFileKeyHex, deviceId = devic
 - [ ] **Step 7: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/sync test && pnpm --filter @engaz/data test && pnpm --filter @engaz/api test && pnpm typecheck`
-Expected: sync `Tests 10 passed` (ملفين)، data `Tests 12 passed`، كل اختبارات الـ API PASS، والـ typecheck نضيف.
+Expected: sync `Tests 11 passed` (ملفين: `keys.test.ts` 3 و`sync-file.test.ts` 8)، data `Tests 12 passed`، كل اختبارات الـ API PASS، والـ typecheck نضيف.
 
 - [ ] **Step 8: Commit**
 
@@ -2451,6 +2655,28 @@ describe('access tokens', () => {
   it('rejects a token signed with another secret', async () => {
     const forged = await sign({ ...claims }, new TextEncoder().encode('x'.repeat(32)));
     await expect(verifyAccessToken(testConfig, forged)).rejects.toThrow();
+  });
+
+  // Ported from the M0 devices.test.ts, which Task 8 deletes (review M7).
+  it('rejects a token for another audience', async () => {
+    const other = await new SignJWT({ ...claims })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(claims.sub)
+      .setAudience('someone-else')
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(base64url.decode(testConfig.jwtSecretB64Url));
+    await expect(verifyAccessToken(testConfig, other)).rejects.toThrow();
+  });
+
+  it('rejects a token without exp', async () => {
+    const forever = await new SignJWT({ ...claims })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(claims.sub)
+      .setAudience('engaz-dev')
+      .setIssuedAt()
+      .sign(base64url.decode(testConfig.jwtSecretB64Url));
+    await expect(verifyAccessToken(testConfig, forever)).rejects.toThrow();
   });
 });
 
@@ -2573,7 +2799,7 @@ export function hashRefreshToken(token: string): string {
 - [ ] **Step 5: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/api test -- passwords tokens && pnpm --filter @engaz/api typecheck`
-Expected: `passwords.test.ts` 4 passed، و`tokens.test.ts` 6 passed، والـ typecheck نضيف.
+Expected: `passwords.test.ts` 4 passed، و`tokens.test.ts` 8 passed، والـ typecheck نضيف.
 
 - [ ] **Step 6: Commit**
 
@@ -2598,14 +2824,14 @@ git push
 - Modify: `apps/api/test/helpers.ts`، `apps/api/test/ingest.test.ts`، `apps/api/test/sync-import.test.ts`
 
 **Interfaces:**
-- Consumes: `withTenant`، `withAppRole`، الجداول (Task 4)، `hashPassword`، `verifyPassword`، `verifyDummyPassword`، `issueAccessToken`، `verifyAccessToken`، `newRefreshToken`، `hashRefreshToken`، `AccessClaims` (Task 7)، `deriveDeviceSyncKey` (Task 6)، `Principal`، `can`، `Permission` (Task 2).
+- Consumes: `withTenant`، `withAppRole`، الجداول (Task 4)، `hashPassword`، `verifyPassword`، `verifyDummyPassword`، `issueAccessToken`، `verifyAccessToken`، `newRefreshToken`، `hashRefreshToken`، `AccessClaims` (Task 7)، `deriveDeviceSyncKey`، `deriveDeviceEscrowKey` (Task 6)، `Principal`، `can`، `Permission`، `effectiveApprovalLimit`، `RoleApprovalLimits` (Task 2).
 - Produces:
   - `devices.ts`: `interface DeviceRecord { id; companyId; userId; kind: DeviceKind; code; revokedAt: Date | null; wipeRequested: boolean }`، و`registerDevice(tx, { companyId, userId, kind }): Promise<DeviceRecord>`، و`loadDevice(tx, deviceId): Promise<DeviceRecord | null>`، و`touchDevice(tx, deviceId)`، و`loadActiveDevice(db, companyId, deviceId)` (لحد Task 11).
-  - `principal.ts`: `interface UserProfile { id; companyId; displayName; role: Role; approvalLimit: string | null; projectIds: string[]; disabled: boolean }`، و`loadUserProfile(tx, userId)`، و`principalFor(profile, deviceId): Principal`، و`interface PublicUser`، و`publicUser(profile)`.
+  - `principal.ts`: `interface UserProfile { id; companyId; displayName; role: Role; approvalLimit: string | null; projectIds: string[]; disabled: boolean }` (`approvalLimit` هو الحد الفعلي، A10)، و`loadRoleApprovalLimits(tx, companyId): Promise<RoleApprovalLimits | null>`، و`loadUserProfile(tx, userId)`، و`principalFor(profile, deviceId): Principal`، و`interface PublicUser`، و`publicUser(profile)`.
   - `audit.ts`: `interface ServerAuditEntry`، و`writeAudit(tx, entry): Promise<void>`.
   - `auth/guard.ts`: `requireAuth(request, cfg): Promise<AccessClaims>`، و`requirePermission(claims, permission): void` (بيرمي `403 forbidden`).
-  - `auth/sessions.ts`: `MAX_FAILED_LOGINS = 5`، و`LOCKOUT_MINUTES = 15`، و`login(db, cfg, input, now?)`، و`refresh(db, cfg, input, now?)`، و`logout(db, input, now?)`.
-  - المسارات: `POST /api/auth/login`، و`POST /api/auth/refresh`، و`POST /api/auth/logout`، و`POST /api/dev/token` (`{ companyId, deviceId }`، لجهاز موجود بس).
+  - `auth/sessions.ts`: `MAX_FAILED_LOGINS = 5`، و`LOCKOUT_MINUTES = 15`، و`REFRESH_RETRY_GRACE_MS = 60_000`، و`LoginResult` (فيه `dbKeyEscrowHex`)، و`login(db, cfg, input, now?)` (قراءة قصيرة، argon2 من غير transaction مفتوحة، وعداد المحاولات بـ `UPDATE` ذري)، و`refresh(db, cfg, input, now?)` (إعادة جوه 60 ثانية = توكن جديد، بعدها = سرقة)، و`logout(db, input, now?)`.
+  - المسارات: `POST /api/auth/login` (الرد فيه `dbKeyEscrowHex`، و`403 device_revoked` من غير مسح فيه `dbKeyEscrowHex` كمان عشان البيانات تتفتح وتتصدّر)، و`POST /api/auth/refresh` (من غير `dbKeyEscrowHex`)، و`POST /api/auth/logout`، و`POST /api/dev/token` (`{ companyId, deviceId }`، لجهاز موجود بس).
   - في helpers: `TEST_PASSWORD`، و`seedTestCompany(db, companyId?)`، و`SeededCompany`، و`loginAs(app, seeded, role, kind?)`، و`TestSession`، و`addCashBox(db, session, options?)`.
 
 ملاحظة: من الـ Task دي التطبيق التجريبي وconverge القديم مابيشتغلوش (كانوا بيستخدموا `/api/devices/register` والتوكن القديم)، ودي حاجة متوقعة. بيتكتبوا من جديد في Task 19 (converge) وTask 20 (التطبيق).
@@ -2676,7 +2902,7 @@ import {
   users as usersTable,
   type Db,
 } from '@engaz/db';
-import { DEFAULT_APPROVAL_LIMIT, DEV_COMPANY_ID, newId, ROLES, syncScopeFor, type CashBoxKind, type DeviceKind, type Role } from '@engaz/domain';
+import { DEV_COMPANY_ID, newId, ROLES, syncScopeFor, type CashBoxKind, type DeviceKind, type Role } from '@engaz/domain';
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { buildApp } from '../src/app';
@@ -2738,7 +2964,10 @@ export interface SeededCompany {
 
 let passwordHash: Promise<string> | undefined;
 
-/** One user per role (password TEST_PASSWORD), two projects, and the engineer scoped to p1. Runs as the superuser. */
+/**
+ * One user per role (password TEST_PASSWORD), two projects, and the engineer scoped to p1. Runs as the superuser.
+ * No user has an approval override and the company has no role limits yet (A10), so every non-owner starts at 0.00.
+ */
 export async function seedTestCompany(db: Db, companyId: string = DEV_COMPANY_ID): Promise<SeededCompany> {
   passwordHash ??= hashPassword(TEST_PASSWORD);
   const hash = await passwordHash;
@@ -2762,7 +2991,7 @@ export async function seedTestCompany(db: Db, companyId: string = DEV_COMPANY_ID
       displayName: role,
       role,
       syncScope: syncScopeFor(role),
-      approvalLimit: DEFAULT_APPROVAL_LIMIT[role],
+      approvalLimit: null,
     });
     await db.insert(userCredentials).values({ userId: id, companyId, passwordHash: hash });
   }
@@ -2835,10 +3064,10 @@ export async function addCashBox(
 import { and, eq } from 'drizzle-orm';
 import { createDb, auditLog, devices, refreshSessions, userCredentials, users } from '@engaz/db';
 import { newId } from '@engaz/domain';
-import { deriveDeviceSyncKey } from '@engaz/sync';
+import { deriveDeviceEscrowKey, deriveDeviceSyncKey } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app';
-import { verifyAccessToken } from '../src/auth/tokens';
+import { hashRefreshToken, verifyAccessToken } from '../src/auth/tokens';
 import { seedTestCompany, startTestEnv, TEST_DEV_SECRET, TEST_PASSWORD, testConfig, type SeededCompany, type TestEnv } from './helpers';
 
 let env: TestEnv;
@@ -2867,6 +3096,7 @@ interface LoginBody {
   user: { id: string; companyId: string; role: string; projectIds: string[]; approvalLimit: string | null };
   device: { id: string; code: string };
   syncFileKeyHex: string;
+  dbKeyEscrowHex: string;
 }
 
 async function loggedIn(identifier: string, kind: Kind = 'mobile'): Promise<LoginBody> {
@@ -2897,11 +3127,13 @@ describe('basics', () => {
 });
 
 describe('login', () => {
-  it('logs in by email in any case and returns tokens, profile, device and its sync key', async () => {
+  it('logs in by email in any case and returns tokens, profile, device, its sync key and its escrow key', async () => {
     const body = await loggedIn(seeded.emails.engineer.toUpperCase());
     expect(body.user).toMatchObject({ id: seeded.users.engineer, role: 'engineer', projectIds: [seeded.projects.p1], approvalLimit: '0.00' });
     expect(body.device.code).toMatch(/^M\d{2,}$/);
     expect(body.syncFileKeyHex).toBe(deriveDeviceSyncKey(testConfig.syncFileKeyHex, seeded.companyId, body.device.id));
+    expect(body.dbKeyEscrowHex).toBe(deriveDeviceEscrowKey(testConfig.syncFileKeyHex, seeded.companyId, body.device.id));
+    expect(body.dbKeyEscrowHex).not.toBe(body.syncFileKeyHex);
     expect(await verifyAccessToken(testConfig, body.accessToken)).toEqual({
       sub: seeded.users.engineer,
       company_id: seeded.companyId,
@@ -2930,6 +3162,14 @@ describe('login', () => {
     expect((await login(company.emails.treasurer)).statusCode).toBe(429);
     await env.db.update(userCredentials).set({ lockedUntil: new Date(Date.now() - 1000) }).where(eq(userCredentials.userId, company.users.treasurer));
     expect((await login(company.emails.treasurer)).statusCode).toBe(200);
+  });
+
+  it('counts parallel wrong passwords one by one, so the lock still comes (review I5)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    await Promise.all(Array.from({ length: 10 }, () => login(company.emails.storekeeper, 'wrong-password')));
+    const [credential] = await env.db.select().from(userCredentials).where(eq(userCredentials.userId, company.users.storekeeper));
+    expect(credential?.lockedUntil?.getTime() ?? 0).toBeGreaterThan(Date.now());
+    expect((await login(company.emails.storekeeper)).statusCode).toBe(429);
   });
 
   it('refuses a disabled user', async () => {
@@ -2986,11 +3226,28 @@ describe('refresh (A3)', () => {
     const next = response.json() as LoginBody;
     expect(next.refreshToken).not.toBe(body.refreshToken);
     expect((await verifyAccessToken(testConfig, next.accessToken)).device_id).toBe(body.device.id);
+    // The escrow key leaves the server only after a password login (A5).
+    expect(next).not.toHaveProperty('dbKeyEscrowHex');
   });
 
-  it('treats a reused refresh token as theft and ends every session of the device', async () => {
+  it('answers a retried refresh within 60 s with fresh tokens and keeps the device usable (review I4)', async () => {
+    const body = await loggedIn(seeded.emails.treasurer);
+    const first = await refresh(body.refreshToken, body.device.id);
+    const retry = await refresh(body.refreshToken, body.device.id);
+    expect([first.statusCode, retry.statusCode]).toEqual([200, 200]);
+    const latest = retry.json() as LoginBody;
+    expect((await refresh(latest.refreshToken, body.device.id)).statusCode).toBe(200);
+    // The answer that got lost was replaced, so its token no longer works; that alone is not theft.
+    expect((await refresh((first.json() as LoginBody).refreshToken, body.device.id)).statusCode).toBe(401);
+  });
+
+  it('treats a refresh token reused after 60 s as theft and ends every session of the device (A3)', async () => {
     const body = await loggedIn(seeded.emails.treasurer);
     const next = (await refresh(body.refreshToken, body.device.id)).json() as LoginBody;
+    await env.db
+      .update(refreshSessions)
+      .set({ rotatedAt: new Date(Date.now() - 61_000) })
+      .where(eq(refreshSessions.tokenHash, hashRefreshToken(body.refreshToken)));
     const reused = await refresh(body.refreshToken, body.device.id);
     expect(reused.statusCode).toBe(401);
     expect(reused.json()).toEqual({ error: 'invalid_refresh' });
@@ -3027,13 +3284,17 @@ describe('refresh (A3)', () => {
 });
 
 describe('logout (A7)', () => {
-  it('ends the session and retires the device', async () => {
+  it('ends the session and retires the device, and its data can still be opened after a password login', async () => {
     const body = await loggedIn(seeded.emails.owner, 'web');
     const response = await env.app.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken: body.refreshToken, deviceId: body.device.id } });
     expect(response.statusCode).toBe(204);
     const [device] = await env.db.select().from(devices).where(eq(devices.id, body.device.id));
     expect(device?.revokedReason).toBe('signed_out');
     expect((await refresh(body.refreshToken, body.device.id)).json()).toEqual({ error: 'device_revoked', wipe: false });
+    // C2 + C3: revoked without wipe, so a correct password still gets the escrow key and the local work can be exported.
+    const again = await login(seeded.emails.owner, TEST_PASSWORD, { kind: 'web', deviceId: body.device.id });
+    expect(again.statusCode).toBe(403);
+    expect(again.json()).toEqual({ error: 'device_revoked', wipe: false, dbKeyEscrowHex: body.dbKeyEscrowHex });
   });
 });
 
@@ -3044,6 +3305,25 @@ describe('rate limit (A2)', () => {
     const statuses: number[] = [];
     for (let i = 0; i < 4; i += 1) {
       statuses.push((await app.inject({ method: 'POST', url: '/api/auth/login', payload: { identifier: 'x@engaz.test', password: 'nope-nope-1', device: { kind: 'web' } } })).statusCode);
+    }
+    expect(statuses).toEqual([401, 401, 401, 429]);
+    await app.close();
+  });
+
+  it('keys the limit on the address the trusted proxy saw, not on a spoofed X-Forwarded-For (review I6)', async () => {
+    // inject() connects from 127.0.0.1, so 'loopback' plays the trusted proxy in front.
+    const app = buildApp({ db: env.db, cfg: { ...testConfig, authRateLimitPerMinute: 3, trustProxy: ['loopback'] } });
+    await app.ready();
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        // The client writes the first entry; the proxy in front appends the address it really saw.
+        headers: { 'x-forwarded-for': `2001:db8::${i + 1}, 2001:db8::77` },
+        payload: { identifier: 'x@engaz.test', password: 'nope-nope-1', device: { kind: 'web' } },
+      });
+      statuses.push(response.statusCode);
     }
     expect(statuses).toEqual([401, 401, 401, 429]);
     await app.close();
@@ -3144,14 +3424,15 @@ export async function loadActiveDevice(db: Db, companyId: string, deviceId: stri
 `apps/api/src/principal.ts`:
 ```ts
 import { eq } from 'drizzle-orm';
-import { userProjects, users, type Tx } from '@engaz/db';
-import { isRole, type Principal, type Role } from '@engaz/domain';
+import { companies, userProjects, users, type Tx } from '@engaz/db';
+import { effectiveApprovalLimit, isRole, type Principal, type Role, type RoleApprovalLimits } from '@engaz/domain';
 
 export interface UserProfile {
   id: string;
   companyId: string;
   displayName: string;
   role: Role;
+  /** A10: the limit that applies now (override ?? role limit, 0.00 until the owner saves the limits; null = owner). */
   approvalLimit: string | null;
   projectIds: string[];
   disabled: boolean;
@@ -3166,17 +3447,37 @@ export interface PublicUser {
   projectIds: string[];
 }
 
+/** A10: the owner's role limits for this company, or null while the owner has not saved them. */
+export async function loadRoleApprovalLimits(tx: Tx, companyId: string): Promise<RoleApprovalLimits | null> {
+  const [company] = await tx
+    .select({
+      accountant: companies.approvalLimitAccountant,
+      treasurer: companies.approvalLimitTreasurer,
+      storekeeper: companies.approvalLimitStorekeeper,
+      engineer: companies.approvalLimitEngineer,
+      setAt: companies.approvalLimitsSetAt,
+    })
+    .from(companies)
+    .where(eq(companies.id, companyId))
+    .limit(1);
+  if (!company || company.setAt === null) return null;
+  const { accountant, treasurer, storekeeper, engineer } = company;
+  if (accountant === null || treasurer === null || storekeeper === null || engineer === null) return null;
+  return { accountant, treasurer, storekeeper, engineer };
+}
+
 /** The server's current view of a user: role, limit and project scope (A9) as stored now, not as the token claims. */
 export async function loadUserProfile(tx: Tx, userId: string): Promise<UserProfile | null> {
   const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user || !isRole(user.role)) return null;
   const links = await tx.select({ projectId: userProjects.projectId }).from(userProjects).where(eq(userProjects.userId, userId));
+  const roleLimits = await loadRoleApprovalLimits(tx, user.companyId);
   return {
     id: user.id,
     companyId: user.companyId,
     displayName: user.displayName,
     role: user.role,
-    approvalLimit: user.approvalLimit,
+    approvalLimit: effectiveApprovalLimit(user.role, user.approvalLimit, roleLimits),
     projectIds: links.map((link) => link.projectId).sort(),
     disabled: user.disabledAt !== null,
   };
@@ -3266,10 +3567,10 @@ export function requirePermission(claims: AccessClaims, permission: Permission):
 
 `apps/api/src/auth/sessions.ts`:
 ```ts
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import { devices, refreshSessions, userCredentials, withAppRole, withTenant, type Db, type Tx } from '@engaz/db';
 import { newId, type DeviceKind } from '@engaz/domain';
-import { deriveDeviceSyncKey } from '@engaz/sync';
+import { deriveDeviceEscrowKey, deriveDeviceSyncKey } from '@engaz/sync';
 import { writeAudit } from '../audit';
 import type { ApiConfig } from '../config';
 import { loadDevice, registerDevice, touchDevice, type DeviceRecord } from '../devices';
@@ -3279,6 +3580,8 @@ import { hashRefreshToken, issueAccessToken, newRefreshToken } from './tokens';
 
 export const MAX_FAILED_LOGINS = 5;
 export const LOCKOUT_MINUTES = 15;
+/** Review I4: a rotated refresh token used again within this window is a retry (lost response, second tab), not theft. */
+export const REFRESH_RETRY_GRACE_MS = 60_000;
 
 export interface SessionTokens {
   accessToken: string;
@@ -3291,13 +3594,16 @@ export interface LoginResult extends SessionTokens {
   user: PublicUser;
   device: { id: string; code: string };
   syncFileKeyHex: string;
+  /** A5 + C2: unwraps the escrow copy of a web device's database key. Only a password login hands it out. */
+  dbKeyEscrowHex: string;
 }
 
 export type LoginOutcome =
   | { kind: 'ok'; result: LoginResult }
   | { kind: 'invalid' }
   | { kind: 'locked'; retryAfterSeconds: number }
-  | { kind: 'device_revoked'; wipe: boolean }
+  // dbKeyEscrowHex only without wipe: the password is proven, so the user can still open and export the local work (C2, C3).
+  | { kind: 'device_revoked'; wipe: boolean; dbKeyEscrowHex?: string }
   | { kind: 'device_unknown' };
 
 export type RefreshOutcome =
@@ -3306,11 +3612,14 @@ export type RefreshOutcome =
   | { kind: 'device_revoked'; wipe: boolean }
   | { kind: 'user_disabled' };
 
-async function startSession(tx: Tx, cfg: ApiConfig, profile: UserProfile, deviceId: string, now: Date): Promise<SessionTokens> {
+type RefreshSession = typeof refreshSessions.$inferSelect;
+
+async function startSession(tx: Tx, cfg: ApiConfig, profile: UserProfile, deviceId: string, now: Date): Promise<{ sessionId: string; tokens: SessionTokens }> {
+  const sessionId = newId();
   const refreshToken = newRefreshToken();
   const refreshExpiresAt = new Date(now.getTime() + cfg.refreshTokenTtlDays * 86_400_000);
   await tx.insert(refreshSessions).values({
-    id: newId(),
+    id: sessionId,
     companyId: profile.companyId,
     userId: profile.id,
     deviceId,
@@ -3323,11 +3632,18 @@ async function startSession(tx: Tx, cfg: ApiConfig, profile: UserProfile, device
     now,
   );
   await touchDevice(tx, deviceId);
-  return { accessToken: access.token, accessExpiresAt: access.expiresAt.toISOString(), refreshToken, refreshExpiresAt: refreshExpiresAt.toISOString() };
+  return {
+    sessionId,
+    tokens: { accessToken: access.token, accessExpiresAt: access.expiresAt.toISOString(), refreshToken, refreshExpiresAt: refreshExpiresAt.toISOString() },
+  };
 }
 
 async function revokeDeviceSessions(tx: Tx, deviceId: string, now: Date): Promise<void> {
   await tx.update(refreshSessions).set({ revokedAt: now }).where(and(eq(refreshSessions.deviceId, deviceId), isNull(refreshSessions.revokedAt)));
+}
+
+function retryAfterSeconds(lockedUntil: Date, now: Date): number {
+  return Math.ceil((lockedUntil.getTime() - now.getTime()) / 1000);
 }
 
 export async function login(
@@ -3344,37 +3660,57 @@ export async function login(
     await verifyDummyPassword(input.password);
     return { kind: 'invalid' };
   }
+  // Review M6: a short read, then argon2 with no transaction open, so a burst of logins cannot hold the whole pool.
+  const { credential, profile } = await withTenant(db, found.company_id, async (tx) => {
+    const [row] = await tx.select().from(userCredentials).where(eq(userCredentials.userId, found.user_id)).limit(1);
+    return { credential: row ?? null, profile: await loadUserProfile(tx, found.user_id) };
+  });
+  if (!credential || !profile || profile.disabled) {
+    await verifyDummyPassword(input.password);
+    return { kind: 'invalid' };
+  }
+  if (credential.lockedUntil && credential.lockedUntil > now) {
+    return { kind: 'locked', retryAfterSeconds: retryAfterSeconds(credential.lockedUntil, now) };
+  }
+  const passwordOk = await verifyPassword(credential.passwordHash, input.password);
+
   return withTenant(db, found.company_id, async (tx): Promise<LoginOutcome> => {
-    const [credential] = await tx.select().from(userCredentials).where(eq(userCredentials.userId, found.user_id)).limit(1);
-    const profile = await loadUserProfile(tx, found.user_id);
-    if (!credential || !profile || profile.disabled) {
-      await verifyDummyPassword(input.password);
-      return { kind: 'invalid' };
-    }
-    if (credential.lockedUntil && credential.lockedUntil > now) {
-      return { kind: 'locked', retryAfterSeconds: Math.ceil((credential.lockedUntil.getTime() - now.getTime()) / 1000) };
-    }
-    if (!(await verifyPassword(credential.passwordHash, input.password))) {
-      const failed = credential.failedAttempts + 1;
-      const lock = failed >= MAX_FAILED_LOGINS;
-      await tx
+    if (!passwordOk) {
+      // Review I5: one atomic UPDATE per wrong guess, so parallel guesses each count and the fifth always locks (A2).
+      const lockUntil = new Date(now.getTime() + LOCKOUT_MINUTES * 60_000);
+      const [row] = await tx
         .update(userCredentials)
-        .set({ failedAttempts: lock ? 0 : failed, lockedUntil: lock ? new Date(now.getTime() + LOCKOUT_MINUTES * 60_000) : null })
-        .where(eq(userCredentials.userId, profile.id));
-      return lock ? { kind: 'locked', retryAfterSeconds: LOCKOUT_MINUTES * 60 } : { kind: 'invalid' };
+        .set({
+          failedAttempts: sql`CASE WHEN ${userCredentials.failedAttempts} + 1 >= ${MAX_FAILED_LOGINS} THEN 0 ELSE ${userCredentials.failedAttempts} + 1 END`,
+          lockedUntil: sql`CASE WHEN ${userCredentials.failedAttempts} + 1 >= ${MAX_FAILED_LOGINS} THEN ${lockUntil.toISOString()}::timestamptz ELSE ${userCredentials.lockedUntil} END`,
+        })
+        .where(eq(userCredentials.userId, profile.id))
+        .returning({ lockedUntil: userCredentials.lockedUntil });
+      const lockedUntil = row?.lockedUntil ?? null;
+      return lockedUntil && lockedUntil > now ? { kind: 'locked', retryAfterSeconds: retryAfterSeconds(lockedUntil, now) } : { kind: 'invalid' };
     }
-    await tx.update(userCredentials).set({ failedAttempts: 0, lockedUntil: null }).where(eq(userCredentials.userId, profile.id));
+    // A parallel wrong guess may have locked the account while argon2 ran: clear the counter only if it is still unlocked.
+    const [unlocked] = await tx
+      .update(userCredentials)
+      .set({ failedAttempts: 0, lockedUntil: null })
+      .where(and(eq(userCredentials.userId, profile.id), or(isNull(userCredentials.lockedUntil), lte(userCredentials.lockedUntil, now))))
+      .returning({ userId: userCredentials.userId });
+    if (!unlocked) return { kind: 'locked', retryAfterSeconds: LOCKOUT_MINUTES * 60 };
 
     let device: DeviceRecord;
     if (input.deviceId) {
       const existing = await loadDevice(tx, input.deviceId);
       if (!existing || existing.userId !== profile.id) return { kind: 'device_unknown' };
-      if (existing.revokedAt) return { kind: 'device_revoked', wipe: existing.wipeRequested };
+      if (existing.revokedAt) {
+        return existing.wipeRequested
+          ? { kind: 'device_revoked', wipe: true }
+          : { kind: 'device_revoked', wipe: false, dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, existing.id) };
+      }
       device = existing;
     } else {
       device = await registerDevice(tx, { companyId: profile.companyId, userId: profile.id, kind: input.kind });
     }
-    const tokens = await startSession(tx, cfg, profile, device.id, now);
+    const { tokens } = await startSession(tx, cfg, profile, device.id, now);
     await writeAudit(tx, {
       companyId: profile.companyId,
       userId: profile.id,
@@ -3391,9 +3727,24 @@ export async function login(
         user: publicUser(profile),
         device: { id: device.id, code: device.code },
         syncFileKeyHex: deriveDeviceSyncKey(cfg.syncFileKeyHex, profile.companyId, device.id),
+        dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, device.id),
       },
     };
   });
+}
+
+/**
+ * Review I4: the same token again within 60 s, while the session it rotated into was never used, is a lost response
+ * or a second tab. That unused session is revoked and the caller gets a fresh pair. The first rotation time stays,
+ * so the window never stretches.
+ */
+async function isRetry(tx: Tx, session: RefreshSession, now: Date): Promise<boolean> {
+  if (!session.rotatedAt || session.replacedBy === null) return false;
+  if (now.getTime() - session.rotatedAt.getTime() > REFRESH_RETRY_GRACE_MS) return false;
+  const [successor] = await tx.select().from(refreshSessions).where(eq(refreshSessions.id, session.replacedBy)).limit(1).for('update');
+  if (!successor || successor.rotatedAt !== null || successor.revokedAt !== null) return false;
+  await tx.update(refreshSessions).set({ revokedAt: now }).where(eq(refreshSessions.id, successor.id));
+  return true;
 }
 
 export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: string; deviceId: string }, now: Date = new Date()): Promise<RefreshOutcome> {
@@ -3409,20 +3760,23 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
     const device = await loadDevice(tx, session.deviceId);
     if (!device || device.revokedAt) return { kind: 'device_revoked', wipe: device?.wipeRequested ?? true };
     if (session.revokedAt || session.expiresAt <= now) return { kind: 'invalid' };
-    if (session.rotatedAt) {
-      // A rotated token came back: someone else holds a copy. End every session of this device (A3).
+    if (session.rotatedAt && !(await isRetry(tx, session, now))) {
+      // A rotated token came back after the grace window, or after its successor was used: someone else holds a copy (A3).
       await revokeDeviceSessions(tx, session.deviceId, now);
       return { kind: 'invalid' };
     }
     const profile = await loadUserProfile(tx, session.userId);
     if (!profile || profile.disabled) return { kind: 'user_disabled' };
-    await tx.update(refreshSessions).set({ rotatedAt: now }).where(eq(refreshSessions.id, session.id));
-    const tokens = await startSession(tx, cfg, profile, session.deviceId, now);
+    const { sessionId, tokens } = await startSession(tx, cfg, profile, session.deviceId, now);
+    await tx
+      .update(refreshSessions)
+      .set({ rotatedAt: session.rotatedAt ?? now, replacedBy: sessionId })
+      .where(eq(refreshSessions.id, session.id));
     return { kind: 'ok', result: { ...tokens, user: publicUser(profile) } };
   });
 }
 
-/** Sign-out retires the device: its local data is wiped and its code is never used again (A7). */
+/** Sign-out retires the device: the app wipes its data after the local-work check, and its code is never used again (A7). */
 export async function logout(db: Db, input: { refreshToken: string; deviceId: string }, now: Date = new Date()): Promise<void> {
   const tokenHash = hashRefreshToken(input.refreshToken);
   const found = await withAppRole(db, async (tx) => {
@@ -3479,7 +3833,9 @@ export function authRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig 
           .header('retry-after', String(outcome.retryAfterSeconds))
           .send({ error: 'too_many_attempts', retryAfterSeconds: outcome.retryAfterSeconds });
       case 'device_revoked':
-        return reply.code(403).send({ error: 'device_revoked', wipe: outcome.wipe });
+        return reply
+          .code(403)
+          .send({ error: 'device_revoked', wipe: outcome.wipe, ...(outcome.dbKeyEscrowHex === undefined ? {} : { dbKeyEscrowHex: outcome.dbKeyEscrowHex }) });
       case 'device_unknown':
         return reply.code(409).send({ error: 'device_unknown' });
     }
@@ -3690,7 +4046,7 @@ beforeAll(async () => {
 - [ ] **Step 10: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/db test && pnpm --filter @engaz/api test && pnpm typecheck`
-Expected: db `Tests 10 passed`. api: `auth.test.ts` 21 passed، وباقي الملفات PASS. الـ typecheck نضيف (التطبيق وconverge لسه بيعدّوا typecheck لأن `packages/data` ماتغيرش).
+Expected: db `Tests 11 passed`. api: `auth.test.ts` 24 passed، وباقي الملفات PASS. الـ typecheck نضيف (التطبيق وconverge لسه بيعدّوا typecheck لأن `packages/data` ماتغيرش).
 
 - [ ] **Step 11: طبّق على dev وCommit**
 
@@ -3714,7 +4070,7 @@ git push
 **Interfaces:**
 - Consumes: الجداول والـ publication (Task 4)، `issueAccessToken` (Task 7)، `AppSchema` من `@engaz/db/client-schema`، `syncScopeFor`، `ROLES` (Task 2).
 - Produces:
-  - Sync Streams: `company`، `self`، `full_company`، `treasury`، `stores`، `own_warehouses`، `site`، `own_cash_boxes` (القرار A8).
+  - Sync Streams: `company` (ومعاه حدود الاعتماد في صف الشركة، A10)، `self`، `full_company`، `treasury`، `stores`، `own_warehouses`، `site`، `own_cash_boxes`، `own_device_vouchers` (السندات اللي الجهاز نفسه كتبها، حتى لو اتحجزت أو خرجت من نطاقه، المراجعة I8) (القرار A8). `own_warehouses` و`own_cash_boxes` بيقفلوا فوراً لما المستخدم يتوقف.
   - `startSyncStack(): Promise<SyncStack>` و`POWERSYNC_IMAGE` في `apps/api/test/powersync-stack.ts`، يقدر أي اختبار تاني يستخدمهم.
 
 - [ ] **Step 1: ضيف تبعيات الاختبار**
@@ -3825,7 +4181,7 @@ import {
   warehouses,
 } from '@engaz/db';
 import { AppSchema } from '@engaz/db/client-schema';
-import { journalEntryId, journalLineId, newId, ROLES, syncScopeFor, type Role } from '@engaz/domain';
+import { journalEntryId, journalLineId, newId, ROLES, syncScopeFor, toMoney, type Role } from '@engaz/domain';
 import { issueAccessToken } from '../src/auth/tokens';
 import { testConfig } from './helpers';
 import { startSyncStack, type SyncStack } from './powersync-stack';
@@ -3844,20 +4200,22 @@ const v1 = newId();
 const v2 = newId();
 const v3 = newId();
 const vB = newId();
+/** Written by the engineer's own device on p2, outside the engineer's projects (A15: held out_of_scope). */
+const vE = newId();
 
 let stack: SyncStack;
 const clients = new Map<Role, PowerSyncDatabase>();
 const dirs: string[] = [];
 
 /** A8: what every role's device must hold after its first sync, and nothing more. */
-const EVERYTHING = { companies: 1, users: 6, user_projects: 1, periods: 1, projects: 2, cash_boxes: 3, warehouses: 2, payment_vouchers: 3, journal_entries: 1, journal_lines: 2, audit_log: 1 };
+const EVERYTHING = { companies: 1, users: 6, user_projects: 1, periods: 1, projects: 2, cash_boxes: 3, warehouses: 2, payment_vouchers: 4, journal_entries: 1, journal_lines: 2, audit_log: 1 };
 const EXPECTED: Record<Role, Record<string, number>> = {
   owner: EVERYTHING,
   accountant: EVERYTHING,
   auditor: EVERYTHING,
-  treasurer: { companies: 1, users: 1, user_projects: 0, periods: 1, projects: 2, cash_boxes: 3, warehouses: 0, payment_vouchers: 3, journal_entries: 0, journal_lines: 0, audit_log: 0 },
+  treasurer: { companies: 1, users: 1, user_projects: 0, periods: 1, projects: 2, cash_boxes: 3, warehouses: 0, payment_vouchers: 4, journal_entries: 0, journal_lines: 0, audit_log: 0 },
   storekeeper: { companies: 1, users: 1, user_projects: 0, periods: 1, projects: 2, cash_boxes: 0, warehouses: 1, payment_vouchers: 0, journal_entries: 0, journal_lines: 0, audit_log: 0 },
-  engineer: { companies: 1, users: 1, user_projects: 1, periods: 1, projects: 1, cash_boxes: 1, warehouses: 0, payment_vouchers: 1, journal_entries: 0, journal_lines: 0, audit_log: 0 },
+  engineer: { companies: 1, users: 1, user_projects: 1, periods: 1, projects: 1, cash_boxes: 1, warehouses: 0, payment_vouchers: 2, journal_entries: 0, journal_lines: 0, audit_log: 0 },
 };
 
 function voucher(id: string, companyId: string, deviceId: string, projectId: string | null) {
@@ -3901,6 +4259,7 @@ async function seed(): Promise<void> {
     voucher(v2, A, deviceIds.treasurer, p2),
     voucher(v3, A, deviceIds.treasurer, null),
     voucher(vB, B, newId(), pB),
+    voucher(vE, A, deviceIds.engineer, p2),
   ]);
   const entryId = journalEntryId(v1, 1);
   await db.insert(journalEntries).values({ id: entryId, companyId: A, documentId: v1, postingVersion: 1, entryDate: '2026-11-20' });
@@ -3972,9 +4331,9 @@ describe('Sync Streams per role (spec 5.9, A8)', () => {
     120_000,
   );
 
-  it('gives the engineer only the voucher of their project', async () => {
+  it('gives the engineer the voucher of their project and every voucher its own device wrote (review I8)', async () => {
     const rows = await clients.get('engineer')!.getAll<{ id: string }>('SELECT id FROM payment_vouchers');
-    expect(rows.map((row) => row.id)).toEqual([v1]);
+    expect(rows.map((row) => row.id).sort()).toEqual([v1, vE].sort());
   });
 });
 
@@ -3989,8 +4348,30 @@ describe('scope changes reach devices without a new token', () => {
   it('adds a project to an engineer and its vouchers follow', async () => {
     const db = clients.get('engineer')!;
     await stack.db.insert(userProjects).values({ id: newId(), companyId: A, userId: userIds.engineer, projectId: p2 });
-    await waitFor(async () => (await count(db, 'payment_vouchers')) === 2);
+    // v1, v2 and vE (vE was already there through own_device_vouchers; one row, not two).
+    await waitFor(async () => (await count(db, 'payment_vouchers')) === 3);
     expect(await count(db, 'projects')).toBe(2);
+  }, 120_000);
+
+  it('sends the owner role limits to every device in the company row (A10)', async () => {
+    await stack.db
+      .update(companies)
+      .set({ approvalLimitAccountant: '100000.00', approvalLimitTreasurer: '20000.00', approvalLimitStorekeeper: '0.00', approvalLimitEngineer: '5000.00', approvalLimitsSetAt: new Date() })
+      .where(eq(companies.id, A));
+    const read = async (role: Role, column: string): Promise<string | null> => {
+      const row = await clients.get(role)!.getOptional<{ value: string | number | null }>(`SELECT ${column} AS value FROM companies WHERE id = ?`, [A]);
+      return row?.value === null || row?.value === undefined ? null : toMoney(String(row.value));
+    };
+    await waitFor(async () => (await read('treasurer', 'approval_limit_treasurer')) === '20000.00');
+    await waitFor(async () => (await read('engineer', 'approval_limit_engineer')) === '5000.00');
+  }, 120_000);
+
+  it('takes the owned cash box off a disabled engineer at once and keeps the vouchers its device wrote (review I8)', async () => {
+    const db = clients.get('engineer')!;
+    await stack.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, userIds.engineer));
+    await waitFor(async () => (await count(db, 'cash_boxes')) === 0);
+    const own = await db.getAll<{ id: string }>('SELECT id FROM payment_vouchers WHERE device_id = ?', [deviceIds.engineer]);
+    expect(own.map((row) => row.id)).toEqual([vE]);
   }, 120_000);
 });
 ```
@@ -4010,7 +4391,7 @@ config:
 # (and a CHECK enforces it). Subqueries read server tables, so a role, project or disable change reaches devices
 # without waiting for a new token. Writes are never trusted from here: ingest re-checks every permission.
 streams:
-  # Every role: its company and the periods.
+  # Every role: its company (with the owner's role approval limits, A10, so canApproveAmount works offline) and the periods.
   company:
     auto_subscribe: true
     queries:
@@ -4052,30 +4433,38 @@ streams:
     queries:
       - SELECT * FROM projects WHERE company_id IN (SELECT company_id FROM users WHERE id = auth.user_id() AND sync_scope = 'stores' AND disabled_at IS NULL)
 
-  # The warehouses whose owner device belongs to this user.
+  # The warehouses whose owner device belongs to this user, while the user is active.
   own_warehouses:
     auto_subscribe: true
     queries:
-      - SELECT * FROM warehouses WHERE owner_user_id = auth.user_id()
+      - SELECT * FROM warehouses WHERE owner_user_id IN (SELECT id FROM users WHERE id = auth.user_id() AND disabled_at IS NULL)
 
-  # engineer: their projects and those projects' vouchers (A9).
+  # engineer: their projects and those projects' vouchers (A9). A disabled engineer keeps these until the current token
+  # expires (at most 15 minutes; refresh answers user_disabled), like a revoke (A6).
   site:
     auto_subscribe: true
     queries:
       - SELECT * FROM projects WHERE id IN (SELECT project_id FROM user_projects WHERE user_id = auth.user_id())
       - SELECT * FROM payment_vouchers WHERE project_id IN (SELECT project_id FROM user_projects WHERE user_id = auth.user_id())
 
-  # The cash boxes and custody whose owner device belongs to this user.
+  # The cash boxes and custody whose owner device belongs to this user, while the user is active.
   own_cash_boxes:
     auto_subscribe: true
     queries:
-      - SELECT * FROM cash_boxes WHERE owner_user_id = auth.user_id()
+      - SELECT * FROM cash_boxes WHERE owner_user_id IN (SELECT id FROM users WHERE id = auth.user_id() AND disabled_at IS NULL)
+
+  # Every voucher this device wrote, even when ingest held it out of the device's scope (A15) or the user is disabled:
+  # a device never loses its own numbered document after the upload queue drains (review I8, M0 criterion 6).
+  own_device_vouchers:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM payment_vouchers WHERE device_id = auth.parameter('device_id')
 ```
 
 - [ ] **Step 5: شغّل الاختبار**
 
 Run: `pnpm --filter @engaz/api test -- streams`
-Expected: `streams.test.ts` 9 passed (6 أدوار + المهندس + تغييرين في النطاق). لو PowerSync مارضيش يقوم، رسالة الخطأ فيها آخر 40 سطر من اللوج وفيهم السطر اللي الـ compiler اعترض عليه.
+Expected: `streams.test.ts` 11 passed (6 أدوار + المهندس + 4 تغييرات: تعطيل المحاسب، مشروع للمهندس، حدود الاعتماد، تعطيل المهندس). لو PowerSync مارضيش يقوم، رسالة الخطأ فيها آخر 40 سطر من اللوج وفيهم السطر اللي الـ compiler اعترض عليه. (المراجعة اتأكدت إن شكل الـ queries الجديدة، `owner_user_id IN (SELECT id FROM users WHERE ... AND disabled_at IS NULL)` و`device_id = auth.parameter('device_id')`، بيعدّي `validateSyncConfig()` بتاع `@powersync/service-sync-rules@0.45.1` من غير أخطاء.)
 
 - [ ] **Step 6: طبّق على dev**
 
@@ -4099,29 +4488,32 @@ git push
 ### Task 10: إدارة المستخدمين والأصول والأجهزة في الـ API
 
 **Files:**
-- Create: `apps/api/src/routes/admin-users.ts`، `apps/api/src/routes/admin-assets.ts`، `apps/api/src/routes/admin-devices.ts`
+- Create: `apps/api/src/auth/admin-guard.ts`
+- Create: `apps/api/src/routes/admin-users.ts`، `apps/api/src/routes/admin-assets.ts`، `apps/api/src/routes/admin-devices.ts`، `apps/api/src/routes/admin-settings.ts`
 - Modify: `apps/api/src/app.ts`
 - Create: `apps/api/test/admin.test.ts`
 
 **Interfaces:**
-- Consumes: `requireAuth`، `requirePermission` (Task 8)، `withTenant` (Task 4)، `loadDevice`، `loadUserProfile`، `writeAudit` (Task 8)، `hashPassword` (Task 7)، `canOwnAsset`، `syncScopeFor`، `DEFAULT_APPROVAL_LIMIT` (Task 2)، `sqlState` (Task 5).
+- Consumes: `requireAuth` (Task 8)، `withTenant` (Task 4)، `loadDevice`، `loadUserProfile`، `loadRoleApprovalLimits`، `writeAudit` (Task 8)، `hashPassword` (Task 7)، `can`، `canOwnAsset`، `syncScopeFor`، `Permission`، `RoleApprovalLimits` (Task 2)، `roleApprovalLimitsSchema` (Task 3)، `sqlState` (Task 5).
 - Produces (كلهم owner بس):
-  - `POST /api/admin/users` → `201 { id }`، و`409 identifier_taken`، و`400 project_scope_engineer_only` أو `unknown_project`.
-  - `PATCH /api/admin/users/:id` (`role`، `approvalLimit`، `projectIds`، `disabled`) → `{ id, role, approvalLimit, disabled }`، و`409 last_owner`.
+  - `auth/admin-guard.ts`: `requireAdmin(db, request, cfg, permission): Promise<AccessClaims>`. بيقرا الجهاز والمستخدم من السيرفر دلوقتي: جهاز ملغي أو مش بتاع المستخدم، أو مستخدم متوقف، أو دور مالوش الصلاحية = `403 forbidden` فوراً، والـ `role` اللي راجع هو الدور الحالي (المراجعة M3).
+  - `POST /api/admin/users` → `201 { id }`، و`409 identifier_taken`، و`400 project_scope_engineer_only` أو `unknown_project`. `approvalLimit` هنا الحد الخاص (A10): بيتخزن `null` للـ owner والـ auditor أو لو مااتبعتش.
+  - `PATCH /api/admin/users/:id` (`role`، `approvalLimit`، `projectIds`، `disabled`) → `{ id, role, approvalLimit, disabled }` (`approvalLimit` = الحد الخاص)، و`409 last_owner` (تحت قفل advisory للشركة، المراجعة M4)، و`409 owns_assets` لو الدور الجديد مايقدرش يملك أصل مملوك لجهاز المستخدم (A12، المراجعة M5).
   - `POST /api/admin/projects` → `201 { id }`، و`409 code_taken`.
   - `POST /api/admin/cash-boxes` (`name`، `kind`، `accountCode`، `projectId?`) و`POST /api/admin/warehouses` (`name`، `projectId?`) → `201 { id }`.
   - `PUT /api/admin/cash-boxes/:id/owner` و`PUT /api/admin/warehouses/:id/owner` (`deviceId`) → `{ id, ownerDeviceId, ownerUserId }`، و`409 owner_role_not_allowed` أو `device_revoked`.
-  - `GET /api/admin/devices` → `{ devices: AdminDevice[] }`، و`POST /api/admin/devices/:id/revoke` (`wipe`) → `{ revoked: true, wipe }`.
+  - `GET /api/admin/devices` → `{ devices: AdminDevice[] }` (فيه `stale`: مش ملغي ومااتشافش من أكتر من 7 أيام، المخطط 5.12، المراجعة M16)، و`POST /api/admin/devices/:id/revoke` (`wipe`) → `{ revoked: true, wipe }`.
+  - `GET /api/admin/approval-limits` → `{ configured: boolean; limits: RoleApprovalLimits | null }`، و`PUT /api/admin/approval-limits` (الأدوار الأربعة كلهم، `400 invalid_request` لو ناقص) → نفس الشكل (A10).
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
 `apps/api/test/admin.test.ts`:
 ```ts
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { auditLog, cashBoxes, devices, userProjects, users } from '@engaz/db';
-import { newId } from '@engaz/domain';
+import { newId, type Role } from '@engaz/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loginAs, seedTestCompany, startTestEnv, type SeededCompany, type TestEnv, type TestSession } from './helpers';
+import { loginAs, seedTestCompany, startTestEnv, TEST_PASSWORD, type SeededCompany, type TestEnv, type TestSession } from './helpers';
 
 let env: TestEnv;
 let seeded: SeededCompany;
@@ -4140,8 +4532,18 @@ afterAll(async () => {
 });
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
-const call = (session: TestSession, method: Method, url: string, payload?: Record<string, unknown>) =>
+const call = (session: Pick<TestSession, 'token'>, method: Method, url: string, payload?: Record<string, unknown>) =>
   env.app.inject({ method, url, headers: { authorization: `Bearer ${session.token}` }, ...(payload === undefined ? {} : { payload }) });
+
+/** The effective approval limit the server sends at login (A10). */
+async function limitAtLogin(company: SeededCompany, role: Role): Promise<string | null> {
+  const response = await env.app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    payload: { identifier: company.emails[role], password: TEST_PASSWORD, device: { kind: 'mobile' } },
+  });
+  return (response.json() as { user: { approvalLimit: string | null } }).user.approvalLimit;
+}
 
 describe('admin guard', () => {
   it('refuses every admin route to a non-owner', async () => {
@@ -4155,6 +4557,8 @@ describe('admin guard', () => {
       ['PUT', `/api/admin/warehouses/${newId()}/owner`, {}],
       ['GET', '/api/admin/devices', undefined],
       ['POST', `/api/admin/devices/${newId()}/revoke`, {}],
+      ['GET', '/api/admin/approval-limits', undefined],
+      ['PUT', '/api/admin/approval-limits', {}],
     ];
     for (const [method, url, payload] of routes) {
       const response = await call(accountant, method, url, payload);
@@ -4186,19 +4590,24 @@ describe('users', () => {
     expect(response.json()).toEqual({ error: 'identifier_taken' });
   });
 
-  it('never caps the owner and defaults the accountant to 100000.00 (A10)', async () => {
-    const ownerId = ((await call(owner, 'POST', '/api/admin/users', { email: `o-${newId().slice(-6)}@engaz.test`, displayName: 'o', role: 'owner', password: 'a-long-password', approvalLimit: '5' })).json() as { id: string }).id;
-    const accId = ((await call(owner, 'POST', '/api/admin/users', { phone: `+2010${String(Date.now()).slice(-8)}`, displayName: 'a', role: 'accountant', password: 'a-long-password' })).json() as { id: string }).id;
+  it('stores only a per-user override, and never one for the owner or the auditor (A10)', async () => {
+    const create = async (payload: Record<string, unknown>) =>
+      ((await call(owner, 'POST', '/api/admin/users', { displayName: 'x', password: 'a-long-password', ...payload })).json() as { id: string }).id;
+    const tag = newId().slice(-6);
+    const ownerId = await create({ email: `o-${tag}@engaz.test`, role: 'owner', approvalLimit: '5' });
+    const auditorId = await create({ email: `au-${tag}@engaz.test`, role: 'auditor', approvalLimit: '50' });
+    const plainId = await create({ phone: `+2010${String(Date.now()).slice(-8)}`, role: 'accountant' });
+    const overrideId = await create({ email: `ac-${tag}@engaz.test`, role: 'accountant', approvalLimit: '2500' });
     const rows = await env.db.select({ id: users.id, approvalLimit: users.approvalLimit }).from(users).where(eq(users.companyId, seeded.companyId));
-    expect(rows.find((row) => row.id === ownerId)?.approvalLimit).toBeNull();
-    expect(rows.find((row) => row.id === accId)?.approvalLimit).toBe('100000.00');
+    const limitOf = (id: string) => rows.find((row) => row.id === id)?.approvalLimit;
+    expect([limitOf(ownerId), limitOf(auditorId), limitOf(plainId), limitOf(overrideId)]).toEqual([null, null, null, '2500.00']);
   });
 
-  it('clears the project scope when an engineer becomes a treasurer', async () => {
+  it('clears the project scope and the override when an engineer becomes a treasurer', async () => {
     const company = await seedTestCompany(env.db, newId());
     const boss = await loginAs(env.app, company, 'owner', 'desktop');
     const response = await call(boss, 'PATCH', `/api/admin/users/${company.users.engineer}`, { role: 'treasurer' });
-    expect(response.json()).toEqual({ id: company.users.engineer, role: 'treasurer', approvalLimit: '0.00', disabled: false });
+    expect(response.json()).toEqual({ id: company.users.engineer, role: 'treasurer', approvalLimit: null, disabled: false });
     expect(await env.db.select().from(userProjects).where(eq(userProjects.userId, company.users.engineer))).toEqual([]);
     const [row] = await env.db.select().from(users).where(eq(users.id, company.users.engineer));
     expect(row?.syncScope).toBe('treasury');
@@ -4214,11 +4623,49 @@ describe('users', () => {
     await expect(loginAs(env.app, company, 'storekeeper')).rejects.toThrow('401');
   });
 
-  it('keeps the last active owner', async () => {
+  it('keeps the last active owner, even when two owners demote each other at the same time (review M4)', async () => {
     const company = await seedTestCompany(env.db, newId());
     const boss = await loginAs(env.app, company, 'owner', 'desktop');
     expect((await call(boss, 'PATCH', `/api/admin/users/${company.users.owner}`, { role: 'accountant' })).json()).toEqual({ error: 'last_owner' });
     expect((await call(boss, 'PATCH', `/api/admin/users/${company.users.owner}`, { disabled: true })).json()).toEqual({ error: 'last_owner' });
+    const email = `o2-${newId().slice(-6)}@engaz.test`;
+    const second = ((await call(boss, 'POST', '/api/admin/users', { email, displayName: 'o2', role: 'owner', password: 'a-long-password' })).json() as { id: string }).id;
+    const secondLogin = await env.app.inject({ method: 'POST', url: '/api/auth/login', payload: { identifier: email, password: 'a-long-password', device: { kind: 'desktop' } } });
+    const secondToken = (secondLogin.json() as { accessToken: string }).accessToken;
+    const statuses = (
+      await Promise.all([
+        call(boss, 'PATCH', `/api/admin/users/${second}`, { role: 'accountant' }),
+        call({ token: secondToken }, 'PATCH', `/api/admin/users/${company.users.owner}`, { role: 'accountant' }),
+      ])
+    ).map((response) => response.statusCode);
+    expect(statuses.filter((status) => status === 200)).toHaveLength(1);
+    const owners = await env.db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.companyId, company.companyId), eq(users.role, 'owner'), isNull(users.disabledAt)));
+    expect(owners).toHaveLength(1);
+  });
+
+  it('refuses a role change that would leave the user holding assets the new role cannot own (A12, review M5)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const engineer = await loginAs(env.app, company, 'engineer');
+    const custody = ((await call(boss, 'POST', '/api/admin/cash-boxes', { name: 'عهدة', kind: 'custody', accountCode: '1301-M5' })).json() as { id: string }).id;
+    expect((await call(boss, 'PUT', `/api/admin/cash-boxes/${custody}/owner`, { deviceId: engineer.deviceId })).statusCode).toBe(200);
+    const response = await call(boss, 'PATCH', `/api/admin/users/${company.users.engineer}`, { role: 'treasurer' });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: 'owns_assets' });
+  });
+
+  it('drops admin power at once for a revoked owner device and for a demoted owner (review M3)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const stolen = await loginAs(env.app, company, 'owner', 'mobile');
+    await env.db.update(devices).set({ revokedAt: new Date() }).where(eq(devices.id, stolen.deviceId));
+    expect((await call(stolen, 'GET', '/api/admin/devices')).statusCode).toBe(403);
+    expect((await call(boss, 'GET', '/api/admin/devices')).statusCode).toBe(200);
+    await env.db.update(users).set({ role: 'accountant', syncScope: 'full' }).where(eq(users.id, company.users.owner));
+    expect((await call(boss, 'GET', '/api/admin/devices')).statusCode).toBe(403);
   });
 });
 
@@ -4261,15 +4708,18 @@ describe('assets and ownership (A12)', () => {
 });
 
 describe('devices (A6)', () => {
-  it('lists devices and revokes one with wipe', async () => {
+  it('lists devices, flags one silent for 7 days, and revokes one with wipe', async () => {
     const engineer = await loginAs(env.app, seeded, 'engineer');
-    const list = (await call(owner, 'GET', '/api/admin/devices')).json() as { devices: { id: string; code: string; revokedAt: string | null; wipeRequested: boolean }[] };
-    expect(list.devices.find((device) => device.id === engineer.deviceId)?.code).toBe(engineer.code);
+    // Spec 5.12 / decision 17: 7 days without sync is flagged (the alert screen itself is M1b, review M16).
+    await env.db.update(devices).set({ lastSeenAt: new Date(Date.now() - 8 * 86_400_000) }).where(eq(devices.id, engineer.deviceId));
+    const list = (await call(owner, 'GET', '/api/admin/devices')).json() as { devices: { id: string; code: string; revokedAt: string | null; wipeRequested: boolean; stale: boolean }[] };
+    expect(list.devices.find((device) => device.id === engineer.deviceId)).toMatchObject({ code: engineer.code, stale: true });
+    expect(list.devices.find((device) => device.id === owner.deviceId)?.stale).toBe(false);
     expect((await call(owner, 'POST', `/api/admin/devices/${engineer.deviceId}/revoke`, { wipe: true })).json()).toEqual({ revoked: true, wipe: true });
     const refresh = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: engineer.refreshToken, deviceId: engineer.deviceId } });
     expect(refresh.json()).toEqual({ error: 'device_revoked', wipe: true });
     const after = (await call(owner, 'GET', '/api/admin/devices')).json() as typeof list;
-    expect(after.devices.find((device) => device.id === engineer.deviceId)).toMatchObject({ wipeRequested: true });
+    expect(after.devices.find((device) => device.id === engineer.deviceId)).toMatchObject({ wipeRequested: true, stale: false });
   });
 
   it('writes audit rows for admin actions', async () => {
@@ -4280,6 +4730,45 @@ describe('devices (A6)', () => {
     }
   });
 });
+
+describe('approval limits (A10)', () => {
+  const limits = { accountant: '100000', treasurer: '20000', storekeeper: '0', engineer: '5000' };
+
+  it('reports the limits as not configured and gives every non-owner 0.00 until the owner saves them', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    expect((await call(boss, 'GET', '/api/admin/approval-limits')).json()).toEqual({ configured: false, limits: null });
+    expect(await limitAtLogin(company, 'owner')).toBeNull();
+    for (const role of ['accountant', 'treasurer', 'storekeeper', 'engineer', 'auditor'] as const) {
+      expect(await limitAtLogin(company, role), role).toBe('0.00');
+    }
+  });
+
+  it('sets every role limit in one call; the role limit applies and a per-user override wins', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const saved = await call(boss, 'PUT', '/api/admin/approval-limits', limits);
+    expect(saved.json()).toEqual({ configured: true, limits: { accountant: '100000.00', treasurer: '20000.00', storekeeper: '0.00', engineer: '5000.00' } });
+    expect((await call(boss, 'GET', '/api/admin/approval-limits')).json()).toMatchObject({ configured: true });
+    expect(await limitAtLogin(company, 'treasurer')).toBe('20000.00');
+    expect((await call(boss, 'PATCH', `/api/admin/users/${company.users.treasurer}`, { approvalLimit: '750' })).json()).toMatchObject({ approvalLimit: '750.00' });
+    expect(await limitAtLogin(company, 'treasurer')).toBe('750.00');
+    expect(await limitAtLogin(company, 'engineer')).toBe('5000.00');
+  });
+
+  it('rejects a partial set, keeps the owner unlimited and the auditor at zero', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const partial = await call(boss, 'PUT', '/api/admin/approval-limits', { accountant: '100000', treasurer: '20000', storekeeper: '0' });
+    expect(partial.statusCode).toBe(400);
+    expect((partial.json() as { error: string }).error).toBe('invalid_request');
+    expect((await call(boss, 'GET', '/api/admin/approval-limits')).json()).toEqual({ configured: false, limits: null });
+    expect((await call(boss, 'PUT', '/api/admin/approval-limits', limits)).statusCode).toBe(200);
+    expect((await call(boss, 'PATCH', `/api/admin/users/${company.users.auditor}`, { approvalLimit: '100' })).json()).toMatchObject({ approvalLimit: null });
+    expect(await limitAtLogin(company, 'auditor')).toBe('0.00');
+    expect(await limitAtLogin(company, 'owner')).toBeNull();
+  });
+});
 ```
 
 - [ ] **Step 2: شغّله واتأكد إنه فاشل**
@@ -4287,16 +4776,47 @@ describe('devices (A6)', () => {
 Run: `pnpm --filter @engaz/api test -- admin`
 Expected: FAIL. المسارات مش موجودة فبترجّع 404 بدل 403.
 
-- [ ] **Step 3: اكتب `apps/api/src/routes/admin-users.ts`**
+- [ ] **Step 3: اكتب `apps/api/src/auth/admin-guard.ts` و`apps/api/src/routes/admin-users.ts`**
 
+`apps/api/src/auth/admin-guard.ts`:
+```ts
+import type { FastifyRequest } from 'fastify';
+import { withTenant, type Db } from '@engaz/db';
+import { can, type Permission } from '@engaz/domain';
+import type { ApiConfig } from '../config';
+import { loadDevice } from '../devices';
+import { HttpError } from '../errors';
+import { loadUserProfile } from '../principal';
+import { requireAuth } from './guard';
+import type { AccessClaims } from './tokens';
+
+/**
+ * Admin routes trust the server's current view, not the token's (review M3): a revoked device, a disabled user or a
+ * demoted owner loses admin power at once instead of when the 15-minute token runs out. The returned role is current.
+ */
+export async function requireAdmin(db: Db, request: FastifyRequest, cfg: ApiConfig, permission: Permission): Promise<AccessClaims> {
+  const claims = await requireAuth(request, cfg);
+  const role = await withTenant(db, claims.company_id, async (tx) => {
+    const device = await loadDevice(tx, claims.device_id);
+    if (!device || device.revokedAt || device.userId !== claims.sub) throw new HttpError(403, 'forbidden');
+    const profile = await loadUserProfile(tx, claims.sub);
+    if (!profile || profile.disabled) throw new HttpError(403, 'forbidden');
+    return profile.role;
+  });
+  if (!can(role, permission)) throw new HttpError(403, 'forbidden');
+  return { ...claims, role };
+}
+```
+
+`apps/api/src/routes/admin-users.ts`:
 ```ts
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { projects, refreshSessions, userCredentials, userProjects, users, withTenant, type Db, type Tx } from '@engaz/db';
-import { DEFAULT_APPROVAL_LIMIT, newId, ROLES, syncScopeFor, toMoney, type Role } from '@engaz/domain';
+import { cashBoxes, projects, refreshSessions, userCredentials, userProjects, users, warehouses, withTenant, type Db, type Tx } from '@engaz/db';
+import { canOwnAsset, newId, ROLES, syncScopeFor, toMoney, type CashBoxKind, type Role } from '@engaz/domain';
 import { writeAudit } from '../audit';
-import { requireAuth, requirePermission } from '../auth/guard';
+import { requireAdmin } from '../auth/admin-guard';
 import { hashPassword, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../auth/passwords';
 import type { ApiConfig } from '../config';
 import { HttpError } from '../errors';
@@ -4325,11 +4845,12 @@ const updateBody = z.object({
 
 const idParams = z.object({ id: z.uuid() });
 
-/** A10: the owner has no limit and cannot get one; the auditor never approves; others default per role. */
-function approvalLimitFor(role: Role, requested: string | null | undefined): string | null {
-  if (role === 'owner') return null;
-  if (role === 'auditor') return '0.00';
-  if (requested === undefined || requested === null) return DEFAULT_APPROVAL_LIMIT[role];
+/**
+ * A10: the per-user override only. null = the role limit from the owner's company setting. The owner is never capped
+ * and the auditor never approves, so neither keeps an override. No business amount lives in the code.
+ */
+function approvalOverrideFor(role: Role, requested: string | null | undefined): string | null {
+  if (role === 'owner' || role === 'auditor' || requested === undefined || requested === null) return null;
   return toMoney(requested);
 }
 
@@ -4356,17 +4877,24 @@ async function otherActiveOwners(tx: Tx, userId: string): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
+/** A12 (review M5): a new role must still be allowed to hold every box and warehouse its devices own. */
+async function assertAssetsFitRole(tx: Tx, userId: string, role: Role): Promise<void> {
+  const boxes = await tx.select({ kind: cashBoxes.kind }).from(cashBoxes).where(eq(cashBoxes.ownerUserId, userId));
+  const stores = await tx.select({ id: warehouses.id }).from(warehouses).where(eq(warehouses.ownerUserId, userId));
+  const misfit = boxes.some((box) => !canOwnAsset(role, box.kind as CashBoxKind)) || (stores.length > 0 && !canOwnAsset(role, 'warehouse'));
+  if (misfit) throw new HttpError(409, 'owns_assets');
+}
+
 export function adminUserRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig }): void {
   app.post('/api/admin/users', async (request, reply) => {
-    const claims = await requireAuth(request, deps.cfg);
-    requirePermission(claims, 'users.manage');
+    const claims = await requireAdmin(deps.db, request, deps.cfg, 'users.manage');
     const body = createBody.parse(request.body);
     const passwordHash = await hashPassword(body.password);
     try {
       const id = await withTenant(deps.db, claims.company_id, async (tx) => {
         await assertProjectScope(tx, body.role, body.projectIds);
         const userId = newId();
-        const approvalLimit = approvalLimitFor(body.role, body.approvalLimit);
+        const approvalLimit = approvalOverrideFor(body.role, body.approvalLimit);
         await tx.insert(users).values({
           id: userId,
           companyId: claims.company_id,
@@ -4398,11 +4926,12 @@ export function adminUserRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiCo
   });
 
   app.patch('/api/admin/users/:id', async (request) => {
-    const claims = await requireAuth(request, deps.cfg);
-    requirePermission(claims, 'users.manage');
+    const claims = await requireAdmin(deps.db, request, deps.cfg, 'users.manage');
     const { id } = idParams.parse(request.params);
     const body = updateBody.parse(request.body);
     return withTenant(deps.db, claims.company_id, async (tx) => {
+      // Review M4: one owner change per company at a time, so two owners cannot demote each other into zero owners.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${claims.company_id} || ':owners'))`);
       const [target] = await tx.select().from(users).where(eq(users.id, id)).limit(1);
       if (!target) throw new HttpError(404, 'user_not_found');
       const role = body.role ?? (target.role as Role);
@@ -4410,15 +4939,17 @@ export function adminUserRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiCo
       if (target.role === 'owner' && (role !== 'owner' || disabling) && (await otherActiveOwners(tx, id)) === 0) {
         throw new HttpError(409, 'last_owner');
       }
+      const roleChanged = role !== target.role;
+      if (roleChanged) await assertAssetsFitRole(tx, id, role);
       if (role !== 'engineer') {
         await replaceProjects(tx, claims.company_id, id, []);
       } else if (body.projectIds) {
         await assertProjectScope(tx, role, body.projectIds);
         await replaceProjects(tx, claims.company_id, id, body.projectIds);
       }
-      const roleChanged = role !== target.role;
+      // A role change drops the old override; the new role's company limit applies unless the owner sends one.
       const approvalLimit =
-        body.approvalLimit !== undefined ? approvalLimitFor(role, body.approvalLimit) : roleChanged ? approvalLimitFor(role, undefined) : target.approvalLimit;
+        body.approvalLimit !== undefined ? approvalOverrideFor(role, body.approvalLimit) : roleChanged ? null : approvalOverrideFor(role, target.approvalLimit);
       const disabledAt = body.disabled === undefined ? target.disabledAt : body.disabled ? (target.disabledAt ?? new Date()) : null;
       await tx.update(users).set({ role, syncScope: syncScopeFor(role), approvalLimit, disabledAt }).where(eq(users.id, id));
       if (disabling) {
@@ -4449,7 +4980,7 @@ import { z } from 'zod';
 import { cashBoxes, projects, warehouses, withTenant, type Db, type Tx } from '@engaz/db';
 import { canOwnAsset, newId, type CashBoxKind } from '@engaz/domain';
 import { writeAudit } from '../audit';
-import { requireAuth, requirePermission } from '../auth/guard';
+import { requireAdmin } from '../auth/admin-guard';
 import type { AccessClaims } from '../auth/tokens';
 import type { ApiConfig } from '../config';
 import { loadDevice } from '../devices';
@@ -4486,11 +5017,7 @@ async function resolveOwner(tx: Tx, deviceId: string, kind: CashBoxKind | 'wareh
 }
 
 export function adminAssetRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig }): void {
-  async function guard(request: FastifyRequest): Promise<AccessClaims> {
-    const claims = await requireAuth(request, deps.cfg);
-    requirePermission(claims, 'assets.manage');
-    return claims;
-  }
+  const guard = (request: FastifyRequest): Promise<AccessClaims> => requireAdmin(deps.db, request, deps.cfg, 'assets.manage');
   const audit = (tx: Tx, claims: AccessClaims, action: string, tableName: string, rowId: string, before: Record<string, unknown> | null, after: Record<string, unknown>) =>
     writeAudit(tx, { companyId: claims.company_id, userId: claims.sub, deviceId: claims.device_id, action, tableName, rowId, before, after });
 
@@ -4567,21 +5094,24 @@ export function adminAssetRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
 }
 ```
 
-- [ ] **Step 5: اكتب `apps/api/src/routes/admin-devices.ts` وسجّل المسارات**
+- [ ] **Step 5: اكتب `apps/api/src/routes/admin-devices.ts` و`admin-settings.ts` وسجّل المسارات**
 
+`apps/api/src/routes/admin-devices.ts`:
 ```ts
 import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { devices, refreshSessions, users, withTenant, type Db } from '@engaz/db';
 import { writeAudit } from '../audit';
-import { requireAuth, requirePermission } from '../auth/guard';
+import { requireAdmin } from '../auth/admin-guard';
 import type { ApiConfig } from '../config';
 import { loadDevice } from '../devices';
 import { HttpError } from '../errors';
 
 const idParams = z.object({ id: z.uuid() });
 const revokeBody = z.object({ wipe: z.boolean() });
+/** Spec 5.12 / decision 17: a device silent this long is flagged for the user and the accountant (the screen is M1b). */
+const STALE_AFTER_MS = 7 * 86_400_000;
 
 export interface AdminDevice {
   id: string;
@@ -4593,12 +5123,13 @@ export interface AdminDevice {
   revokedReason: string | null;
   wipeRequested: boolean;
   lastSeenAt: string | null;
+  /** Active and not seen for more than 7 days (review M16). */
+  stale: boolean;
 }
 
 export function adminDeviceRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig }): void {
   app.get('/api/admin/devices', async (request) => {
-    const claims = await requireAuth(request, deps.cfg);
-    requirePermission(claims, 'devices.manage');
+    const claims = await requireAdmin(deps.db, request, deps.cfg, 'devices.manage');
     return withTenant(deps.db, claims.company_id, async (tx) => {
       const rows = await tx
         .select({
@@ -4615,6 +5146,7 @@ export function adminDeviceRoutes(app: FastifyInstance, deps: { db: Db; cfg: Api
         .from(devices)
         .innerJoin(users, eq(users.id, devices.userId))
         .orderBy(devices.code);
+      const now = Date.now();
       const list: AdminDevice[] = rows.map((row) => ({
         id: row.id,
         code: row.code,
@@ -4625,6 +5157,7 @@ export function adminDeviceRoutes(app: FastifyInstance, deps: { db: Db; cfg: Api
         revokedReason: row.revokedReason,
         wipeRequested: row.wipeRequestedAt !== null,
         lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
+        stale: row.revokedAt === null && (row.lastSeenAt === null || now - row.lastSeenAt.getTime() > STALE_AFTER_MS),
       }));
       return { devices: list };
     });
@@ -4632,8 +5165,7 @@ export function adminDeviceRoutes(app: FastifyInstance, deps: { db: Db; cfg: Api
 
   /** A6: revoke stops refresh, upload and import at once; PowerSync stops when the current token expires (<= 15 min). */
   app.post('/api/admin/devices/:id/revoke', async (request) => {
-    const claims = await requireAuth(request, deps.cfg);
-    requirePermission(claims, 'devices.manage');
+    const claims = await requireAdmin(deps.db, request, deps.cfg, 'devices.manage');
     const { id } = idParams.parse(request.params);
     const { wipe } = revokeBody.parse(request.body);
     return withTenant(deps.db, claims.company_id, async (tx) => {
@@ -4662,10 +5194,69 @@ export function adminDeviceRoutes(app: FastifyInstance, deps: { db: Db; cfg: Api
 }
 ```
 
+`apps/api/src/routes/admin-settings.ts`:
+```ts
+import { eq } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { companies, withTenant, type Db } from '@engaz/db';
+import { roleApprovalLimitsSchema, type RoleApprovalLimits } from '@engaz/domain';
+import { writeAudit } from '../audit';
+import { requireAdmin } from '../auth/admin-guard';
+import type { ApiConfig } from '../config';
+import { loadRoleApprovalLimits } from '../principal';
+
+export interface ApprovalLimitsView {
+  configured: boolean;
+  limits: RoleApprovalLimits | null;
+}
+
+/** A10: the owner's role approval limits. They reach every device in the company row (Sync Streams, Task 9). */
+export function adminSettingsRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig }): void {
+  app.get('/api/admin/approval-limits', async (request) => {
+    const claims = await requireAdmin(deps.db, request, deps.cfg, 'settings.manage');
+    return withTenant(deps.db, claims.company_id, async (tx): Promise<ApprovalLimitsView> => {
+      const limits = await loadRoleApprovalLimits(tx, claims.company_id);
+      return { configured: limits !== null, limits };
+    });
+  });
+
+  /** Every approving role in one call (a partial body is 400 invalid_request); the owner stays unlimited, the auditor at zero. */
+  app.put('/api/admin/approval-limits', async (request) => {
+    const claims = await requireAdmin(deps.db, request, deps.cfg, 'settings.manage');
+    const limits = roleApprovalLimitsSchema.parse(request.body);
+    return withTenant(deps.db, claims.company_id, async (tx): Promise<ApprovalLimitsView> => {
+      const before = await loadRoleApprovalLimits(tx, claims.company_id);
+      await tx
+        .update(companies)
+        .set({
+          approvalLimitAccountant: limits.accountant,
+          approvalLimitTreasurer: limits.treasurer,
+          approvalLimitStorekeeper: limits.storekeeper,
+          approvalLimitEngineer: limits.engineer,
+          approvalLimitsSetAt: new Date(),
+        })
+        .where(eq(companies.id, claims.company_id));
+      await writeAudit(tx, {
+        companyId: claims.company_id,
+        userId: claims.sub,
+        deviceId: claims.device_id,
+        action: 'company.set_approval_limits',
+        tableName: 'companies',
+        rowId: claims.company_id,
+        before: before === null ? null : { ...before },
+        after: { ...limits },
+      });
+      return { configured: true, limits };
+    });
+  });
+}
+```
+
 في `apps/api/src/app.ts` ضيف الـ imports دي:
 ```ts
 import { adminAssetRoutes } from './routes/admin-assets';
 import { adminDeviceRoutes } from './routes/admin-devices';
+import { adminSettingsRoutes } from './routes/admin-settings';
 import { adminUserRoutes } from './routes/admin-users';
 ```
 وضيف جوه الـ plugin بعد `authRoutes(scope, deps);`:
@@ -4673,18 +5264,19 @@ import { adminUserRoutes } from './routes/admin-users';
     adminUserRoutes(scope, deps);
     adminAssetRoutes(scope, deps);
     adminDeviceRoutes(scope, deps);
+    adminSettingsRoutes(scope, deps);
 ```
 
 - [ ] **Step 6: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/api test -- admin && pnpm --filter @engaz/api typecheck`
-Expected: `admin.test.ts` 14 passed، والـ typecheck نضيف.
+Expected: `admin.test.ts` 19 passed (guard 1، users 9، assets 4، devices 2، حدود الاعتماد 3)، والـ typecheck نضيف.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add apps/api
-git commit -m "feat(api): owner-only admin for users, projects, cash boxes, warehouses, ownership and device revoke"
+git commit -m "feat(api): owner-only admin for users, assets, ownership, device revoke and role approval limits"
 git push
 ```
 
@@ -4694,17 +5286,18 @@ git push
 
 **Files:**
 - Create: `apps/api/src/ingest/context.ts`
-- Modify: `apps/api/src/ingest/types.ts`، `apps/api/src/routes/sync-upload.ts`، `apps/api/src/routes/sync-import.ts`، `apps/api/src/devices.ts`
+- Modify: `apps/api/src/ingest/types.ts`، `apps/api/src/ingest/ingest.ts`، `apps/api/src/routes/sync-upload.ts`، `apps/api/src/routes/sync-import.ts`، `apps/api/src/devices.ts`
 - Modify: `apps/api/test/sync-import.test.ts` (الملف كله)، `apps/api/test/ingest.test.ts` (`importFile`)
 
 **Interfaces:**
 - Consumes: `loadDevice`، `touchDevice`، `loadUserProfile`، `principalFor` (Task 8)، `can` (Task 2)، `readSyncFileHeader`، `decryptSyncFile`، `deriveDeviceSyncKey` (Task 6).
 - Produces:
-  - `interface IngestContext { companyId; deviceId; deviceCode; principal: Principal }`.
+  - `type HoldAllReason = 'device_revoked' | 'user_disabled'`، و`interface IngestContext { companyId; deviceId; deviceCode; principal: Principal; holdReason: HoldAllReason | null }`.
   - `type DeviceContextResult = { kind: 'ok'; context: IngestContext } | { kind: 'not_found' } | { kind: 'revoked'; wipe: boolean } | { kind: 'user_disabled' }`.
-  - `loadIngestContext(db, companyId, deviceId): Promise<DeviceContextResult>`، و`sendDeviceRefusal(reply, result)`.
-  - الرفع: `body.deviceId` لازم يساوي `device_id` في التوكن (`403 device_mismatch`)، والجهاز الملغي بياخد `403 { error: 'device_revoked', wipe }`.
-  - الاستيراد: صلاحية `sync.import` (`403 forbidden`)، والعمليات بتتنسب لجهاز الملف وصلاحيات صاحبه.
+  - `loadIngestContext(db, companyId, deviceId, mode: 'upload' | 'import' = 'upload'): Promise<DeviceContextResult>`، و`sendDeviceRefusal(reply, result)`. في وضع `import` الجهاز الملغي من غير مسح (ومنه `signed_out`) أو المستخدم المتوقف بيرجع `ok` ومعاه `holdReason`، والملغي بمسح بس هو اللي بيترفض (A6، C3).
+  - في `ingest.ts`: لو `ctx.holdReason` مش `null` كل عملية بتتحجز بالسبب ده وبتتسجل في `sync_quarantine`، والرد `200` (Task 13 بيخلي السند كمان يتخزن صف `quarantined`).
+  - الرفع: `body.deviceId` لازم يساوي `device_id` في التوكن (`403 device_mismatch`)، والجهاز الملغي بياخد `403 { error: 'device_revoked', wipe }`، والجهاز اللي السيرفر مابقاش يعرفه `403 device_not_found`.
+  - الاستيراد: صلاحية `sync.import` (owner وaccountant وtreasurer، `403 forbidden` لغيرهم، A13)، والعمليات بتتنسب لجهاز الملف وصلاحيات صاحبه.
   - `loadActiveDevice` اتشالت.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
@@ -4712,7 +5305,7 @@ git push
 `apps/api/test/sync-import.test.ts` (الملف كله). بيانات السند هنا فيها `cash_box_id` و`rev` و`created_at` من دلوقتي، عشان الملف مايتغيرش في Task 13:
 ```ts
 import { eq } from 'drizzle-orm';
-import { devices, journalEntries, paymentVouchers } from '@engaz/db';
+import { devices, journalEntries, paymentVouchers, refreshSessions, syncQuarantine, users } from '@engaz/db';
 import { formatDocNumber, newId } from '@engaz/domain';
 import { encryptSyncFile, type CrudOp, type SyncFilePayload } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -4738,21 +5331,21 @@ afterAll(async () => {
   await env.stop();
 });
 
-function postedVoucherOps(id: string, seq: number): CrudOp[] {
+function postedVoucherOps(id: string, seq: number, as: TestSession = author, boxId: string = cashBoxId): CrudOp[] {
   return [
     {
       op: 'PUT',
       table: 'payment_vouchers',
       id,
       data: {
-        company_id: seeded.companyId,
-        device_id: author.deviceId,
-        doc_number: formatDocNumber('PV', author.code, 2026, seq),
+        company_id: as.companyId,
+        device_id: as.deviceId,
+        doc_number: formatDocNumber('PV', as.code, 2026, seq),
         seq,
         status: 'posted',
         doc_date: '2026-11-20',
         amount: '1250.50',
-        cash_box_id: cashBoxId,
+        cash_box_id: boxId,
         cash_account: '1101-SITE',
         expense_account: '5101-MATERIALS',
         project_id: null,
@@ -4768,11 +5361,19 @@ function fileFor(ops: CrudOp[], overrides: Partial<SyncFilePayload> = {}, keyHex
   return encryptSyncFile({ v: 2, companyId: seeded.companyId, deviceId: author.deviceId, exportedAt: new Date().toISOString(), ops, ...overrides }, keyHex);
 }
 
+/** A file made by `as` itself, with its own key. */
+function fileFrom(as: TestSession, ops: CrudOp[]): string {
+  return encryptSyncFile({ v: 2, companyId: as.companyId, deviceId: as.deviceId, exportedAt: new Date().toISOString(), ops }, as.syncFileKeyHex);
+}
+
 const importAs = (session: TestSession, file: string) =>
   env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${session.token}` }, payload: { file } });
 
 const uploadAs = (session: TestSession, ops: CrudOp[], deviceId = session.deviceId) =>
   env.app.inject({ method: 'POST', url: '/api/sync/upload', headers: { authorization: `Bearer ${session.token}` }, payload: { deviceId, ops } });
+
+const reasonsFor = async (rowId: string): Promise<string[]> =>
+  (await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, rowId))).map((row) => row.reason);
 
 describe('sync file import', () => {
   it('applies ops from a file, credits them to the author device, and stays idempotent online', async () => {
@@ -4795,19 +5396,52 @@ describe('sync file import', () => {
     expect(response.json()).toEqual({ error: 'invalid_sync_file' });
   });
 
-  it('lets only roles with sync.import import a file (A13)', async () => {
-    const response = await importAs(treasurerHq, fileFor([]));
-    expect(response.statusCode).toBe(403);
-    expect(response.json()).toEqual({ error: 'forbidden' });
+  it('lets owner, accountant and treasurer import a file, and nobody else (A13)', async () => {
+    expect((await importAs(treasurerHq, fileFor([]))).json()).toEqual({ applied: 0, quarantined: 0 });
+    const engineer = await loginAs(env.app, seeded, 'engineer');
+    const refused = await importAs(engineer, fileFor([]));
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toEqual({ error: 'forbidden' });
   });
 
-  it('refuses a file from a revoked device (A6)', async () => {
+  it('still refuses a file from a device revoked with wipe (A6)', async () => {
     const retired = await loginAs(env.app, seeded, 'treasurer', 'mobile');
     const file = fileFor([], { deviceId: retired.deviceId }, retired.syncFileKeyHex);
     await env.db.update(devices).set({ revokedAt: new Date(), wipeRequestedAt: new Date() }).where(eq(devices.id, retired.deviceId));
     const response = await importAs(accountant, file);
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual({ error: 'device_revoked', wipe: true });
+  });
+
+  it('stores and holds every op of a file from a device revoked without wipe or signed out (A6, C3)', async () => {
+    const revoked = await loginAs(env.app, seeded, 'treasurer', 'mobile');
+    const first = newId();
+    const firstFile = fileFrom(revoked, postedVoucherOps(first, 1, revoked, await addCashBox(env.db, revoked)));
+    await env.db.update(devices).set({ revokedAt: new Date(), revokedReason: 'admin' }).where(eq(devices.id, revoked.deviceId));
+    const response = await importAs(accountant, firstFile);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    expect(await reasonsFor(first)).toEqual(['device_revoked']);
+
+    const signedOut = await loginAs(env.app, seeded, 'treasurer', 'mobile');
+    const second = newId();
+    const secondFile = fileFrom(signedOut, postedVoucherOps(second, 1, signedOut, await addCashBox(env.db, signedOut)));
+    await env.app.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken: signedOut.refreshToken, deviceId: signedOut.deviceId } });
+    expect((await importAs(accountant, secondFile)).json()).toEqual({ applied: 0, quarantined: 1 });
+    expect(await reasonsFor(second)).toEqual(['device_revoked']);
+  });
+
+  it('stores and holds every op of a file from a disabled user (C3)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const leaver = await loginAs(env.app, company, 'engineer');
+    const boss = await loginAs(env.app, company, 'accountant', 'desktop');
+    const id = newId();
+    const file = fileFrom(leaver, postedVoucherOps(id, 1, leaver, newId()));
+    await env.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, company.users.engineer));
+    const response = await importAs(boss, file);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    expect(await reasonsFor(id)).toEqual(['user_disabled']);
   });
 });
 
@@ -4824,6 +5458,15 @@ describe('device identity on upload', () => {
     const response = await uploadAs(stolen, []);
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual({ error: 'device_revoked', wipe: false });
+  });
+
+  it('refuses uploads from a device the server no longer knows (review M17)', async () => {
+    const ghost = await loginAs(env.app, seeded, 'treasurer', 'mobile');
+    await env.db.delete(refreshSessions).where(eq(refreshSessions.deviceId, ghost.deviceId));
+    await env.db.delete(devices).where(eq(devices.id, ghost.deviceId));
+    const response = await uploadAs(ghost, []);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'device_not_found' });
   });
 });
 
@@ -4855,7 +5498,7 @@ describe('sync file import: malformed input', () => {
 - [ ] **Step 2: شغّله واتأكد إنه فاشل**
 
 Run: `pnpm --filter @engaz/api test -- sync-import`
-Expected: FAIL. `lets only roles with sync.import import a file` بيرجّع 200، و`refuses a body deviceId that differs from the token device` بيرجّع 200، والجهاز الملغي بيرجّع `device_not_active`.
+Expected: FAIL. `lets owner, accountant and treasurer import a file` بيرجّع 200 للمهندس بدل 403، و`refuses a body deviceId that differs from the token device` بيرجّع 200، والجهاز الملغي بيرجّع `device_not_active`، وملف الجهاز الملغي من غير مسح بيرجّع 403 بدل 200.
 
 - [ ] **Step 3: اكتب `apps/api/src/ingest/context.ts`**
 
@@ -4864,7 +5507,7 @@ import type { FastifyReply } from 'fastify';
 import { withTenant, type Db } from '@engaz/db';
 import { loadDevice, touchDevice } from '../devices';
 import { loadUserProfile, principalFor } from '../principal';
-import type { IngestContext } from './types';
+import type { HoldAllReason, IngestContext } from './types';
 
 export type DeviceContextResult =
   | { kind: 'ok'; context: IngestContext }
@@ -4872,16 +5515,25 @@ export type DeviceContextResult =
   | { kind: 'revoked'; wipe: boolean }
   | { kind: 'user_disabled' };
 
-/** Who wrote these ops: the device row, its user and that user's current role and scope (A15). */
-export async function loadIngestContext(db: Db, companyId: string, deviceId: string): Promise<DeviceContextResult> {
+/**
+ * Who wrote these ops: the device row, its user and that user's current role and scope (A15).
+ * 'upload': the device itself is talking, so a revoked device or a disabled user is refused and told why.
+ * 'import' (A6, C3): a file from a device revoked without wipe (admin or signed_out) or from a disabled user is still
+ * taken; every op is held under holdReason and the answer is 200. Only a wipe-requested (stolen) device is refused.
+ */
+export async function loadIngestContext(db: Db, companyId: string, deviceId: string, mode: 'upload' | 'import' = 'upload'): Promise<DeviceContextResult> {
   return withTenant(db, companyId, async (tx): Promise<DeviceContextResult> => {
     const device = await loadDevice(tx, deviceId);
     if (!device) return { kind: 'not_found' };
-    if (device.revokedAt) return { kind: 'revoked', wipe: device.wipeRequested };
+    if (device.revokedAt && (mode === 'upload' || device.wipeRequested)) return { kind: 'revoked', wipe: device.wipeRequested };
     const profile = await loadUserProfile(tx, device.userId);
-    if (!profile || profile.disabled) return { kind: 'user_disabled' };
-    await touchDevice(tx, device.id);
-    return { kind: 'ok', context: { companyId, deviceId: device.id, deviceCode: device.code, principal: principalFor(profile, device.id) } };
+    if (!profile || (profile.disabled && mode === 'upload')) return { kind: 'user_disabled' };
+    const holdReason: HoldAllReason | null = device.revokedAt ? 'device_revoked' : profile.disabled ? 'user_disabled' : null;
+    if (holdReason === null) await touchDevice(tx, device.id);
+    return {
+      kind: 'ok',
+      context: { companyId, deviceId: device.id, deviceCode: device.code, principal: principalFor(profile, device.id), holdReason },
+    };
   });
 }
 
@@ -4897,18 +5549,30 @@ export function sendDeviceRefusal(reply: FastifyReply, result: Exclude<DeviceCon
 }
 ```
 
-في `apps/api/src/ingest/types.ts` بدّل `IngestContext` بده، وضيف الـ import:
+في `apps/api/src/ingest/types.ts` بدّل سطر الـ import اللي Task 5 حطه (`import type { QuarantineReason } from '@engaz/domain';`) بالسطر ده، من غير ما تزوّد import تاني لنفس الاسم (المراجعة M8):
 ```ts
 import type { Principal, QuarantineReason } from '@engaz/domain';
 ```
+وبدّل `IngestContext` بده:
 ```ts
+/** A6 + C3: why every op of an imported file is held instead of applied. */
+export type HoldAllReason = Extract<QuarantineReason, 'device_revoked' | 'user_disabled'>;
+
 export interface IngestContext {
   companyId: string;
   deviceId: string;
   deviceCode: string;
   /** The author device's user as the server sees them now; every permission check in ingest uses this. */
   principal: Principal;
+  /** Set only for an imported file whose device was revoked without wipe or whose user is disabled. */
+  holdReason: HoldAllReason | null;
 }
+```
+
+في `apps/api/src/ingest/ingest.ts` ضيف السطرين دول في أول `applyOp`، قبل الـ `switch`:
+```ts
+  // A6 + C3: a sync file from a device revoked without wipe or from a disabled user is stored and held, never applied.
+  if (ctx.holdReason !== null) return { kind: 'quarantined', reason: ctx.holdReason };
 ```
 
 - [ ] **Step 4: اكتب المسارين**
@@ -4972,8 +5636,9 @@ export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     } catch {
       return reply.code(400).send({ error: 'invalid_sync_file' });
     }
-    // The ops belong to the device that made the file, with its user's permissions (A13).
-    const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId);
+    // The ops belong to the device that made the file, with its user's permissions (A13). A revoked-without-wipe
+    // device or a disabled user still gets its file stored, every op held (A6, C3).
+    const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId, 'import');
     if (author.kind !== 'ok') return sendDeviceRefusal(reply, author);
     return ingestOps(deps.db, author.context, payload.ops);
   });
@@ -5000,13 +5665,13 @@ import { devices, type Tx } from '@engaz/db';
 - [ ] **Step 5: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/api test && pnpm --filter @engaz/api typecheck`
-Expected: `sync-import.test.ts` 11 passed، وكل الملفات التانية PASS (`rejects uploads from unknown devices with 403` في `ingest.test.ts` بقى بياخد 403 من فحص `device_mismatch`)، والـ typecheck نضيف.
+Expected: `sync-import.test.ts` 14 passed، وكل الملفات التانية PASS (`rejects uploads from unknown devices with 403` في `ingest.test.ts` بقى بياخد 403 من فحص `device_mismatch`)، والـ typecheck نضيف.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add apps/api
-git commit -m "feat(api): device_id claim enforced on upload, import needs sync.import and runs as the file's author"
+git commit -m "feat(api): device_id claim enforced on upload, import needs sync.import, runs as the file's author and holds files of revoked devices"
 git push
 ```
 
@@ -5025,8 +5690,8 @@ git push
 - Consumes: `sanitizeForPg`، `sqlState` (Task 5)، `truncateText` (Task 1)، `IngestContext` (Task 11).
 - Produces:
   - عمود `sync_quarantine.payload_hash`، والـ unique index `sync_quarantine_dedupe_v2_uq` على (`device_id`، `table_name`، `row_id`، `op`، `reason`، `payload_hash`).
-  - `MAX_INDEXED_TEXT = 128`، و`stableStringify(value): string`، و`payloadHash(payload): string`، و`interface QuarantineEntry`، و`recordQuarantine(tx, ctx, entry): Promise<void>`.
-  - `interface IngestOptions { lockTimeoutMs: number }`، و`ingestOps(db, ctx, ops, options)`.
+  - `MAX_INDEXED_TEXT = 128`، و`stableStringify(value): string`، و`payloadHash(payload): string`، و`interface QuarantineEntry`، و`canFallBackToMinimalRow(error): boolean` (بيانات غلط بس: مش خطأ داتابيز، أو SQLSTATE `22`/`23`/`54`، المراجعة M1)، و`recordQuarantine(tx, ctx, entry): Promise<void>` (أي عطل مؤقت بيطلع 5xx والجهاز يعيد بالـ payload كامل).
+  - `interface IngestOptions { lockTimeoutMs: number }`، و`ingestOps(db, ctx, ops, options)`. `applyOp` بيبدأ بفحص `ctx.holdReason` (Task 11).
   - الـ API بيرد `503 { error: 'busy' }` على `55P03` (lock timeout).
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
@@ -5038,7 +5703,7 @@ import { syncQuarantine, withTenant } from '@engaz/db';
 import { newId } from '@engaz/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app';
-import { recordQuarantine } from '../src/ingest/quarantine';
+import { canFallBackToMinimalRow, recordQuarantine } from '../src/ingest/quarantine';
 import type { IngestContext } from '../src/ingest/types';
 import { loginAs, seedTestCompany, startTestEnv, testConfig, type SeededCompany, type TestEnv, type TestSession } from './helpers';
 
@@ -5090,6 +5755,7 @@ describe('quarantine rows (M0 report task 1.8)', () => {
       deviceId: device.deviceId,
       deviceCode: device.code,
       principal: { userId: device.userId, companyId: seeded.companyId, deviceId: device.deviceId, role: 'treasurer', projectIds: [], approvalLimit: '0.00' },
+      holdReason: null,
     };
     await withTenant(env.db, seeded.companyId, (tx) =>
       recordQuarantine(tx, ctx, { tableName: 'payment_vouchers', rowId: 'r-bigint', op: 'PUT', payload: { amount: 10n }, reason: 'invalid_payload' }),
@@ -5098,6 +5764,13 @@ describe('quarantine rows (M0 report task 1.8)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.payload).toMatchObject({ unstorable: true, tableName: 'payment_vouchers', rowId: 'r-bigint' });
     expect(rows[0]?.reason).toBe('invalid_payload');
+  });
+
+  it('falls back only for bad data, never for a transient fault (review M1)', () => {
+    expect(canFallBackToMinimalRow(new TypeError('Do not know how to serialize a BigInt'))).toBe(true);
+    expect(canFallBackToMinimalRow({ cause: { code: '22P02' } })).toBe(true);
+    expect(canFallBackToMinimalRow({ code: '54000' })).toBe(true);
+    for (const code of ['40P01', '55P03', '57014', '08006']) expect(canFallBackToMinimalRow({ code }), code).toBe(false);
   });
 });
 
@@ -5196,8 +5869,19 @@ export function payloadHash(payload: unknown): string {
 const indexed = (value: string): string => truncateText(sanitizeForPg(value) as string, MAX_INDEXED_TEXT);
 
 /**
- * Stores one quarantine row in its own savepoint. If the full row cannot be stored, a minimal row records that it
- * happened. Only a failure of the minimal row too (a transient fault) escapes, and the request answers 5xx.
+ * Review M1: the minimal row is only for a payload that can never be stored (bad data, or a non-database error such
+ * as BigInt in JSON). A deadlock, lock timeout, cancel or lost connection goes up as 5xx, so the device keeps the op
+ * and retries with the full payload instead of the server keeping a stub.
+ */
+export function canFallBackToMinimalRow(error: unknown): boolean {
+  const code = sqlState(error);
+  if (code === null) return true;
+  return code.startsWith('22') || code.startsWith('23') || code.startsWith('54');
+}
+
+/**
+ * Stores one quarantine row in its own savepoint. If the full row cannot be stored because of its data, a minimal row
+ * records that it happened. A transient fault, or a failure of the minimal row too, escapes and the request answers 5xx.
  */
 export async function recordQuarantine(tx: Tx, ctx: IngestContext, entry: QuarantineEntry): Promise<void> {
   try {
@@ -5219,6 +5903,7 @@ export async function recordQuarantine(tx: Tx, ctx: IngestContext, entry: Quaran
         .onConflictDoNothing();
     });
   } catch (error) {
+    if (!canFallBackToMinimalRow(error)) throw error;
     const minimal = { unstorable: true, sqlstate: sqlState(error), tableName: indexed(entry.tableName), rowId: indexed(entry.rowId), op: indexed(entry.op) };
     await tx.transaction(async (savepoint) => {
       await savepoint
@@ -5256,6 +5941,8 @@ export interface IngestOptions {
 }
 
 async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
+  // A6 + C3: a sync file from a device revoked without wipe or from a disabled user is stored and held, never applied.
+  if (ctx.holdReason !== null) return { kind: 'quarantined', reason: ctx.holdReason };
   switch (op.table) {
     case 'payment_vouchers':
       return applyVoucherOp(tx, ctx, op);
@@ -5340,7 +6027,7 @@ import { sqlState } from './ingest/db-errors';
 - [ ] **Step 6: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/db test && pnpm --filter @engaz/api test && pnpm --filter @engaz/api typecheck`
-Expected: db PASS، و`quarantine.test.ts` 4 passed، وباقي ملفات الـ API PASS (منها اختبارات الـ surrogates والـ NUL في `ingest.test.ts`)، والـ typecheck نضيف.
+Expected: db PASS، و`quarantine.test.ts` 5 passed، وباقي ملفات الـ API PASS (منها اختبارات الـ surrogates والـ NUL في `ingest.test.ts`، واختبارات الملف المحجوز في `sync-import.test.ts`)، والـ typecheck نضيف.
 
 - [ ] **Step 7: طبّق على dev وCommit**
 
@@ -5364,10 +6051,13 @@ git push
 - Modify: `apps/api/test/ingest.test.ts` (الملف كله)، `apps/api/test/streams.test.ts`
 
 **Interfaces:**
-- Consumes: `paymentVoucherRowSchema`، `PaymentVoucherRow` (Task 3)، `voucherWriteDenial`، `CashBoxRef` (Task 2)، `IngestContext` (Task 11).
+- Consumes: `paymentVoucherRowSchema`، `PaymentVoucherRow` (Task 3)، `voucherWriteDenial`، `CashBoxRef` (Task 2)، `IngestContext` و`holdReason` (Task 11).
 - Produces:
-  - أعمدة السند على السيرفر والجهاز: `cash_box_id`، و`rev`، و`received_at` (وقت السيرفر)، و`created_at` بقى وقت الجهاز.
-  - قواعد الاستقبال: `rev` أقل من المتخزن = عملية قديمة اتغطت (applied من غير تغيير)، `rev` مساوي ونفس المحتوى = إعادة (applied)، `rev` مساوي ومحتوى مختلف = `rev_conflict`، `DELETE` = `delete_not_allowed`، وأي سند `posted` اتحجز بيتخزن صف `quarantined`.
+  - أعمدة السند على السيرفر والجهاز: `cash_box_id`، و`rev`، و`received_at` (وقت السيرفر)، و`created_at` بقى وقت الجهاز، و`held_status` (الحالة اللي الجهاز بعتها لما الصف اتحجز: `draft` أو `posted` أو `discarded`).
+  - قواعد الاستقبال: `rev` أقل من المتخزن = عملية قديمة اتغطت (applied من غير تغيير)، `rev` مساوي ونفس المحتوى = إعادة (applied)، `rev` مساوي ومحتوى مختلف = `rev_conflict`، `DELETE` = `delete_not_allowed`.
+  - أي سند من الجهاز ده اتحجز بيتخزن صف `quarantined` (مترحّل أو مسودة، المراجعة I1)، ماعدا `company_mismatch` و`device_mismatch` و`id_conflict`. المسودة المحجوزة (`held_status = 'draft'`) بتفضل مسودة مفتوحة لنفس الجهاز: عملية أحدث (`rev` أكبر) بتتفحص من الأول، ولو عدّت بتتكتب `draft` أو `posted`، ولو اتحجزت تاني بتحدّث نفس الصف وبتحتفظ بأول سبب مش `invalid_payload`. المترحّل المحجوز مابيتعدلش (`immutable_document`).
+  - الرقم بيتحفظ في الصف المحجوز بس لو هو نفس `formatDocNumber('PV', deviceCode, year, seq)`، فرقم غلط متكرر مايوقفش تخزين صف تاني (المراجعة M2).
+  - ملف من جهاز اتلغى من غير مسح أو مستخدم متوقف (`ctx.holdReason`، Task 11): السند بيعدّي على نفس `applyVoucherOp` والسبب ده بيتحط مكان فحص الصلاحية، فبيتخزن صف `quarantined` بالرقم (A6، C3).
   - `voucherRowSchema` و`VoucherRow` اتشالوا من `apps/api/src/ingest/types.ts` (بقى الـ schema المشترك).
 
 - [ ] **Step 1: أعمدة السند الجديدة**
@@ -5391,6 +6081,8 @@ export const paymentVouchers = pgTable(
     projectId: uuid('project_id'),
     memo: text('memo'),
     quarantineReason: text('quarantine_reason'),
+    /** The status the device sent when ingest held the row ('draft', 'posted', 'discarded'); null for a row never held (review I1). */
+    heldStatus: text('held_status'),
     /** Bumped by the device on every write; ingest ignores ops whose rev is not newer (replays, late sync files). */
     rev: integer('rev').notNull().default(0),
     /** Device time (spec 8.3, M0 report task 5.1). */
@@ -5406,6 +6098,7 @@ export const paymentVouchers = pgTable(
       'payment_vouchers_complete_ck',
       sql`${t.status} = 'quarantined' OR (${t.docDate} IS NOT NULL AND ${t.amount} IS NOT NULL AND ${t.cashBoxId} IS NOT NULL AND ${t.cashAccount} IS NOT NULL AND ${t.expenseAccount} IS NOT NULL AND ${t.createdAt} IS NOT NULL)`,
     ),
+    check('payment_vouchers_held_status_ck', sql`${t.heldStatus} IS NULL OR (${t.status} = 'quarantined' AND ${t.heldStatus} IN ('draft', 'posted', 'discarded'))`),
   ],
 );
 ```
@@ -5427,6 +6120,7 @@ const payment_vouchers = new Table(
     project_id: column.text,
     memo: column.text,
     quarantine_reason: column.text,
+    held_status: column.text,
     rev: column.integer,
     created_at: column.text,
     received_at: column.text,
@@ -5436,14 +6130,14 @@ const payment_vouchers = new Table(
 ```
 
 Run: `pnpm --filter @engaz/db db:generate --name voucher_identity`
-Expected: `0006_voucher_identity.sql` فيه `ADD COLUMN "cash_box_id" uuid`، و`ADD COLUMN "rev" integer DEFAULT 0 NOT NULL`، و`ADD COLUMN "received_at" timestamp with time zone DEFAULT now() NOT NULL`، و`DROP NOT NULL` لـ `doc_date` و`amount` و`cash_account` و`expense_account` و`created_at`، و`DROP DEFAULT` لـ `created_at`، والـ CHECK الاتنين. مفيش أعمدة اتشالت فالأمر مابيسألش. داتابيز dev مافيهاش سندات لأن `0004` مسحتها.
+Expected: `0006_voucher_identity.sql` فيه `ADD COLUMN "cash_box_id" uuid`، و`ADD COLUMN "held_status" text`، و`ADD COLUMN "rev" integer DEFAULT 0 NOT NULL`، و`ADD COLUMN "received_at" timestamp with time zone DEFAULT now() NOT NULL`، و`DROP NOT NULL` لـ `doc_date` و`amount` و`cash_account` و`expense_account` و`created_at`، و`DROP DEFAULT` لـ `created_at`، والـ CHECK التلاتة (`payment_vouchers_status_ck`، `payment_vouchers_complete_ck`، `payment_vouchers_held_status_ck`). مفيش أعمدة اتشالت فالأمر مابيسألش. داتابيز dev مافيهاش سندات لأن `0004` مسحتها.
 
 - [ ] **Step 2: اكتب الاختبار الفاشل**
 
 `apps/api/test/ingest.test.ts` (الملف كله):
 ```ts
 import { and, eq } from 'drizzle-orm';
-import { journalEntries, journalLines, paymentVouchers, periods, syncQuarantine } from '@engaz/db';
+import { devices, journalEntries, journalLines, paymentVouchers, periods, syncQuarantine } from '@engaz/db';
 import { DEV_COMPANY_ID, formatDocNumber, newId } from '@engaz/domain';
 import { encryptSyncFile, type CrudOp } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -5577,17 +6271,18 @@ describe('sync upload', () => {
     expect(await quarantineReasons(ops[1]!.id)).toEqual(['read_only_table']);
   });
 
+  // Factories, not rows: the table is built when describe() runs, before beforeAll has set `device` (review I2).
   it.each([
-    ['a zero amount', posted(10, { amount: '0.00' })],
-    ['a negative amount', posted(11, { amount: '-5.00' })],
-    ['an impossible date', posted(12, { doc_date: '2026-02-30' })],
-    ['month 13', posted(13, { doc_date: '2026-13-01' })],
-    ['17 integer digits', posted(14, { amount: '12345678901234567.00' })],
-    ['a date before 2000', posted(15, { doc_date: '1999-12-31' })],
-    ['an out-of-range seq', voucherData({ status: 'posted', seq: 1_000_000, doc_number: 'PV-X' })],
+    ['a zero amount', () => posted(10, { amount: '0.00' })],
+    ['a negative amount', () => posted(11, { amount: '-5.00' })],
+    ['an impossible date', () => posted(12, { doc_date: '2026-02-30' })],
+    ['month 13', () => posted(13, { doc_date: '2026-13-01' })],
+    ['17 integer digits', () => posted(14, { amount: '12345678901234567.00' })],
+    ['a date before 2000', () => posted(15, { doc_date: '1999-12-31' })],
+    ['an out-of-range seq', () => voucherData({ status: 'posted', seq: 1_000_000, doc_number: 'PV-X' })],
   ])('keeps a posted voucher with %s as a quarantined row (M0 report task 1.7)', async (_label, data) => {
     const id = newId();
-    const response = await upload([put(id, data)]);
+    const response = await upload([put(id, data())]);
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
     const voucher = await stored(id);
@@ -5596,12 +6291,26 @@ describe('sync upload', () => {
     expect(await entriesOf(id)).toHaveLength(0);
   });
 
-  it('drops an invalid draft but records why', async () => {
+  it('keeps an invalid draft as a quarantined row with its valid fields, and records why (review I1)', async () => {
     const nul = newId();
     const zero = newId();
     expect((await upload([put(nul, voucherData({ memo: 'a\u0000b' })), put(zero, voucherData({ amount: '0' }))])).json()).toEqual({ applied: 0, quarantined: 2 });
-    expect(await stored(nul)).toBeUndefined();
+    const held = await stored(nul);
+    expect(held?.status).toBe('quarantined');
+    expect(held?.heldStatus).toBe('draft');
+    expect(held?.memo).toBeNull();
+    expect(held?.amount).toBe('48600.00');
+    expect((await stored(zero))?.amount).toBeNull();
     expect(await quarantineReasons(nul)).toEqual(['invalid_payload']);
+  });
+
+  it('stores two held vouchers that carry the same junk number, without the number (review M2)', async () => {
+    const first = newId();
+    const second = newId();
+    const junk = { amount: '0.00', doc_number: 'PV-JUNK', seq: 7 };
+    expect((await upload([put(first, posted(70, junk)), put(second, posted(71, junk))])).json()).toEqual({ applied: 0, quarantined: 2 });
+    expect((await stored(first))?.docNumber).toBeNull();
+    expect((await stored(second))?.status).toBe('quarantined');
   });
 
   it("stores a draft without a number even when it carries another voucher's number", async () => {
@@ -5785,6 +6494,53 @@ describe('permissions and ownership in ingest (spec 8.1, 5.4)', () => {
     expect((await upload([put(id, posted(52, {}, device, newId()))])).json()).toEqual({ applied: 0, quarantined: 1 });
     expect((await stored(id))?.quarantineReason).toBe('unknown_cash_box');
   });
+
+  it('keeps a held draft and its later posting as one quarantined row with amount and number (review I1)', async () => {
+    const other = await loginAs(env.app, seeded, 'treasurer');
+    const otherBox = await addCashBox(env.db, other);
+    const id = newId();
+    const number = formatDocNumber('PV', device.code, 2026, 53);
+    expect((await upload([put(id, voucherData({}, device, otherBox))])).json()).toEqual({ applied: 0, quarantined: 1 });
+    expect((await upload([patch(id, { status: 'posted', doc_number: number, seq: 53, rev: 2 })])).json()).toEqual({ applied: 0, quarantined: 1 });
+    const voucher = await stored(id);
+    expect(voucher?.status).toBe('quarantined');
+    expect(voucher?.heldStatus).toBe('posted');
+    expect(voucher?.quarantineReason).toBe('not_owner');
+    expect(voucher?.amount).toBe('48600.00');
+    expect(voucher?.docNumber).toBe(number);
+    expect(await quarantineReasons(id)).toEqual(['not_owner', 'not_owner']);
+  });
+
+  it('keeps the project on a held engineer draft that is posted later (review I1, A15)', async () => {
+    const engineer = await loginAs(env.app, seeded, 'engineer');
+    const custody = await addCashBox(env.db, engineer, { kind: 'custody', accountCode: '1301-ENG2', projectId: seeded.projects.p1 });
+    const id = newId();
+    const draft = voucherData({ project_id: seeded.projects.p2, cash_account: '1301-ENG2' }, engineer, custody);
+    expect((await upload([put(id, draft)], engineer)).json()).toEqual({ applied: 0, quarantined: 1 });
+    const number = formatDocNumber('PV', engineer.code, 2026, 3);
+    expect((await upload([patch(id, { status: 'posted', doc_number: number, seq: 3, rev: 2 })], engineer)).json()).toEqual({ applied: 0, quarantined: 1 });
+    const voucher = await stored(id);
+    expect(voucher?.quarantineReason).toBe('out_of_scope');
+    expect(voucher?.projectId).toBe(seeded.projects.p2);
+    expect(voucher?.docNumber).toBe(number);
+  });
+
+  it('stores a posted voucher from the file of a device revoked without wipe as a quarantined row with its number (A6, C3)', async () => {
+    const retired = await loginAs(env.app, seeded, 'treasurer');
+    const box = await addCashBox(env.db, retired);
+    const id = newId();
+    const op: CrudOp = { op: 'PUT', table: 'payment_vouchers', id, data: posted(1, {}, retired, box) };
+    const file = encryptSyncFile({ v: 2, companyId: DEV_COMPANY_ID, deviceId: retired.deviceId, exportedAt: new Date().toISOString(), ops: [op] }, retired.syncFileKeyHex);
+    await env.db.update(devices).set({ revokedAt: new Date(), revokedReason: 'admin' }).where(eq(devices.id, retired.deviceId));
+    const hq = await loginAs(env.app, seeded, 'accountant', 'desktop');
+    const response = await env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${hq.token}` }, payload: { file } });
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    const voucher = await stored(id);
+    expect(voucher?.status).toBe('quarantined');
+    expect(voucher?.quarantineReason).toBe('device_revoked');
+    expect(voucher?.docNumber).toBe(formatDocNumber('PV', retired.code, 2026, 1));
+    expect(await entriesOf(id)).toHaveLength(0);
+  });
 });
 
 describe('per-device ingest serialization', () => {
@@ -5836,12 +6592,12 @@ describe('per-device ingest serialization', () => {
 - [ ] **Step 3: شغّله واتأكد إنه فاشل**
 
 Run: `pnpm --filter @engaz/api test -- ingest`
-Expected: FAIL. أمثلة: `replays an edited draft after posting` بيطلّع `quarantined: 2` (`immutable_document`)، و`quarantines a raw DELETE` بيطلّع `applied: 1`، والـ it.each بتاع السند المترحّل الغلط بيلاقي الصف `undefined`.
+Expected: FAIL. أمثلة: `replays an edited draft after posting` بيطلّع `quarantined: 2` (`immutable_document`)، و`quarantines a raw DELETE` بيطلّع `applied: 1`، والـ it.each بتاع السند المترحّل الغلط بيلاقي الصف `undefined`، و`keeps a held draft and its later posting` مالقاش صف.
 
 - [ ] **Step 4: اكتب `apps/api/src/ingest/vouchers.ts`**
 
 ```ts
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq, lt, or } from 'drizzle-orm';
 import { cashBoxes, journalEntries, journalLines, paymentVouchers, periods, type Tx } from '@engaz/db';
 import {
   formatDocNumber,
@@ -5861,14 +6617,22 @@ type VoucherValues = Omit<typeof paymentVouchers.$inferInsert, 'id'>;
 
 const COMPARED_FIELDS = ['doc_number', 'seq', 'doc_date', 'amount', 'cash_box_id', 'cash_account', 'expense_account', 'project_id', 'memo'] as const;
 
-/** The stored row in the device's column names, for merging a PATCH and comparing a replay. */
+/** Reasons that mean the row is not this device's to store: another company, another device, or an id this company cannot see. */
+const NEVER_STORED: ReadonlySet<QuarantineReason> = new Set<QuarantineReason>(['company_mismatch', 'device_mismatch', 'id_conflict']);
+
+/** A draft, or a draft ingest held (review I1): the only rows a newer op from their own device may change. */
+function isOpenDraft(row: StoredVoucher): boolean {
+  return row.status === 'draft' || (row.status === 'quarantined' && row.heldStatus === 'draft');
+}
+
+/** The stored row in the device's column names, for merging a PATCH and comparing a replay. A held row merges as what the device sent. */
 function storedAsRow(row: StoredVoucher): Record<string, unknown> {
   return {
     company_id: row.companyId,
     device_id: row.deviceId,
     doc_number: row.docNumber,
     seq: row.seq,
-    status: row.status,
+    status: row.status === 'quarantined' ? (row.heldStatus ?? 'posted') : row.status,
     doc_date: row.docDate,
     amount: row.amount,
     cash_box_id: row.cashBoxId,
@@ -5903,6 +6667,7 @@ function values(ctx: IngestContext, row: PaymentVoucherRow, status: string, keep
     projectId: row.project_id,
     memo: row.memo,
     quarantineReason: null,
+    heldStatus: null,
     rev: row.rev,
     createdAt: new Date(row.created_at),
   };
@@ -5917,13 +6682,20 @@ function pick<T>(schema: z.ZodType<T>, value: unknown): T | null {
 function quarantinedValues(ctx: IngestContext, merged: Record<string, unknown>, reason: QuarantineReason, keepNumber: boolean): VoucherValues {
   const shape = paymentVoucherRowSchema.shape;
   const createdAt = pick(shape.created_at, merged.created_at);
+  const docDate = pick(shape.doc_date, merged.doc_date);
+  const seq = pick(shape.seq, merged.seq);
+  const docNumber = pick(shape.doc_number, merged.doc_number);
+  // Review M2: keep a number only when it is this device's own series, so a junk number never collides with another held row.
+  const ownNumber =
+    keepNumber && docNumber !== null && seq !== null && docDate !== null && docNumber === formatDocNumber('PV', ctx.deviceCode, Number(docDate.slice(0, 4)), seq);
+  const sent = merged.status;
   return {
     companyId: ctx.companyId,
     deviceId: ctx.deviceId,
-    docNumber: keepNumber ? pick(shape.doc_number, merged.doc_number) : null,
-    seq: keepNumber ? pick(shape.seq, merged.seq) : null,
+    docNumber: ownNumber ? docNumber : null,
+    seq: ownNumber ? seq : null,
     status: 'quarantined',
-    docDate: pick(shape.doc_date, merged.doc_date),
+    docDate,
     amount: pick(shape.amount, merged.amount),
     cashBoxId: pick(shape.cash_box_id, merged.cash_box_id),
     cashAccount: pick(shape.cash_account, merged.cash_account),
@@ -5931,12 +6703,14 @@ function quarantinedValues(ctx: IngestContext, merged: Record<string, unknown>, 
     projectId: pick(shape.project_id, merged.project_id),
     memo: pick(shape.memo, merged.memo),
     quarantineReason: reason,
+    // Anything but a draft or a discard is treated as posted, so it can never be edited again.
+    heldStatus: sent === 'draft' || sent === 'discarded' ? sent : 'posted',
     rev: pick(shape.rev, merged.rev) ?? 0,
     createdAt: createdAt === null ? null : new Date(createdAt),
   };
 }
 
-/** Insert when no row is visible; otherwise update only this device's draft, and only with a newer rev. */
+/** Insert when no row is visible; otherwise update only this device's open draft (held or not), and only with a newer rev. */
 async function writeVoucher(tx: Tx, ctx: IngestContext, id: string, existing: StoredVoucher | null, next: VoucherValues): Promise<void> {
   if (!existing) {
     await tx.insert(paymentVouchers).values({ id, ...next });
@@ -5945,12 +6719,20 @@ async function writeVoucher(tx: Tx, ctx: IngestContext, id: string, existing: St
   await tx
     .update(paymentVouchers)
     .set(next)
-    .where(and(eq(paymentVouchers.id, id), eq(paymentVouchers.status, 'draft'), eq(paymentVouchers.deviceId, ctx.deviceId), lt(paymentVouchers.rev, next.rev ?? 0)));
+    .where(
+      and(
+        eq(paymentVouchers.id, id),
+        or(eq(paymentVouchers.status, 'draft'), and(eq(paymentVouchers.status, 'quarantined'), eq(paymentVouchers.heldStatus, 'draft'))),
+        eq(paymentVouchers.deviceId, ctx.deviceId),
+        lt(paymentVouchers.rev, next.rev ?? 0),
+      ),
+    );
 }
 
 /**
- * Every quarantine of a posted voucher leaves a stored 'quarantined' row (M0 report task 1.7), so PowerSync never
- * reverts the device to an older state. A held draft is not stored; its op stays in sync_quarantine.
+ * Every held voucher of this device leaves a stored 'quarantined' row (M0 report task 1.7, review I1): a posted one
+ * keeps its number, and a draft keeps its amount, box and project, so PowerSync never reverts or deletes the device's
+ * row and a later posting PATCH merges onto real values. Rows of another company or device are never stored.
  */
 async function hold(
   tx: Tx,
@@ -5961,11 +6743,15 @@ async function hold(
   reason: QuarantineReason,
   keepNumber = true,
 ): Promise<ApplyResult> {
-  if (merged.status === 'posted') {
-    const next = quarantinedValues(ctx, merged, reason, keepNumber);
-    if (!existing || (existing.status === 'draft' && existing.deviceId === ctx.deviceId && (next.rev ?? 0) > existing.rev)) {
-      await writeVoucher(tx, ctx, id, existing, next);
-    }
+  if (!NEVER_STORED.has(reason)) {
+    // Keep the first real reason: a later payload problem on a held row must not hide why it was held.
+    const kept: QuarantineReason =
+      reason === 'invalid_payload' && existing?.status === 'quarantined' && existing.quarantineReason !== null && existing.quarantineReason !== 'invalid_payload'
+        ? (existing.quarantineReason as QuarantineReason)
+        : reason;
+    const next = quarantinedValues(ctx, merged, kept, keepNumber);
+    const mine = existing !== null && existing.deviceId === ctx.deviceId && isOpenDraft(existing) && (next.rev ?? 0) > existing.rev;
+    if (!existing || mine) await writeVoucher(tx, ctx, id, existing, next);
   }
   return { kind: 'quarantined', reason };
 }
@@ -6014,7 +6800,8 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
     const replay = paymentVoucherRowSchema.safeParse(merged);
     return replay.success && sameContent(existing, replay.data) ? { kind: 'applied' } : { kind: 'quarantined', reason: 'rev_conflict' };
   }
-  if (existing && existing.status !== 'draft') return { kind: 'quarantined', reason: 'immutable_document' };
+  // A posted, discarded or held-posted row is final; a held draft stays open to its own device (review I1).
+  if (existing && !isOpenDraft(existing)) return { kind: 'quarantined', reason: 'immutable_document' };
 
   const parsed = paymentVoucherRowSchema.safeParse(merged);
   if (!parsed.success) return hold(tx, ctx, op.id, existing, merged, 'invalid_payload');
@@ -6023,7 +6810,8 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
   if (row.device_id !== ctx.deviceId) return hold(tx, ctx, op.id, existing, merged, 'device_mismatch');
 
   const box = await loadCashBox(tx, row.cash_box_id);
-  const denial = voucherWriteDenial(ctx.principal, { projectId: row.project_id, cashBox: box });
+  // A6 + C3: a file from a device revoked without wipe or a disabled user is held whatever its permissions say.
+  const denial = ctx.holdReason ?? voucherWriteDenial(ctx.principal, { projectId: row.project_id, cashBox: box });
   if (denial) return hold(tx, ctx, op.id, existing, merged, denial);
 
   if (row.status !== 'posted') {
@@ -6068,7 +6856,13 @@ export async function applyVoucherOp(tx: Tx, ctx: IngestContext, op: CrudOpInput
 
 في `apps/api/src/ingest/types.ts` امسح `isRealDate` و`voucherRowSchema` و`VoucherRow` وأي import مابقاش مستخدم (`compareMoney`، `toMoney`، `toWellFormedText`). الملف بيفضل فيه `crudOpSchema`، و`uploadBodySchema`، و`CrudOpInput`، و`IngestContext`، و`QuarantineReason`، و`ApplyResult`.
 
-في `apps/api/src/ingest/ingest.ts` بدّل `case 'periods':` في `applyOp` بالبلوك ده (البيانات دي بتتعدل من المركز online بس، المخطط 5.6):
+في `apps/api/src/ingest/ingest.ts` بدّل سطر فحص `holdReason` اللي في أول `applyOp` بده (السند بيعدّي على `applyVoucherOp` عشان يتخزن صف `quarantined` برقمه، والباقي بيتحجز زي ما هو):
+```ts
+  // A6 + C3: a sync file from a device revoked without wipe or from a disabled user is stored and held, never applied.
+  // Vouchers go through applyVoucherOp, which stores them as quarantined rows with their numbers.
+  if (ctx.holdReason !== null && op.table !== 'payment_vouchers') return { kind: 'quarantined', reason: ctx.holdReason };
+```
+وبدّل `case 'periods':` في `applyOp` بالبلوك ده (البيانات دي بتتعدل من المركز online بس، المخطط 5.6):
 ```ts
     case 'companies':
     case 'users':
@@ -6105,7 +6899,7 @@ function voucher(id: string, companyId: string, deviceId: string, projectId: str
 - [ ] **Step 6: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/db test && pnpm --filter @engaz/api test && pnpm typecheck`
-Expected: db PASS (الـ parity بيقارن الأعمدة الجديدة على الناحيتين)، و`ingest.test.ts` 35 passed، و`sync-import.test.ts` و`streams.test.ts` PASS من غير تعديل تاني، والـ typecheck نضيف.
+Expected: db PASS (الـ parity بيقارن الأعمدة الجديدة على الناحيتين، ومنها `held_status`)، و`ingest.test.ts` 39 passed، و`sync-import.test.ts` و`streams.test.ts` PASS من غير تعديل تاني، والـ typecheck نضيف.
 
 - [ ] **Step 7: طبّق على dev وCommit**
 
@@ -6132,7 +6926,7 @@ git push
 - Produces:
   - `applyJournalEntryOp(tx, ctx, op)` و`applyJournalLineOp(tx, ctx, op)`: صف القيد من الجهاز بيتقارن بقيد السيرفر (المخطط 5.5)، والاختلاف = `entry_mismatch`، والتعديل أو المسح = `append_only`.
   - `applyAuditOp(tx, ctx, op)`: `PUT` بس، لنفس الشركة والجهاز والمستخدم، وإعادته بنفس المحتوى applied، وبمحتوى مختلف `immutable_document`.
-  - `applyOp` بيرد `read_only_table` على `companies` و`users` و`user_projects` و`projects` و`cash_boxes` و`warehouses` و`periods`.
+  - `applyOp` بيرد `read_only_table` على `companies` و`users` و`user_projects` و`projects` و`cash_boxes` و`warehouses` و`periods`، وبيفضل بادئ بفحص `ctx.holdReason` (Tasks 11 و13).
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -6395,9 +7189,12 @@ export async function applyAuditOp(tx: Tx, ctx: IngestContext, op: CrudOpInput):
 import { applyAuditOp } from './audit-ops';
 import { applyJournalEntryOp, applyJournalLineOp } from './journal';
 ```
-وبدّل `applyOp` بده:
+وبدّل `applyOp` بده (فحص `holdReason` بتاع Task 13 فاضل زي ما هو في الأول):
 ```ts
 async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<ApplyResult> {
+  // A6 + C3: a sync file from a device revoked without wipe or from a disabled user is stored and held, never applied.
+  // Vouchers go through applyVoucherOp, which stores them as quarantined rows with their numbers.
+  if (ctx.holdReason !== null && op.table !== 'payment_vouchers') return { kind: 'quarantined', reason: ctx.holdReason };
   switch (op.table) {
     case 'payment_vouchers':
       return applyVoucherOp(tx, ctx, op);
@@ -6425,7 +7222,7 @@ async function applyOp(tx: Tx, ctx: IngestContext, op: CrudOpInput): Promise<App
 - [ ] **Step 6: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/api test && pnpm --filter @engaz/api typecheck`
-Expected: `ingest.test.ts` 43 passed، وكل الملفات التانية PASS، والـ typecheck نضيف.
+Expected: `ingest.test.ts` 47 passed (39 + 8)، وكل الملفات التانية PASS، والـ typecheck نضيف.
 
 - [ ] **Step 7: Commit**
 
@@ -6445,13 +7242,13 @@ git push
 - Create: `packages/data/test/auth.test.ts`
 
 **Interfaces:**
-- Consumes: مسارات `/api/auth/*` و`/api/admin/*` (Tasks 8 و10)، `Principal`، `isRole`، `Role`، `DeviceKind` (`@engaz/domain`).
+- Consumes: مسارات `/api/auth/*` و`/api/admin/*` (Tasks 8 و10)، `Principal`، `isRole`، `Role`، `DeviceKind`، `effectiveApprovalLimit`، `RoleApprovalLimits` (`@engaz/domain`).
 - Produces:
-  - `api-client.ts`: الأنواع `PublicUser`، `SessionTokens`، `LoginResponse`، `RefreshResponse`، `IngestResult`، `AdminDevice`؛ و`class ApiError { status; code; body }`، و`toApiError(status, text)`؛ و`createApiClient(baseUrl, { fetchImpl? })` فيه `login`، `refresh`، `logout`، `upload`، `importSyncFile`، `listDevices`، `revokeDevice`، `createCashBox`، `setCashBoxOwner`. (`devToken` و`registerDevice` القدام فاضلين `@deprecated` لحد Task 20 عشان التطبيق وconverge يعدّوا typecheck.)
+  - `api-client.ts`: الأنواع `PublicUser`، `SessionTokens`، `LoginResponse` (فيه `dbKeyEscrowHex`)، `RefreshResponse`، `IngestResult`، `AdminDevice` (فيه `stale`)، `ApprovalLimitsResponse`؛ و`class ApiError { status; code; body }`، و`toApiError(status, text)`؛ و`createApiClient(baseUrl, { fetchImpl? })` فيه `login`، `refresh`، `logout`، `upload`، `importSyncFile`، `listDevices`، `revokeDevice`، `createCashBox`، `setCashBoxOwner`، `getApprovalLimits`، `setApprovalLimits`. (`devToken` و`registerDevice` القدام فاضلين `@deprecated` لحد Task 20 عشان التطبيق وconverge يعدّوا typecheck.)
   - `device.ts`: `writeLocalDevice(tx, device)`.
-  - `session.ts`: `interface LocalSession`، و`NotSignedInError`، و`writeSession`، و`saveSession`، و`getSession`، و`completeLogin(db, apiUrl, response): Promise<LocalDevice>`، و`applyRefresh(db, response)`، و`getLocalPrincipal(db): Promise<Principal>`.
-  - `token-manager.ts`: `type AuthFailure = { kind: 'device_revoked'; wipe: boolean } | { kind: 'signed_out'; reason: string }`، و`interface TokenManager { getAccessToken(); setInitial(tokens); handleApiError(error): boolean }`، و`createTokenManager({ db, api, onAuthFailure, now? })`.
-  - `wipe.ts`: `wipeLocalData(db)` (بيمسح الجداول المتزامنة والـ local-only وطابور الرفع).
+  - `session.ts`: `interface LocalSession`، و`NotSignedInError`، و`writeSession`، و`saveSession`، و`getSession`، و`completeLogin(db, apiUrl, response): Promise<LocalDevice>`، و`applyRefresh(db, response)`، و`getLocalPrincipal(db): Promise<Principal>` (الحد الفعلي من صف المستخدم وصف الشركة المتزامنين لما يوصلوا، A10)، و`normalizeApiUrl(value): string` (المراجعة I7).
+  - `token-manager.ts`: `type AuthFailure = { kind: 'device_revoked'; wipe: boolean } | { kind: 'signed_out'; reason: string } | { kind: 'device_unknown' }` (`403 device_not_found` بقى `device_unknown`، C1)، و`interface RefreshLock { run(fn) }`، و`interface TokenManager { getAccessToken(); setInitial(tokens); handleApiError(error): boolean }`، و`createTokenManager({ db, api, onAuthFailure, now?, lock? })`. على الويب التجديد بيتم جوه `navigator.locks.request('engaz-refresh')` والجلسة بتتقري من جوه القفل (المراجعة I4).
+  - `wipe.ts`: `class PendingWorkError { pending }`، و`wipeLocalData(db, { discardPending? })`: بيمسح الجداول المتزامنة والـ local-only وطابور الرفع، وبيرفض (`PendingWorkError`) لو الطابور مش فاضي إلا بـ `discardPending: true` (قاعدة الشغل المحلي).
   - `ConnectorOptions.onApiError?: (error: ApiError) => void`.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
@@ -6464,10 +7261,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient, type LoginResponse } from '../src/api-client';
 import { EngazConnector } from '../src/connector';
 import { getLocalDevice } from '../src/device';
-import { completeLogin, getLocalPrincipal, getSession } from '../src/session';
-import { createTokenManager, type AuthFailure } from '../src/token-manager';
+import { completeLogin, getLocalPrincipal, getSession, normalizeApiUrl } from '../src/session';
+import { createTokenManager, type AuthFailure, type RefreshLock } from '../src/token-manager';
 import { createDraftVoucher } from '../src/vouchers';
-import { wipeLocalData } from '../src/wipe';
+import { PendingWorkError, wipeLocalData } from '../src/wipe';
 import { openRegisteredDb, openTestDb, voucherInput } from './helpers';
 
 const login: LoginResponse = {
@@ -6485,6 +7282,7 @@ const login: LoginResponse = {
   },
   device: { id: '0193a0c4-0000-7000-8000-0000000000d1', code: 'M04' },
   syncFileKeyHex: '33'.repeat(32),
+  dbKeyEscrowHex: '44'.repeat(32),
 };
 
 const json = (status: number, body: unknown) => new Response(status === 204 ? null : JSON.stringify(body), { status });
@@ -6510,6 +7308,36 @@ describe('completeLogin', () => {
       approvalLimit: '0.00',
     });
     expect((await getSession(db))?.apiUrl).toBe('http://api.test');
+  });
+
+  it('takes the approval limit from the synced company limits and the user override once they are here (A10)', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', { ...login, user: { ...login.user, role: 'treasurer', projectIds: [] } });
+    await db.execute(
+      `INSERT INTO companies (id, name, approval_limit_accountant, approval_limit_treasurer, approval_limit_storekeeper, approval_limit_engineer, approval_limits_set_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [DEV_COMPANY_ID, 'dev', '100000.00', '20000.00', '0.00', '5000.00', '2026-11-29T08:00:00.000Z', '2026-11-01T00:00:00.000Z'],
+    );
+    await db.execute('INSERT INTO users (id, company_id, email, display_name, role, sync_scope, approval_limit, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)', [
+      login.user.id,
+      DEV_COMPANY_ID,
+      't@engaz.test',
+      't',
+      'treasurer',
+      'treasury',
+      '2026-11-01T00:00:00.000Z',
+    ]);
+    expect((await getLocalPrincipal(db)).approvalLimit).toBe('20000.00');
+    await db.execute('UPDATE users SET approval_limit = ? WHERE id = ?', ['750.00', login.user.id]);
+    expect((await getLocalPrincipal(db)).approvalLimit).toBe('750.00');
+  });
+});
+
+describe('normalizeApiUrl (review I7)', () => {
+  it('treats a trailing slash, letter case and a default port as the same server', () => {
+    expect(normalizeApiUrl('HTTPS://Api.Example.com/')).toBe(normalizeApiUrl('https://api.example.com'));
+    expect(normalizeApiUrl('http://localhost:80/api/')).toBe('http://localhost/api');
+    expect(normalizeApiUrl('http://10.0.2.2:3000')).not.toBe(normalizeApiUrl('https://10.0.2.2:3000'));
   });
 });
 
@@ -6539,6 +7367,39 @@ describe('token manager', () => {
     const tokens = createTokenManager({ db, api, onAuthFailure: (failure) => failures.push(failure) });
     await expect(tokens.getAccessToken()).rejects.toBeInstanceOf(ApiError);
     expect(failures).toEqual([{ kind: 'device_revoked', wipe: true }]);
+  });
+
+  it('reports a device the server no longer knows as device_unknown, not as a sign-out (C1)', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', login);
+    const failures: AuthFailure[] = [];
+    const tokens = createTokenManager({ db, api: createApiClient('http://api.test', { fetchImpl: async () => json(403, { error: 'device_not_found' }) }), onAuthFailure: (failure) => failures.push(failure) });
+    expect(tokens.handleApiError(new ApiError(403, 'device_not_found', { error: 'device_not_found' }))).toBe(true);
+    expect(failures).toEqual([{ kind: 'device_unknown' }]);
+  });
+
+  it('serializes refreshes across tabs and sends the rotated token from inside the lock (review I4)', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', login);
+    let chain: Promise<unknown> = Promise.resolve();
+    const lock: RefreshLock = {
+      run<T>(fn: () => Promise<T>): Promise<T> {
+        const next = chain.then(fn);
+        chain = next.catch(() => undefined);
+        return next;
+      },
+    };
+    const sent: string[] = [];
+    let n = 1;
+    const fetchImpl = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push((JSON.parse(String(init?.body)) as { refreshToken: string }).refreshToken);
+      n += 1;
+      return json(200, { ...login, accessToken: `access-${n}`, refreshToken: `refresh-${n}`, accessExpiresAt: new Date(Date.now() + 900_000).toISOString() });
+    };
+    const tabA = createTokenManager({ db, api: createApiClient('http://api.test', { fetchImpl }), onAuthFailure: () => undefined, lock });
+    const tabB = createTokenManager({ db, api: createApiClient('http://api.test', { fetchImpl }), onAuthFailure: () => undefined, lock });
+    await Promise.all([tabA.getAccessToken(), tabB.getAccessToken()]);
+    expect(sent).toEqual(['refresh-1', 'refresh-2']);
   });
 
   it('signs out when the refresh token is refused', async () => {
@@ -6598,15 +7459,27 @@ describe('connector', () => {
 });
 
 describe('wipeLocalData', () => {
-  it('removes synced rows, pending uploads and local-only tables', async () => {
+  it('removes synced rows, pending uploads and local-only tables once the caller has dealt with pending work', async () => {
     db = await openTestDb();
     await completeLogin(db, 'http://api.test', login);
     await db.execute("INSERT INTO periods (id, company_id, year, month, status) VALUES (?, ?, 2026, 11, 'open')", [newId(), DEV_COMPANY_ID]);
-    await wipeLocalData(db);
+    await wipeLocalData(db, { discardPending: true });
     expect((await db.get<{ n: number }>('SELECT count(*) AS n FROM periods')).n).toBe(0);
     expect((await db.getUploadQueueStats()).count).toBe(0);
     expect(await getLocalDevice(db)).toBeNull();
     expect(await getSession(db)).toBeNull();
+  });
+
+  it('refuses to wipe while ops wait to upload, so local work is never lost silently', async () => {
+    db = await openRegisteredDb();
+    await createDraftVoucher(db, voucherInput);
+    const pending = (await db.getUploadQueueStats()).count;
+    expect(pending).toBeGreaterThan(0);
+    const refused = await wipeLocalData(db).catch((caught: unknown) => caught);
+    expect(refused).toBeInstanceOf(PendingWorkError);
+    expect((refused as PendingWorkError).pending).toBe(pending);
+    expect((await db.getUploadQueueStats()).count).toBe(pending);
+    expect(await getLocalDevice(db)).not.toBeNull();
   });
 });
 ```
@@ -6645,7 +7518,7 @@ export const LOCAL_ONLY_TABLES = ['local_counters', 'local_device', 'local_sessi
 - [ ] **Step 4: اكتب `packages/data/src/api-client.ts`**
 
 ```ts
-import type { DeviceKind, Role } from '@engaz/domain';
+import type { DeviceKind, Role, RoleApprovalLimits } from '@engaz/domain';
 import type { CrudOp } from '@engaz/sync';
 
 export interface PublicUser {
@@ -6668,6 +7541,8 @@ export interface LoginResponse extends SessionTokens {
   user: PublicUser;
   device: { id: string; code: string };
   syncFileKeyHex: string;
+  /** A5 + C2: unwraps the escrow copy of the web database key. Only a password login returns it; never stored. */
+  dbKeyEscrowHex: string;
 }
 
 export interface RefreshResponse extends SessionTokens {
@@ -6689,6 +7564,14 @@ export interface AdminDevice {
   revokedReason: string | null;
   wipeRequested: boolean;
   lastSeenAt: string | null;
+  /** Active and not seen for more than 7 days (spec 5.12). */
+  stale: boolean;
+}
+
+/** A10: the owner's role approval limits; configured is false until the owner saves them. */
+export interface ApprovalLimitsResponse {
+  configured: boolean;
+  limits: RoleApprovalLimits | null;
 }
 
 /** @deprecated M0 registration shape; removed in Task 20. */
@@ -6754,6 +7637,8 @@ export function createApiClient(baseUrl: string, options: { devSecret?: string |
       send<{ id: string }>('POST', '/api/admin/cash-boxes', input, bearer(token)),
     setCashBoxOwner: (token: string, cashBoxId: string, deviceId: string) =>
       send<{ id: string; ownerDeviceId: string; ownerUserId: string }>('PUT', `/api/admin/cash-boxes/${cashBoxId}/owner`, { deviceId }, bearer(token)),
+    getApprovalLimits: (token: string) => send<ApprovalLimitsResponse>('GET', '/api/admin/approval-limits', undefined, bearer(token)),
+    setApprovalLimits: (token: string, limits: RoleApprovalLimits) => send<ApprovalLimitsResponse>('PUT', '/api/admin/approval-limits', limits, bearer(token)),
     /** @deprecated M0 dev token; removed in Task 20. */
     async devToken(userId: string, companyId: string): Promise<string> {
       const headers: Record<string, string> = options.devSecret ? { 'x-dev-secret': options.devSecret } : {};
@@ -6790,7 +7675,7 @@ export async function saveLocalDevice(db: AbstractPowerSyncDatabase, device: Loc
 `packages/data/src/session.ts`:
 ```ts
 import type { AbstractPowerSyncDatabase, Transaction } from '@powersync/common';
-import { isRole, newId, type Principal, type Role } from '@engaz/domain';
+import { effectiveApprovalLimit, isRole, newId, type Principal, type Role, type RoleApprovalLimits } from '@engaz/domain';
 import type { LoginResponse, RefreshResponse } from './api-client';
 import { requireLocalDevice, writeLocalDevice, type LocalDevice } from './device';
 
@@ -6803,8 +7688,20 @@ export interface LocalSession {
   projectIds: string[];
   refreshToken: string;
   refreshExpiresAt: string;
-  /** The API this session belongs to; a different API_URL at startup means a server change, so wipe and log in again. */
+  /** The API this session belongs to. A different API_URL at startup (after normalizeApiUrl) is a server change. */
   apiUrl: string;
+}
+
+/**
+ * Review I7: the same server despite a trailing slash, letter case in the scheme or host, or a default port.
+ * A regex, not URL: React Native's URL does not implement host and pathname on every engine.
+ */
+export function normalizeApiUrl(value: string): string {
+  const match = /^(https?):\/\/([^/?#]+)([^?#]*)/i.exec(value.trim());
+  if (!match) return value.trim().replace(/\/+$/, '');
+  const scheme = (match[1] ?? '').toLowerCase();
+  const host = (match[2] ?? '').toLowerCase().replace(scheme === 'https' ? /:443$/ : /:80$/, '');
+  return `${scheme}://${host}${(match[3] ?? '').replace(/\/+$/, '')}`;
 }
 
 export class NotSignedInError extends Error {
@@ -6899,17 +7796,43 @@ export async function applyRefresh(db: AbstractPowerSyncDatabase, response: Refr
   );
 }
 
-/** Who is acting on this device, offline: the last profile the server sent. Ingest re-checks everything on upload. */
+interface CompanyLimitsRow {
+  approval_limit_accountant: string | null;
+  approval_limit_treasurer: string | null;
+  approval_limit_storekeeper: string | null;
+  approval_limit_engineer: string | null;
+  approval_limits_set_at: string | null;
+}
+
+function roleLimitsFromRow(row: CompanyLimitsRow): RoleApprovalLimits | null {
+  const { approval_limit_accountant: accountant, approval_limit_treasurer: treasurer, approval_limit_storekeeper: storekeeper, approval_limit_engineer: engineer } = row;
+  if (row.approval_limits_set_at === null || accountant === null || treasurer === null || storekeeper === null || engineer === null) return null;
+  return { accountant, treasurer, storekeeper, engineer };
+}
+
+/**
+ * Who is acting on this device, offline: the last profile the server sent. Once this user's row and the company row
+ * have synced, the approval limit comes from them, so a change by the owner reaches the device without a new login
+ * (A10). Ingest re-checks everything on upload.
+ */
 export async function getLocalPrincipal(db: AbstractPowerSyncDatabase): Promise<Principal> {
   const [device, session] = await Promise.all([requireLocalDevice(db), getSession(db)]);
   if (!session) throw new NotSignedInError('This installation has no signed-in user');
+  const [user, company] = await Promise.all([
+    db.getOptional<{ approval_limit: string | null }>('SELECT approval_limit FROM users WHERE id = ?', [session.userId]),
+    db.getOptional<CompanyLimitsRow>(
+      'SELECT approval_limit_accountant, approval_limit_treasurer, approval_limit_storekeeper, approval_limit_engineer, approval_limits_set_at FROM companies WHERE id = ?',
+      [session.companyId],
+    ),
+  ]);
+  const approvalLimit = user && company ? effectiveApprovalLimit(session.role, user.approval_limit, roleLimitsFromRow(company)) : session.approvalLimit;
   return {
     userId: session.userId,
     companyId: session.companyId,
     deviceId: device.deviceId,
     role: session.role,
     projectIds: session.projectIds,
-    approvalLimit: session.approvalLimit,
+    approvalLimit,
   };
 }
 ```
@@ -6921,7 +7844,23 @@ import { ApiError, type ApiClient } from './api-client';
 import { requireLocalDevice } from './device';
 import { applyRefresh, getSession, NotSignedInError } from './session';
 
-export type AuthFailure = { kind: 'device_revoked'; wipe: boolean } | { kind: 'signed_out'; reason: string };
+/** device_unknown: the server no longer knows this device (another user's device, or a server restored from backup, C1). */
+export type AuthFailure = { kind: 'device_revoked'; wipe: boolean } | { kind: 'signed_out'; reason: string } | { kind: 'device_unknown' };
+
+/** Runs fn while no other tab of this origin runs it (review I4). */
+export interface RefreshLock {
+  run<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+interface LockManagerLike {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+/** navigator.locks on the web (several tabs share one database); none on native, where one process owns the database. */
+function webRefreshLock(): RefreshLock | null {
+  const locks = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks;
+  return locks ? { run: <T>(fn: () => Promise<T>): Promise<T> => locks.request<T>('engaz-refresh', fn) } : null;
+}
 
 export interface TokenManager {
   /** A valid access token; refreshes (once, for all concurrent callers) when less than a minute is left. */
@@ -6936,6 +7875,8 @@ export interface TokenManagerOptions {
   api: ApiClient;
   onAuthFailure: (failure: AuthFailure) => void;
   now?: () => number;
+  /** Defaults to navigator.locks where it exists. */
+  lock?: RefreshLock;
 }
 
 const REFRESH_MARGIN_MS = 60_000;
@@ -6945,20 +7886,31 @@ export function createTokenManager(options: TokenManagerOptions): TokenManager {
   let access: { token: string; expiresAt: number } | null = null;
   let inflight: Promise<string> | null = null;
 
+  const lock = options.lock ?? webRefreshLock();
+
   function handleApiError(error: unknown): boolean {
     if (!(error instanceof ApiError)) return false; // offline or a server fault: keep working, retry later
     if (error.status === 403 && error.code === 'device_revoked') {
       options.onAuthFailure({ kind: 'device_revoked', wipe: error.body.wipe === true });
       return true;
     }
-    if ((error.status === 403 && (error.code === 'device_not_found' || error.code === 'user_disabled')) || (error.status === 401 && error.code === 'invalid_refresh')) {
+    if (error.status === 403 && error.code === 'device_not_found') {
+      options.onAuthFailure({ kind: 'device_unknown' });
+      return true;
+    }
+    if ((error.status === 403 && error.code === 'user_disabled') || (error.status === 401 && error.code === 'invalid_refresh')) {
       options.onAuthFailure({ kind: 'signed_out', reason: error.code });
       return true;
     }
     return false;
   }
 
-  async function refreshNow(): Promise<string> {
+  /** Reads the session inside the lock, so a token another tab just rotated is the one sent. */
+  function refreshNow(): Promise<string> {
+    return lock ? lock.run(refreshOnce) : refreshOnce();
+  }
+
+  async function refreshOnce(): Promise<string> {
     const [device, session] = await Promise.all([requireLocalDevice(options.db), getSession(options.db)]);
     if (!session) {
       options.onAuthFailure({ kind: 'signed_out', reason: 'no_session' });
@@ -6995,11 +7947,24 @@ export function createTokenManager(options: TokenManagerOptions): TokenManager {
 ```ts
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
 
+/** The upload queue still holds work that never reached the server (binding rule: local work is never lost). */
+export class PendingWorkError extends Error {
+  override name = 'PendingWorkError';
+
+  constructor(readonly pending: number) {
+    super(`${pending} operations have not been uploaded yet`);
+  }
+}
+
 /**
  * Spec 5.12 remote wipe and sign-out: deletes synced rows, the upload queue and every local-only table
  * (device, session, counters, PIN). The app then forgets the database key, so the file cannot be read again.
+ * Refuses while ops wait to upload unless the caller passes discardPending: true, which the app does only after the
+ * user exported a sync file and confirmed, or for the owner's revoke + wipe (A6).
  */
-export async function wipeLocalData(db: AbstractPowerSyncDatabase): Promise<void> {
+export async function wipeLocalData(db: AbstractPowerSyncDatabase, options: { discardPending?: boolean } = {}): Promise<void> {
+  const pending = (await db.getUploadQueueStats()).count;
+  if (pending > 0 && options.discardPending !== true) throw new PendingWorkError(pending);
   await db.disconnectAndClear({ clearLocal: true });
 }
 ```
@@ -7046,19 +8011,19 @@ export * from './wipe';
 - [ ] **Step 6: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/db test -- schema && pnpm --filter @engaz/data test && pnpm typecheck`
-Expected: db schema 2 passed، و`auth.test.ts` 8 passed، والاختبارات القديمة (connector وvouchers) PASS، والـ typecheck نضيف في كل الحزم ومنها `apps/app` و`tools/spike`.
+Expected: db schema 2 passed، و`auth.test.ts` 13 passed، والاختبارات القديمة (connector وvouchers) PASS، والـ typecheck نضيف في كل الحزم ومنها `apps/app` و`tools/spike`.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add packages/db/src/client-schema.ts packages/data
-git commit -m "feat(data): device login session, single-flight token refresh, remote wipe hooks"
+git commit -m "feat(data): device login session, cross-tab single-flight refresh, wipe guarded by the upload queue"
 git push
 ```
 
 ---
 
-### Task 16: الـ PIN ومفتاح داتابيز الويب ورا الـ PIN
+### Task 16: الـ PIN ومفتاح داتابيز الويب ورا الـ PIN وورا escrow الجهاز
 
 **Files:**
 - Modify: `packages/data/package.json`، `packages/db/src/client-schema.ts` (`local_auth`)
@@ -7070,6 +8035,7 @@ git push
 - Produces:
   - `pin.ts`: `PIN_LENGTH = 6`، `PIN_MAX_ATTEMPTS = 5`، `interface PinKdfParams { t; m; p }`، `PIN_KDF = { t: 2, m: 19456, p: 1 }`، `isAcceptablePin(pin)`، `class WeakPinError`، `derivePinKey(pin, salt, params?)`، `setPin(db, pin, params?)`، `type PinCheck`، `verifyPin(db, pin)`، `hasPin(db)`، `unlockPinAfterPasswordLogin(db)`.
   - `key-wrap.ts`: `interface WrappedDbKey { v: 1; kdf; salt; iv; data; failedAttempts }`، `type UnwrapResult = { ok: true; dbKeyHex; next } | { ok: false; locked: boolean; attemptsLeft: number; next }`، `wrapDbKey(dbKeyHex, pin, params?)`، `unwrapDbKey(wrapped, pin)`.
+  - النسخة التانية (A5، C2): `interface EscrowWrappedDbKey { v: 1; deviceId; iv; data }`، و`wrapDbKeyWithEscrow(dbKeyHex, escrowKeyHex, deviceId): EscrowWrappedDbKey`، و`unwrapDbKeyWithEscrow(wrapped, escrowKeyHex): string | null` (`null` لو المفتاح مش بتاع النسخة دي). مفتاح الـ escrow بييجي من رد الدخول بالباسورد (`dbKeyEscrowHex`، Task 8) ومابيتخزنش.
 
 - [ ] **Step 1: ضيف التبعيات وجدول الـ PIN**
 
@@ -7096,7 +8062,7 @@ export const LOCAL_ONLY_TABLES = ['local_counters', 'local_device', 'local_sessi
 ```ts
 import type { PowerSyncDatabase } from '@powersync/node';
 import { afterEach, describe, expect, it } from 'vitest';
-import { unwrapDbKey, wrapDbKey } from '../src/key-wrap';
+import { unwrapDbKey, unwrapDbKeyWithEscrow, wrapDbKey, wrapDbKeyWithEscrow } from '../src/key-wrap';
 import { hasPin, isAcceptablePin, PIN_KDF, setPin, unlockPinAfterPasswordLogin, verifyPin, WeakPinError } from '../src/pin';
 import { openTestDb } from './helpers';
 
@@ -7179,6 +8145,16 @@ describe('web database key behind the PIN (A16)', () => {
   it('never stores the raw key', async () => {
     const wrapped = await wrapDbKey(DB_KEY, '482917', TEST_KDF);
     expect(JSON.stringify(wrapped)).not.toContain(DB_KEY);
+  });
+
+  it('keeps a second copy behind the device escrow key, so a password login recovers it without the PIN (C2)', () => {
+    const escrow = 'cd'.repeat(32);
+    const device = '0193a0c4-0000-7000-8000-0000000000d1';
+    const copy = wrapDbKeyWithEscrow(DB_KEY, escrow, device);
+    expect(JSON.stringify(copy)).not.toContain(DB_KEY);
+    expect(unwrapDbKeyWithEscrow(copy, escrow)).toBe(DB_KEY);
+    expect(unwrapDbKeyWithEscrow(copy, 'ef'.repeat(32))).toBeNull();
+    expect(unwrapDbKeyWithEscrow({ ...copy, deviceId: '0193a0c4-0000-7000-8000-0000000000d2' }, escrow)).toBeNull();
   });
 });
 ```
@@ -7315,7 +8291,10 @@ export async function wrapDbKey(dbKeyHex: string, pin: string, params: PinKdfPar
   return { v: 1, kdf: params, salt: toHex(salt), iv: toHex(iv), data: toHex(data), failedAttempts: 0 };
 }
 
-/** The caller stores `next` back, so the attempt counter survives a reload. A5: five failures lock the key for good. */
+/**
+ * The caller stores `next` back, so the attempt counter survives a reload. A5: five failures lock this PIN copy for
+ * good; the app then drops it and recovers the key from the escrow copy after a password login (C2).
+ */
 export async function unwrapDbKey(wrapped: WrappedDbKey, pin: string): Promise<UnwrapResult> {
   if (wrapped.failedAttempts >= PIN_MAX_ATTEMPTS) return { ok: false, locked: true, attemptsLeft: 0, next: wrapped };
   try {
@@ -7326,6 +8305,35 @@ export async function unwrapDbKey(wrapped: WrappedDbKey, pin: string): Promise<U
     const next = { ...wrapped, failedAttempts: wrapped.failedAttempts + 1 };
     const attemptsLeft = Math.max(0, PIN_MAX_ATTEMPTS - next.failedAttempts);
     return { ok: false, locked: attemptsLeft === 0, attemptsLeft, next };
+  }
+}
+
+/** A5 + C2: the second copy of the web database key, behind a per-device key the server hands out only after a password login. */
+export interface EscrowWrappedDbKey {
+  v: 1;
+  /** The device this copy belongs to; the app sends it with the password login so the server returns its escrow key. */
+  deviceId: string;
+  iv: string;
+  data: string;
+}
+
+function escrowAad(deviceId: string): Uint8Array {
+  return new TextEncoder().encode(`engaz-db-key-escrow-v1:${deviceId}`);
+}
+
+export function wrapDbKeyWithEscrow(dbKeyHex: string, escrowKeyHex: string, deviceId: string): EscrowWrappedDbKey {
+  const key = fromHex(escrowKeyHex);
+  if (key.length !== 32) throw new Error('The escrow key must be 32 bytes');
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  return { v: 1, deviceId, iv: toHex(iv), data: toHex(gcm(key, iv, escrowAad(deviceId)).encrypt(fromHex(dbKeyHex))) };
+}
+
+/** null when this escrow key does not open this copy (another device's key, a changed deviceId, or tampering). */
+export function unwrapDbKeyWithEscrow(wrapped: EscrowWrappedDbKey, escrowKeyHex: string): string | null {
+  try {
+    return toHex(gcm(fromHex(escrowKeyHex), fromHex(wrapped.iv), escrowAad(wrapped.deviceId)).decrypt(fromHex(wrapped.data)));
+  } catch {
+    return null;
   }
 }
 ```
@@ -7339,13 +8347,13 @@ export * from './pin';
 - [ ] **Step 5: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/data test && pnpm --filter @engaz/db test -- schema && pnpm typecheck`
-Expected: `pin.test.ts` 9 passed، وباقي data PASS، وdb schema PASS، والـ typecheck نضيف.
+Expected: `pin.test.ts` 10 passed، وباقي data PASS، وdb schema PASS، والـ typecheck نضيف.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add packages/data packages/db/src/client-schema.ts pnpm-lock.yaml
-git commit -m "feat(data): offline PIN with argon2id and lockout, web database key wrapped by the PIN"
+git commit -m "feat(data): offline PIN with argon2id and lockout, web database key wrapped by the PIN and by a device escrow key"
 git push
 ```
 
@@ -8129,8 +9137,8 @@ git push
 - Consumes: كل اللي فات.
 - Produces:
   - `DEV_USER_EMAILS` (7 مستخدمين: مستخدم لكل دور + مهندس تاني).
-  - `pnpm --filter @engaz/api seed:dev`: الشركة، والمستخدمين بباسورد `DEV_SEED_PASSWORD`، والمشروعين `P1` و`P2`، والفترات (أكتوبر مقفول، نوفمبر وديسمبر مفتوحين). بيتعاد من غير مشاكل.
-  - `pnpm --filter @engaz/spike converge`: 34 فحص، منها نطاق كل دور وهوية الجهاز والإلغاء.
+  - `pnpm --filter @engaz/api seed:dev`: الشركة، والمستخدمين بباسورد `DEV_SEED_PASSWORD` ومن غير حد خاص، والمشروعين `P1` و`P2`، والفترات (أكتوبر مقفول، نوفمبر وديسمبر مفتوحين). بيرجّع حدود الاعتماد لـ "مش متظبطة" في كل تشغيل، عشان شاشة أول تشغيل بتاعة صاحب الشركة تتجرب (A10، Task 20). بيتعاد من غير مشاكل.
+  - `pnpm --filter @engaz/spike converge`: 34 فحص، منها نطاق كل دور وهوية الجهاز والإلغاء. كل نداء للـ API بياخد توكن من `client.tokens.getAccessToken()` (أو دخول جديد لصاحب الشركة)، مش من توكن أول دخول (المراجعة M14).
 
 - [ ] **Step 1: مستخدمين التطوير**
 
@@ -8159,7 +9167,7 @@ DEV_SEED_PASSWORD=generate-me
 ```ts
 import { and, eq, inArray } from 'drizzle-orm';
 import { companies, createDb, periods, projects, userCredentials, userProjects, users } from '@engaz/db';
-import { DEFAULT_APPROVAL_LIMIT, DEV_COMPANY_ID, DEV_USER_EMAILS, newId, syncScopeFor, type Role } from '@engaz/domain';
+import { DEV_COMPANY_ID, DEV_USER_EMAILS, newId, syncScopeFor, type Role } from '@engaz/domain';
 import { hashPassword } from '../src/auth/passwords';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -8180,6 +9188,11 @@ const PEOPLE: { key: keyof typeof DEV_USER_EMAILS; role: Role; displayName: stri
 const { db, pool } = createDb(databaseUrl);
 try {
   await db.insert(companies).values({ id: DEV_COMPANY_ID, name: 'شركة التطوير' }).onConflictDoNothing();
+  // A10: no business defaults. The dev company starts unconfigured, so the owner's mandatory first-run screen shows.
+  await db
+    .update(companies)
+    .set({ approvalLimitAccountant: null, approvalLimitTreasurer: null, approvalLimitStorekeeper: null, approvalLimitEngineer: null, approvalLimitsSetAt: null })
+    .where(eq(companies.id, DEV_COMPANY_ID));
   await db
     .insert(periods)
     .values([
@@ -8216,7 +9229,7 @@ try {
         displayName: person.displayName,
         role: person.role,
         syncScope: syncScopeFor(person.role),
-        approvalLimit: DEFAULT_APPROVAL_LIMIT[person.role],
+        approvalLimit: null,
       })
       .onConflictDoNothing();
     const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
@@ -8229,14 +9242,14 @@ try {
       await db.insert(userProjects).values({ id: newId(), companyId: DEV_COMPANY_ID, userId: user.id, projectId: projectId(person.project) }).onConflictDoNothing();
     }
   }
-  console.log(`dev company seeded: ${PEOPLE.length} users, projects P1/P2, periods 2026-10 (closed), 2026-11 and 2026-12 (open)`);
+  console.log(`dev company seeded: ${PEOPLE.length} users, projects P1/P2, periods 2026-10 (closed), 2026-11 and 2026-12 (open), approval limits unset`);
 } finally {
   await pool.end();
 }
 ```
 
 Run: `pnpm --filter @engaz/api seed:dev && pnpm --filter @engaz/api seed:dev`
-Expected: السطر `dev company seeded: 7 users, projects P1/P2, periods 2026-10 (closed), 2026-11 and 2026-12 (open)` مرتين، ومن غير أخطاء (التانية بتعدّي على الموجود).
+Expected: السطر `dev company seeded: 7 users, projects P1/P2, periods 2026-10 (closed), 2026-11 and 2026-12 (open), approval limits unset` مرتين، ومن غير أخطاء (التانية بتعدّي على الموجود).
 
 - [ ] **Step 3: اكتب `tools/spike/src/converge.ts`**
 
@@ -8370,15 +9383,21 @@ const EXPECTED_SEQS = [PER_DEVICE + 1, PER_DEVICE, PER_DEVICE];
 const expectedRunTotal = sumMoney(Array.from({ length: PER_DEVICE * 3 }, (_, index) => toMoney(`${100 * ((index % PER_DEVICE) + 1)}.25`)));
 const sameMoney = (x: string, y: string): boolean => compareMoney(toMoney(x), toMoney(y)) === 0;
 
+const setOctober = async (status: 'open' | 'closed'): Promise<void> => {
+  await pool.query('UPDATE periods SET status = $2 WHERE company_id = $1 AND year = 2026 AND month = 10', [DEV_COMPANY_ID, status]);
+};
+
 try {
-  await check('precondition: 2026-10 closed and 2026-11 open on the server', async () => {
+  await check('precondition: periods 2026-10 and 2026-11 exist, 2026-11 open', async () => {
     const rows = await serverRows<{ month: number; status: string }>('SELECT month, status FROM periods WHERE company_id = $1 AND year = 2026 AND month IN (10, 11)', [DEV_COMPANY_ID]);
     const oct = rows.find((row) => row.month === 10)?.status;
     const nov = rows.find((row) => row.month === 11)?.status;
-    return { pass: oct === 'closed' && nov === 'open', detail: `2026-10=${oct ?? 'missing'}, 2026-11=${nov ?? 'missing'}; if wrong run: pnpm --filter @engaz/api seed:dev` };
+    return { pass: oct !== undefined && nov === 'open', detail: `2026-10=${oct ?? 'missing'}, 2026-11=${nov ?? 'missing'}; if wrong run: pnpm --filter @engaz/api seed:dev` };
   });
 
   const owner = await api.login(DEV_USER_EMAILS.owner, PASSWORD, { kind: 'desktop' });
+  /** Review M14: a fresh owner token on the same device, for calls late in the run (the first one lasts 15 minutes). */
+  const ownerToken = async (): Promise<string> => (await api.login(DEV_USER_EMAILS.owner, PASSWORD, { kind: 'desktop', deviceId: owner.device.id })).accessToken;
   const projectRows = await serverRows<{ id: string; code: string }>("SELECT id, code FROM projects WHERE company_id = $1 AND code IN ('P1', 'P2')", [DEV_COMPANY_ID]);
   const p1 = projectRows.find((row) => row.code === 'P1')?.id;
   const p2 = projectRows.find((row) => row.code === 'P2')?.id;
@@ -8403,7 +9422,10 @@ try {
   const boxB = await giveBox('cash', b, null);
   const boxC = await giveBox('custody', c, p2);
 
-  // The first login is online (spec 5.12): each paying device syncs its box once, then goes offline.
+  // The first login is online (spec 5.12): each paying device syncs its box once, then goes offline. October is open
+  // while they sync and the server closes it right after, so device A learns "open" and posts into it offline (spec 5.8,
+  // review I3). PowerSync applies a checkpoint at once, so the period row arrives together with the box.
+  await setOctober('open');
   for (const [client, boxId] of [
     [a, boxA],
     [b, boxB],
@@ -8413,8 +9435,9 @@ try {
     await waitFor(`${client.name} receives its cash box`, async () => (await localCount(client, 'SELECT count(*) AS n FROM cash_boxes WHERE id = ?', [boxId])) === 1);
     await client.db.disconnect();
   }
+  await setOctober('closed');
 
-  // 1) Offline work. A also posts into October, which the server closed.
+  // 1) Offline work. A also posts into October, which the server closed after A last synced.
   await workOffline(a, PER_DEVICE, '2026-11-20', boxA, p1);
   await workOffline(b, PER_DEVICE, '2026-11-21', boxB, null);
   await workOffline(c, PER_DEVICE, '2026-11-22', boxC, p2);
@@ -8425,27 +9448,27 @@ try {
   const cOps = await exportPendingOps(c.db);
   const cFile = await buildSyncFile(c.db);
   await check('sync file import by the accountant', async () => {
-    const imported = await api.importSyncFile(hq.login.accessToken, cFile);
+    const imported = await api.importSyncFile(await hq.tokens.getAccessToken(), cFile);
     return { pass: imported.applied === cOps.length && imported.quarantined === 0, detail: `applied ${imported.applied}/${cOps.length} ops, quarantined ${imported.quarantined}` };
   });
 
   // 3) Device identity and permissions (M0 report tasks 2.5 and 3.1).
   await check('an upload naming another device is refused', async () => {
-    const outcome = await refusal(api.upload(a.login.accessToken, b.deviceId, []));
+    const outcome = await refusal(api.upload(await a.tokens.getAccessToken(), b.deviceId, []));
     return { pass: outcome === '403 device_mismatch', detail: outcome };
   });
   await check('a sync file forged with another device key is refused', async () => {
     const forged = encryptSyncFile({ v: 2, companyId: DEV_COMPANY_ID, deviceId: c.deviceId, exportedAt: new Date().toISOString(), ops: [] }, a.login.syncFileKeyHex);
-    const outcome = await refusal(api.importSyncFile(hq.login.accessToken, forged));
+    const outcome = await refusal(api.importSyncFile(await hq.tokens.getAccessToken(), forged));
     return { pass: outcome === '400 invalid_sync_file', detail: outcome };
   });
-  await check('the treasurer cannot import sync files (A13)', async () => {
-    const outcome = await refusal(api.importSyncFile(b.login.accessToken, cFile));
+  await check('an engineer cannot import sync files (A13: owner, accountant and treasurer only)', async () => {
+    const outcome = await refusal(api.importSyncFile(await a.tokens.getAccessToken(), cFile));
     return { pass: outcome === '403 forbidden', detail: outcome };
   });
   await check('an auditor voucher is held as forbidden', async () => {
     const id = newId();
-    const result = await api.upload(aud.login.accessToken, aud.deviceId, [
+    const result = await api.upload(await aud.tokens.getAccessToken(), aud.deviceId, [
       {
         op: 'PUT',
         table: 'payment_vouchers',
@@ -8592,7 +9615,7 @@ try {
   // 8) Replaying old uploads creates nothing new (rev ordering, M0 report task 1.3).
   await check('replaying old uploads creates no duplicates and no false quarantine', async () => {
     const before = await countEntries(runDevices);
-    const replay = await api.upload(a.login.accessToken, a.deviceId, aOpsBeforeSync);
+    const replay = await api.upload(await a.tokens.getAccessToken(), a.deviceId, aOpsBeforeSync);
     const after = await countEntries(runDevices);
     return { pass: replay.applied === aOpsBeforeSync.length && replay.quarantined === 0 && after === before, detail: `${JSON.stringify(replay)} for ${aOpsBeforeSync.length} ops; entries ${before} -> ${after}` };
   });
@@ -8600,7 +9623,7 @@ try {
   // 9) Remote wipe (A6).
   await check('a revoked device is told to wipe and can no longer upload', async () => {
     const d = await api.login(DEV_USER_EMAILS.storekeeper, PASSWORD, { kind: 'web' });
-    await api.revokeDevice(owner.accessToken, d.device.id, true);
+    await api.revokeDevice(await ownerToken(), d.device.id, true);
     const refreshed = await refusal(api.refresh(d.refreshToken, d.device.id));
     const uploaded = await refusal(api.upload(d.accessToken, d.device.id, []));
     return { pass: refreshed === '403 device_revoked wipe=true' && uploaded === '403 device_revoked wipe=true', detail: `refresh: ${refreshed}; upload: ${uploaded}` };
@@ -8665,19 +9688,20 @@ git push
 - Modify: `apps/app/src/config.ts`
 - Modify: `apps/app/src/db/key.ts`، `apps/app/src/db/key.native.ts`، `apps/app/src/db/key.web.ts`
 - Modify: `apps/app/src/db/open.ts`، `apps/app/src/db/open.native.ts`، `apps/app/src/db/open.web.ts`
-- Create: `apps/app/src/app-state.tsx`، `apps/app/src/screens/LoginScreen.tsx`، `apps/app/src/screens/PinScreen.tsx`
+- Create: `apps/app/src/app-state.tsx`، `apps/app/src/screens/LoginScreen.tsx`، `apps/app/src/screens/PinScreen.tsx`، `apps/app/src/screens/BlockedScreen.tsx`، `apps/app/src/screens/ApprovalLimitsScreen.tsx`
 - Modify: `apps/app/app/_layout.tsx`، `apps/app/app/index.tsx`
 - Create: `apps/app/app/devices.tsx`
 - Delete: `apps/app/src/session.ts`
 - Modify: `packages/data/src/api-client.ts` (شيل الـ `@deprecated`)
 
 **Interfaces:**
-- Consumes: من `@engaz/data`: `createApiClient`، `ApiError`، `completeLogin`، `getSession`، `getLocalDevice`، `getLocalPrincipal`، `createTokenManager`، `EngazConnector`، `wipeLocalData`، `setPin`، `verifyPin`، `hasPin`، `unlockPinAfterPasswordLogin`، `isAcceptablePin`، `wrapDbKey`، `unwrapDbKey`، `createDraftVoucher`، `finalizeVoucher`، `VOUCHERS_SQL`، `MY_CASH_BOXES_SQL`. من `@engaz/domain`: `can`، `hasProjectScope`.
+- Consumes: من `@engaz/data`: `createApiClient`، `ApiError`، `buildSyncFile`، `completeLogin`، `getSession`، `getLocalDevice`، `getLocalPrincipal`، `createTokenManager`، `EngazConnector`، `wipeLocalData`، `PendingWorkError`، `normalizeApiUrl`، `setPin`، `verifyPin`، `hasPin`، `unlockPinAfterPasswordLogin`، `isAcceptablePin`، `wrapDbKey`، `unwrapDbKey`، `wrapDbKeyWithEscrow`، `unwrapDbKeyWithEscrow`، `createDraftVoucher`، `finalizeVoucher`، `VOUCHERS_SQL`، `MY_CASH_BOXES_SQL`، و`api.getApprovalLimits`/`setApprovalLimits` (Task 15). من `@engaz/domain`: `can`، `hasProjectScope`، `roleApprovalLimitsSchema`، `ApprovingRole`.
 - Produces:
-  - `interface KeyVault` و`keyVault` لكل منصة (`key.native.ts`: SecureStore، و`key.web.ts`: مفتاح متشفّر بالـ PIN).
+  - `interface KeyVault` و`keyVault` لكل منصة (`key.native.ts`: SecureStore؛ `key.web.ts`: نسختين متغلّفين من المفتاح، ورا الـ PIN وورا escrow الجهاز، A5/C2، و`destroy` بيمسح ملف الداتابيز القديم، المراجعة M15).
   - `openDb(key: string, dbFilename: string)`.
-  - `AppProvider` و`useApp()`: المراحل `booting | login | pin-setup | locked | ready | error`، والأوامر `login`، `setupPin`، `unlock`، `signOut`، `wipe`.
-  - شاشات: الدخول، الـ PIN (إعداد وفتح)، الرئيسية (الدور، الخزائن، ترحيل سند لو مسموح، "قراءة بس" للمراجع)، والأجهزة لصاحب الشركة (إلغاء وإلغاء ومسح).
+  - `AppProvider` و`useApp()`: المراحل `booting | login | pin-setup | locked | limits-setup | ready | blocked | error`، والأوامر `login`، `setupPin`، `unlock`، `approvalLimitsSaved`، `reauthenticate`، `resume`، `exportPendingWork`، `signOut`، `wipe`، والحالة `syncBlock` و`canResume`، و`class LocalWorkKeptError { pending: number | null }`.
+  - قاعدة الشغل المحلي في التطبيق: `clearForWipe` قبل أي مسح (`device_unknown`، تغيير `API_URL`، تسجيل الخروج، زرار المسح): لو فيه شغل، تصدير ملف مزامنة إجباري وبعده موافقة تانية. "إلغاء ومسح" (A6) بس بيمسح من غير سؤال. الجلسة اللي خلصت أو الجهاز الملغي من غير مسح أو المستخدم المتوقف: الشغل المحلي مكمل والمزامنة بس اللي بتقف (`syncBlock`).
+  - شاشات: الدخول (ومعاها تصدير ومسح محمي و"كمّل من غير مزامنة")، الـ PIN (إعداد وفتح)، حدود الاعتماد لأول تشغيل لصاحب الشركة (إجبارية، A10)، "البيانات محجوزة" (`blocked`: تصدير ومسح محمي)، الرئيسية (الدور، الخزائن، عدد العمليات المستنية الرفع، ترحيل سند لو مسموح، "قراءة بس" للمراجع، وشريط المزامنة الواقفة)، والأجهزة لصاحب الشركة (إلغاء وإلغاء ومسح، وعلامة "مافيش مزامنة من 7 أيام").
   - `EXPO_PUBLIC_DEV_SECRET` اتشال من التطبيق، و`devToken` و`registerDevice` و`DeviceRegistration` اتشالوا من `packages/data`.
 
 - [ ] **Step 1: الإعدادات ومفتاح الداتابيز**
@@ -8709,10 +9733,21 @@ export interface KeyVault {
   loadKey(): Promise<string | null>;
   /** A new random key. Native stores it at once; web keeps it in memory until protectWithPin. */
   createKey(): Promise<string>;
-  protectWithPin(key: string, pin: string): Promise<void>;
+  /**
+   * Web (A5, A16, C2): stores two wrapped copies of the key, one behind the PIN and one behind the device escrow key
+   * from the password login, so a forgotten PIN never loses the database. Native: nothing to do.
+   */
+  protectWithPin(key: string, pin: string, escrow: { keyHex: string; deviceId: string } | null): Promise<void>;
   unlockWithPin(pin: string): Promise<UnwrapResult>;
+  /** Web, after 5 wrong PINs: drops only the PIN copy; the escrow copy waits for the next password login (C2). */
+  dropPinCopy(): void;
+  /** Web: the key from the escrow copy, or null when there is none or this escrow key does not open it. */
+  unlockWithEscrow(escrowKeyHex: string): string | null;
+  /** Web: the device the escrow copy belongs to; the password login sends it so the server returns its escrow key. */
+  escrowDeviceId(): string | null;
   hasProtectedKey(): boolean;
-  /** Forgets the key and switches to a new database file: the old file can never be opened again (A6). */
+  hasEscrowCopy(): boolean;
+  /** Forgets the key, deletes the old database file where the platform allows it, and switches to a new file name (A6). */
   destroy(): Promise<void>;
   dbFilename(): Promise<string>;
 }
@@ -8741,7 +9776,10 @@ async function loadOrCreate(): Promise<string> {
   return key;
 }
 
-/** Native: the key lives in the OS keychain (spec 5.12); the PIN hash lives inside the encrypted database. */
+/**
+ * Native: the key lives in the OS keychain (spec 5.12) and the PIN hash inside the encrypted database. A locked PIN
+ * never touches the key (A5): an online password login unlocks the PIN, so there is no escrow copy here.
+ */
 export const keyVault: KeyVault = {
   pinUnlocksKey: false,
   loadKey: () => SecureStore.getItemAsync(KEY_NAME),
@@ -8759,7 +9797,13 @@ export const keyVault: KeyVault = {
   async unlockWithPin(): Promise<UnwrapResult> {
     throw new Error('Native unlocks with verifyPin, not with the key vault');
   },
+  dropPinCopy() {
+    // Native keeps no PIN copy of the key.
+  },
+  unlockWithEscrow: () => null,
+  escrowDeviceId: () => null,
   hasProtectedKey: () => false,
+  hasEscrowCopy: () => false,
   async destroy() {
     keyPromise = undefined;
     await SecureStore.deleteItemAsync(KEY_NAME);
@@ -8773,40 +9817,78 @@ export const keyVault: KeyVault = {
 
 `apps/app/src/db/key.web.ts` (الملف كله):
 ```ts
-import { unwrapDbKey, wrapDbKey, type UnwrapResult, type WrappedDbKey } from '@engaz/data';
+import { unwrapDbKey, unwrapDbKeyWithEscrow, wrapDbKey, wrapDbKeyWithEscrow, type EscrowWrappedDbKey, type WrappedDbKey } from '@engaz/data';
 import { toHex } from '@engaz/sync';
 import type { KeyVault } from './key';
 
 const WRAPPED = 'engaz.db.key.wrapped';
+const ESCROW = 'engaz.db.key.escrow';
 const DB_NAME = 'engaz.db.name';
 /** M0 kept the raw key here; it is removed on the first destroy. */
 const M0_KEY = 'engaz.db.key';
 
-function readWrapped(): WrappedDbKey | null {
-  const raw = globalThis.localStorage.getItem(WRAPPED);
-  return raw ? (JSON.parse(raw) as WrappedDbKey) : null;
+function read<T>(name: string): T | null {
+  const raw = globalThis.localStorage.getItem(name);
+  return raw ? (JSON.parse(raw) as T) : null;
 }
 
-/** Web and Electron (A16): only a copy of the key wrapped by a PIN-derived key is stored, never the key. */
+/** Review M15: a new file name alone leaves the old database in the browser. Delete it (IndexedDB or OPFS, best effort). */
+async function deleteWebDatabase(name: string): Promise<void> {
+  await new Promise<void>((resolve) => {
+    try {
+      const request = globalThis.indexedDB.deleteDatabase(name);
+      request.onsuccess = () => resolve();
+      request.onerror = () => resolve();
+      request.onblocked = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  try {
+    const root = await globalThis.navigator.storage.getDirectory();
+    await root.removeEntry(name);
+  } catch {
+    // Not stored in OPFS, or OPFS is not available here.
+  }
+}
+
+/**
+ * Web and Electron (A5, A16, C2): the key is never stored raw. One copy is wrapped by a PIN-derived key, the other by
+ * the device escrow key that only a password login returns, so 5 wrong PINs never lose the database.
+ */
 export const keyVault: KeyVault = {
   pinUnlocksKey: true,
   loadKey: async () => null,
   createKey: async () => toHex(globalThis.crypto.getRandomValues(new Uint8Array(32))),
-  async protectWithPin(key, pin) {
+  async protectWithPin(key, pin, escrow) {
+    if (!escrow) throw new Error('The web key needs the escrow key from a password login');
     globalThis.localStorage.setItem(WRAPPED, JSON.stringify(await wrapDbKey(key, pin)));
+    globalThis.localStorage.setItem(ESCROW, JSON.stringify(wrapDbKeyWithEscrow(key, escrow.keyHex, escrow.deviceId)));
   },
   async unlockWithPin(pin) {
-    const wrapped = readWrapped();
+    const wrapped = read<WrappedDbKey>(WRAPPED);
     if (!wrapped) throw new Error('No protected key in this browser');
     const result = await unwrapDbKey(wrapped, pin);
     globalThis.localStorage.setItem(WRAPPED, JSON.stringify(result.next));
     return result;
   },
-  hasProtectedKey: () => readWrapped() !== null,
-  async destroy() {
+  dropPinCopy() {
     globalThis.localStorage.removeItem(WRAPPED);
+  },
+  unlockWithEscrow(escrowKeyHex) {
+    const copy = read<EscrowWrappedDbKey>(ESCROW);
+    return copy ? unwrapDbKeyWithEscrow(copy, escrowKeyHex) : null;
+  },
+  escrowDeviceId: () => read<EscrowWrappedDbKey>(ESCROW)?.deviceId ?? null,
+  hasProtectedKey: () => read<WrappedDbKey>(WRAPPED) !== null,
+  hasEscrowCopy: () => read<EscrowWrappedDbKey>(ESCROW) !== null,
+  async destroy() {
+    const old = globalThis.localStorage.getItem(DB_NAME) ?? 'engaz.db';
+    globalThis.localStorage.removeItem(WRAPPED);
+    globalThis.localStorage.removeItem(ESCROW);
     globalThis.localStorage.removeItem(M0_KEY);
     globalThis.localStorage.setItem(DB_NAME, `engaz-${Date.now().toString(36)}.db`);
+    await deleteWebDatabase(old);
   },
   dbFilename: async () => globalThis.localStorage.getItem(DB_NAME) ?? 'engaz.db',
 };
@@ -8857,12 +9939,16 @@ import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import {
   ApiError,
   EngazConnector,
+  PendingWorkError,
+  buildSyncFile,
   completeLogin,
   createApiClient,
   createTokenManager,
   getLocalDevice,
+  getLocalPrincipal,
   getSession,
   hasPin,
+  normalizeApiUrl,
   setPin,
   unlockPinAfterPasswordLogin,
   verifyPin,
@@ -8872,7 +9958,7 @@ import {
   type TokenManager,
 } from '@engaz/data';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Platform } from 'react-native';
+import { Alert, Platform, Share } from 'react-native';
 import { API_URL, DEVICE_KIND, POWERSYNC_URL } from './config';
 import { keyVault } from './db/key';
 import { openDb } from './db/open';
@@ -8882,18 +9968,42 @@ export type Phase =
   | { name: 'login'; message?: string }
   | { name: 'pin-setup' }
   | { name: 'locked'; message?: string }
+  | { name: 'limits-setup' }
   | { name: 'ready' }
+  | { name: 'blocked'; message: string }
   | { name: 'error'; message: string };
 
 export const api = createApiClient(API_URL);
+
+/** Login stopped because this installation still holds work that never reached the server (local-work rule, C1). */
+export class LocalWorkKeptError extends Error {
+  override name = 'LocalWorkKeptError';
+
+  /** null: the web database is locked, so nobody can count what is inside. */
+  constructor(readonly pending: number | null) {
+    super(pending === null ? 'The locked local data was kept' : `${pending} pending operations were kept`);
+  }
+}
 
 interface AppState {
   phase: Phase;
   db: AbstractPowerSyncDatabase | null;
   tokens: TokenManager | null;
+  /** Why sync is paused while local work goes on behind the PIN (expired session, revoked device, disabled user, unknown device). */
+  syncBlock: string | null;
+  /** The database is open and only sync is paused, so the login screen may go back to local work. */
+  canResume: boolean;
   login(identifier: string, password: string): Promise<void>;
   setupPin(pin: string): Promise<void>;
   unlock(pin: string): Promise<void>;
+  /** A10: leaves the owner's mandatory first-run screen once the server saved the limits. */
+  approvalLimitsSaved(): void;
+  /** To the password screen to resume sync; the database stays open. */
+  reauthenticate(): void;
+  /** Back from the password screen to local work, with sync still paused. */
+  resume(): void;
+  /** Writes the pending ops to a sync file (spec 5.11) and returns how many there were. */
+  exportPendingWork(): Promise<number>;
   signOut(): Promise<void>;
   wipe(): Promise<void>;
 }
@@ -8906,23 +10016,90 @@ export function useApp(): AppState {
   return value;
 }
 
-function confirmDataLoss(pending: number): Promise<boolean> {
-  const message = `فيه ${pending} عملية لسه ماترفعتش وهتضيع. تكمّل؟`;
-  if (Platform.OS === 'web') return Promise.resolve(globalThis.confirm(message));
+function errorText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+function ask(title: string, message: string, confirmLabel: string): Promise<boolean> {
+  if (Platform.OS === 'web') return Promise.resolve(globalThis.confirm(`${title}\n\n${message}`));
   return new Promise((resolve) => {
-    Alert.alert('تسجيل خروج', message, [
-      { text: 'إلغاء', style: 'cancel', onPress: () => resolve(false) },
-      { text: 'خروج ومسح', style: 'destructive', onPress: () => resolve(true) },
-    ]);
+    Alert.alert(
+      title,
+      message,
+      [
+        { text: 'إلغاء', style: 'cancel', onPress: () => resolve(false) },
+        { text: confirmLabel, style: 'destructive', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
   });
+}
+
+/** Spec 5.11: the pending ops as one encrypted `.ezsync` file: a download on the web, the share sheet on the phone. */
+async function saveSyncFile(opened: AbstractPowerSyncDatabase): Promise<number> {
+  const pending = (await opened.getUploadQueueStats()).count;
+  const file = await buildSyncFile(opened);
+  const name = `engaz-${new Date().toISOString().slice(0, 10)}.ezsync`;
+  if (Platform.OS === 'web') {
+    const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return pending;
+  }
+  // M1a: the system share sheet (WhatsApp, e-mail, Files). A file picker comes with the real screens in M1b.
+  const result = await Share.share({ title: name, message: file });
+  if (result.action !== Share.sharedAction) throw new Error('ملف المزامنة ماتبعتش');
+  return pending;
+}
+
+/**
+ * The binding rule "local work is never lost": every wipe except the owner's revoke + wipe (A6) comes through here.
+ * Nothing pending: go ahead. Work pending: export a sync file first, then a second, explicit yes. A locked web
+ * database (nothing can be counted): only an explicit choice after a warning that unuploaded work will be lost.
+ */
+async function clearForWipe(opened: AbstractPowerSyncDatabase | null, why: string): Promise<boolean> {
+  if (!opened) {
+    return ask(
+      'البيانات مقفولة',
+      `${why}\nالبيانات اللي على المتصفح ده مقفولة، ومش هينفع نعرف فيها شغل ماترفعش ولا لأ. لو مسحتها، أي شغل ماترفعش هيضيع نهائي.`,
+      'امسح نهائي',
+    );
+  }
+  const pending = (await opened.getUploadQueueStats()).count;
+  if (pending === 0) return true;
+  const exportFirst = await ask('فيه شغل ماترفعش', `${why}\nعلى الجهاز ده ${pending} عملية لسه ماوصلتش للسيرفر. لازم تصدّرها في ملف مزامنة الأول.`, 'تصدير ملف المزامنة');
+  if (!exportFirst) return false;
+  await saveSyncFile(opened);
+  return ask('اتصدّر الملف', `اتصدّر ملف فيه ${pending} عملية. ابعته للمحاسب يستورده. تمسح بيانات الجهاز دلوقتي؟`, 'امسح');
+}
+
+const KEPT = 'شغلك المحلي محفوظ على الجهاز.';
+
+/** What the home screen says while sync waits; local work goes on (local-work rule). */
+function syncBlockText(failure: AuthFailure): string {
+  switch (failure.kind) {
+    case 'device_revoked':
+      return `الجهاز ده اتلغى من الإدارة. ${KEPT} صدّر ملف مزامنة وابعته للمحاسب.`;
+    case 'device_unknown':
+      return `السيرفر مش عارف الجهاز ده. ${KEPT} صدّر ملف مزامنة وابعته للمحاسب.`;
+    case 'signed_out':
+      return failure.reason === 'user_disabled'
+        ? `الحساب ده اتوقف. ${KEPT} صدّر ملف مزامنة وابعته للمحاسب.`
+        : `الجلسة خلصت. ${KEPT} سجّل دخول بالباسورد عشان المزامنة ترجع.`;
+  }
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>({ name: 'booting' });
   const [db, setDb] = useState<AbstractPowerSyncDatabase | null>(null);
   const [tokens, setTokens] = useState<TokenManager | null>(null);
+  const [syncBlock, setSyncBlock] = useState<string | null>(null);
   const dbRef = useRef<AbstractPowerSyncDatabase | null>(null);
-  const freshKey = useRef<string | null>(null);
+  /** Web: the database key between opening and protectWithPin (a fresh key, or the one the escrow copy gave back). */
+  const pendingKey = useRef<string | null>(null);
   const lastLogin = useRef<LoginResponse | null>(null);
 
   async function openWith(key: string): Promise<AbstractPowerSyncDatabase> {
@@ -8932,6 +10109,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return opened;
   }
 
+  /** C2: the escrow key from a password login reopens the web database that a PIN lockout closed. */
+  async function openWithEscrow(escrowKeyHex: string): Promise<AbstractPowerSyncDatabase> {
+    const key = keyVault.unlockWithEscrow(escrowKeyHex);
+    if (!key) throw new Error('مفتاح الاسترجاع مش مطابق للبيانات اللي على المتصفح ده');
+    pendingKey.current = key;
+    return openWith(key);
+  }
+
   async function boot(message?: string): Promise<void> {
     try {
       if (keyVault.pinUnlocksKey) {
@@ -8939,17 +10124,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setPhase({ name: 'locked', message });
           return;
         }
-        // A database without a protected key can never be opened again: always start a new file.
+        if (keyVault.hasEscrowCopy()) {
+          // C2: the PIN copy is gone (5 wrong PINs); the database waits, closed, for a password login.
+          setPhase({ name: 'login', message: message ?? 'سجّل دخول بالباسورد عشان تفتح بياناتك' });
+          return;
+        }
+        // No copy of the key left: that file can never be opened again, so start a new one.
         await keyVault.destroy();
-        freshKey.current = await keyVault.createKey();
-        await openWith(freshKey.current);
+        pendingKey.current = await keyVault.createKey();
+        await openWith(pendingKey.current);
         setPhase({ name: 'login', message });
         return;
       }
       const opened = await openWith((await keyVault.loadKey()) ?? (await keyVault.createKey()));
       await afterOpen(opened, message, false);
     } catch (cause) {
-      setPhase({ name: 'error', message: cause instanceof Error ? cause.message : String(cause) });
+      setPhase({ name: 'error', message: errorText(cause) });
     }
   }
 
@@ -8957,10 +10147,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const session = await getSession(opened);
     if (!session) {
       setPhase({ name: 'login', message });
-      return;
-    }
-    if (session.apiUrl !== API_URL) {
-      await wipe('السيرفر اتغير، سجّل دخول تاني');
       return;
     }
     if (!keyVault.pinUnlocksKey && !(await hasPin(opened))) {
@@ -8971,13 +10157,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setPhase({ name: 'locked', message });
       return;
     }
-    start(opened);
+    if (normalizeApiUrl(session.apiUrl) !== normalizeApiUrl(API_URL)) {
+      const pending = (await opened.getUploadQueueStats()).count;
+      if (pending === 0) {
+        await wipe('السيرفر اتغير، سجّل دخول تاني', true);
+        return;
+      }
+      // Review I7: a server change never wipes pending work; the data belongs to the old server.
+      setPhase({
+        name: 'blocked',
+        message: `البيانات دي بتاعة السيرفر ${session.apiUrl}، وفيها ${pending} عملية ماوصلتلوش. صدّرها في ملف مزامنة وابعته للمحاسب، وبعدين امسح بيانات الجهاز.`,
+      });
+      return;
+    }
+    await start(opened);
   }
 
-  function start(opened: AbstractPowerSyncDatabase, initial?: { accessToken: string; accessExpiresAt: string }): void {
+  /** A10: the owner sets the role limits before any other screen, once per company. */
+  async function needsApprovalLimits(opened: AbstractPowerSyncDatabase, manager: TokenManager): Promise<boolean> {
+    const principal = await getLocalPrincipal(opened);
+    if (principal.role !== 'owner') return false;
+    const local = await opened.getOptional<{ set_at: string | null }>('SELECT approval_limits_set_at AS set_at FROM companies WHERE id = ?', [principal.companyId]);
+    if (local?.set_at) return false;
+    try {
+      return !(await api.getApprovalLimits(await manager.getAccessToken())).configured;
+    } catch {
+      // Offline before the company row arrived: still ask. Saving waits for the network.
+      return true;
+    }
+  }
+
+  async function start(opened: AbstractPowerSyncDatabase, initial?: { accessToken: string; accessExpiresAt: string }): Promise<void> {
     const manager = createTokenManager({ db: opened, api, onAuthFailure: (failure) => void handleFailure(failure) });
     if (initial) manager.setInitial(initial);
     setTokens(manager);
+    setSyncBlock(null);
     const connector = new EngazConnector({
       apiUrl: API_URL,
       powersyncUrl: POWERSYNC_URL,
@@ -8989,53 +10203,80 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     // Keeps retrying in the background while offline; never blocks the UI.
     void opened.connect(connector);
-    setPhase({ name: 'ready' });
+    setPhase((await needsApprovalLimits(opened, manager)) ? { name: 'limits-setup' } : { name: 'ready' });
   }
 
   async function handleFailure(failure: AuthFailure): Promise<void> {
     if (failure.kind === 'device_revoked' && failure.wipe) {
-      await wipe('الجهاز اتلغى من الإدارة واتمسح');
+      // A6: the owner's revoke + wipe is the one wipe that never asks; a stolen device must not keep the data.
+      await wipe('الجهاز اتلغى من الإدارة واتمسح', true);
       return;
     }
+    // Local work is never lost: data and upload queue stay, local work goes on behind the PIN; only sync waits.
     await dbRef.current?.disconnect();
     setTokens(null);
-    setPhase({ name: 'login', message: failure.kind === 'device_revoked' ? 'الجهاز ده اتلغى من الإدارة' : 'لازم تسجّل دخول تاني' });
+    setSyncBlock(syncBlockText(failure));
   }
 
-  async function wipe(message: string): Promise<void> {
+  /** discardPending: the caller already went through clearForWipe, or this is the owner's revoke + wipe (A6). */
+  async function wipe(message: string, discardPending: boolean): Promise<void> {
     const current = dbRef.current;
     if (current) {
-      await wipeLocalData(current).catch(() => undefined);
+      try {
+        await wipeLocalData(current, { discardPending });
+      } catch (cause) {
+        // Local work is never lost: a refused wipe stops here, and the key stays.
+        if (cause instanceof PendingWorkError) throw cause;
+        // Any other failure: the key goes below, so the old file can never be read again (A6).
+      }
       await current.close().catch(() => undefined);
     }
     dbRef.current = null;
     setDb(null);
     setTokens(null);
-    freshKey.current = null;
+    setSyncBlock(null);
+    pendingKey.current = null;
+    lastLogin.current = null;
     await keyVault.destroy();
     await boot(message);
   }
 
   async function login(identifier: string, password: string): Promise<void> {
-    const opened = dbRef.current;
-    if (!opened) throw new Error('The database is not open');
-    // A7: a device left by M0 or by a half-finished login has no session; start clean.
-    if ((await getLocalDevice(opened)) && !(await getSession(opened))) await wipeLocalData(opened);
-    const device = await getLocalDevice(opened);
+    let opened = dbRef.current;
+    // A7: a device left by M0 or by a half-finished login has no session; start clean. wipeLocalData refuses if work is pending.
+    if (opened && (await getLocalDevice(opened)) && !(await getSession(opened))) await wipeLocalData(opened);
+    // Web after a PIN lockout the database is closed; the escrow copy names the device to log in as (C2).
+    const deviceId = opened ? (await getLocalDevice(opened))?.deviceId : (keyVault.escrowDeviceId() ?? undefined);
     let response: LoginResponse;
     try {
-      response = await api.login(identifier, password, { kind: DEVICE_KIND, ...(device ? { deviceId: device.deviceId } : {}) });
+      response = await api.login(identifier, password, { kind: DEVICE_KIND, ...(deviceId ? { deviceId } : {}) });
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'device_unknown') {
-        await wipeLocalData(opened);
-        response = await api.login(identifier, password, { kind: DEVICE_KIND });
-      } else if (error instanceof ApiError && error.code === 'device_revoked' && error.body.wipe === true) {
-        await wipe('الجهاز اتلغى من الإدارة واتمسح');
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === 'device_revoked' && error.body.wipe === true) {
+        await wipe('الجهاز اتلغى من الإدارة واتمسح', true);
         return;
-      } else {
-        throw error;
       }
+      if (error.code === 'device_revoked') {
+        // C3: revoked without wipe. The data stays: export it, then wipe to register again as a new device.
+        if (!opened && typeof error.body.dbKeyEscrowHex === 'string') opened = await openWithEscrow(error.body.dbKeyEscrowHex);
+        if (!opened) throw error;
+        setPhase({
+          name: 'blocked',
+          message: 'الجهاز ده اتلغى من الإدارة وبياناته لسه عليه. صدّر الشغل اللي ماترفعش في ملف مزامنة وابعته للمحاسب، وبعدين امسح بيانات الجهاز عشان تسجّل كجهاز جديد.',
+        });
+        return;
+      }
+      if (error.code === 'device_unknown') {
+        // C1: this installation holds a device that is not this user's (or one the server lost). Never wipe its work silently.
+        if (!(await clearForWipe(opened, 'الجهاز ده عليه بيانات جهاز مش بتاعك.'))) {
+          throw new LocalWorkKeptError(opened ? (await opened.getUploadQueueStats()).count : null);
+        }
+        await wipe('اتمسحت بيانات الجهاز القديمة', true);
+        return login(identifier, password);
+      }
+      throw error;
     }
+    if (!opened) opened = await openWithEscrow(response.dbKeyEscrowHex);
     await completeLogin(opened, API_URL, response);
     if (!keyVault.pinUnlocksKey) await unlockPinAfterPasswordLogin(opened);
     lastLogin.current = response;
@@ -9044,20 +10285,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setPhase({ name: 'pin-setup' });
       return;
     }
-    start(opened, response);
+    await start(opened, response);
   }
 
   async function setupPin(pin: string): Promise<void> {
     const opened = dbRef.current;
     if (!opened) throw new Error('The database is not open');
     if (keyVault.pinUnlocksKey) {
-      if (!freshKey.current) throw new Error('No key to protect');
-      await keyVault.protectWithPin(freshKey.current, pin);
-      freshKey.current = null;
+      const key = pendingKey.current;
+      const response = lastLogin.current;
+      if (!key || !response) throw new Error('No key to protect');
+      // A5 + C2: two copies, behind the PIN and behind this device's escrow key.
+      await keyVault.protectWithPin(key, pin, { keyHex: response.dbKeyEscrowHex, deviceId: response.device.id });
+      pendingKey.current = null;
     } else {
       await setPin(opened, pin);
     }
-    start(opened, lastLogin.current ?? undefined);
+    await start(opened, lastLogin.current ?? undefined);
   }
 
   async function unlock(pin: string): Promise<void> {
@@ -9065,8 +10309,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const result = await keyVault.unlockWithPin(pin);
       if (!result.ok) {
         if (result.locked) {
-          // A5 on the web: the key is gone with the PIN; data comes back from the server after login.
-          await wipe('الـ PIN اتقفل بعد 5 محاولات غلط. سجّل دخول تاني');
+          // A5 + C2 on the web: only the PIN copy goes. The escrow copy stays, so a password login reopens the same database.
+          keyVault.dropPinCopy();
+          setPhase({ name: 'login', message: 'الـ PIN اتقفل بعد 5 محاولات غلط. سجّل دخول بالباسورد؛ بياناتك محفوظة' });
           return;
         }
         setPhase({ name: 'locked', message: `PIN غلط، فاضل ${result.attemptsLeft} محاولات` });
@@ -9080,33 +10325,58 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!opened) throw new Error('The database is not open');
     const check = await verifyPin(opened, pin);
     if (check.ok) {
-      start(opened);
+      await afterOpen(opened, undefined, true);
       return;
     }
     if (check.locked) {
       // A5 on native: an online password login unlocks the PIN again; local data stays.
-      setPhase({ name: 'login', message: 'الـ PIN اتقفل. سجّل دخول بالباسورد' });
+      setPhase({ name: 'login', message: 'الـ PIN اتقفل. سجّل دخول بالباسورد؛ بياناتك محفوظة' });
       return;
     }
     setPhase({ name: 'locked', message: `PIN غلط، فاضل ${check.attemptsLeft} محاولات` });
   }
 
+  async function exportPendingWork(): Promise<number> {
+    const opened = dbRef.current;
+    if (!opened) throw new Error('البيانات مقفولة؛ سجّل دخول بالباسورد الأول');
+    return saveSyncFile(opened);
+  }
+
   async function signOut(): Promise<void> {
     const opened = dbRef.current;
-    if (opened) {
-      const pending = (await opened.getUploadQueueStats()).count;
-      if (pending > 0 && !(await confirmDataLoss(pending))) return;
-      const [device, session] = await Promise.all([getLocalDevice(opened), getSession(opened)]);
-      if (device && session) await api.logout(session.refreshToken, device.deviceId).catch(() => undefined);
-    }
-    await wipe('اتسجّل الخروج');
+    if (!opened) return;
+    // A7 + local-work rule: with work pending, export first and wipe only after an explicit yes.
+    if (!(await clearForWipe(opened, 'تسجيل الخروج بيمسح بيانات الجهاز.'))) return;
+    const [device, session] = await Promise.all([getLocalDevice(opened), getSession(opened)]);
+    if (device && session) await api.logout(session.refreshToken, device.deviceId).catch(() => undefined);
+    await wipe('اتسجّل الخروج', true);
+  }
+
+  async function wipeDevice(): Promise<void> {
+    if (!(await clearForWipe(dbRef.current, 'مسح بيانات الجهاز.'))) return;
+    await wipe('اتمسحت بيانات الجهاز', true);
   }
 
   useEffect(() => {
     void boot();
   }, []);
 
-  const value: AppState = { phase, db, tokens, login, setupPin, unlock, signOut, wipe: () => wipe('اتمسحت بيانات الجهاز') };
+  const value: AppState = {
+    phase,
+    db,
+    tokens,
+    syncBlock,
+    canResume: syncBlock !== null && db !== null,
+    login,
+    setupPin,
+    unlock,
+    approvalLimitsSaved: () => setPhase({ name: 'ready' }),
+    reauthenticate: () => setPhase({ name: 'login', message: syncBlock ?? undefined }),
+    resume: () => setPhase({ name: 'ready' }),
+    exportPendingWork,
+    signOut,
+    wipe: wipeDevice,
+  };
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 ```
@@ -9115,18 +10385,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 `apps/app/src/screens/LoginScreen.tsx`:
 ```tsx
-import { ApiError } from '@engaz/data';
+import { ApiError, PendingWorkError } from '@engaz/data';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useApp } from '../app-state';
+import { LocalWorkKeptError, useApp } from '../app-state';
 
 function loginErrorText(cause: unknown): string {
+  if (cause instanceof LocalWorkKeptError) {
+    return cause.pending === null
+      ? 'البيانات المقفولة على المتصفح ده لسه موجودة. صاحبها يدخل بالباسورد ويصدّر شغله، أو امسحها لو متأكد'
+      : `على الجهاز ده ${cause.pending} عملية ماترفعتش لمستخدم تاني. لازم تتصدّر في ملف مزامنة قبل أي دخول جديد`;
+  }
+  if (cause instanceof PendingWorkError) return `على الجهاز ده ${cause.pending} عملية ماترفعتش. صدّرها في ملف مزامنة الأول`;
   if (cause instanceof ApiError) {
     if (cause.code === 'invalid_credentials') return 'الإيميل أو الباسورد غلط';
     if (cause.code === 'too_many_attempts') return 'محاولات كتير غلط. استنى ربع ساعة';
-    if (cause.code === 'device_revoked') return 'الجهاز ده اتلغى من الإدارة. امسح بيانات الجهاز وسجّل كجهاز جديد';
+    if (cause.code === 'device_revoked') return 'الجهاز ده اتلغى من الإدارة. بياناته محفوظة: صدّرها في ملف مزامنة الأول';
     return `السيرفر رفض الدخول (${cause.code})`;
   }
+  // fetch throws a TypeError when there is no network; any other Error carries its own message.
+  if (cause instanceof Error && !(cause instanceof TypeError)) return cause.message;
   return 'مفيش اتصال بالسيرفر. أول دخول على أي جهاز لازم يبقى online';
 }
 
@@ -9135,13 +10413,15 @@ export function LoginScreen({ message }: { message?: string }) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function submit(): Promise<void> {
+  async function run(action: () => Promise<void>): Promise<void> {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      await app.login(identifier.trim(), password);
+      await action();
     } catch (cause) {
       setError(loginErrorText(cause));
     } finally {
@@ -9155,11 +10435,27 @@ export function LoginScreen({ message }: { message?: string }) {
       {message ? <Text>{message}</Text> : null}
       <TextInput style={styles.input} accessibilityLabel="الإيميل أو الموبايل" autoCapitalize="none" keyboardType="email-address" value={identifier} onChangeText={setIdentifier} />
       <TextInput style={styles.input} accessibilityLabel="الباسورد" secureTextEntry value={password} onChangeText={setPassword} />
-      <Pressable accessibilityRole="button" style={[styles.button, styles.primary]} disabled={busy} onPress={() => void submit()}>
+      <Pressable accessibilityRole="button" style={[styles.button, styles.primary]} disabled={busy} onPress={() => void run(() => app.login(identifier.trim(), password))}>
         <Text>دخول</Text>
       </Pressable>
       {error ? <Text accessibilityLiveRegion="polite">{error}</Text> : null}
-      <Pressable accessibilityRole="button" style={styles.button} onPress={() => void app.wipe()}>
+      {notice ? <Text accessibilityLiveRegion="polite">{notice}</Text> : null}
+      {app.canResume ? (
+        <Pressable accessibilityRole="button" style={styles.button} onPress={() => app.resume()}>
+          <Text>كمّل من غير مزامنة</Text>
+        </Pressable>
+      ) : null}
+      {app.db ? (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.button}
+          disabled={busy}
+          onPress={() => void run(async () => setNotice(`اتصدّر ملف فيه ${await app.exportPendingWork()} عملية`))}
+        >
+          <Text>تصدير ملف المزامنة</Text>
+        </Pressable>
+      ) : null}
+      <Pressable accessibilityRole="button" style={styles.button} disabled={busy} onPress={() => void run(() => app.wipe())}>
         <Text>مسح بيانات الجهاز</Text>
       </Pressable>
     </View>
@@ -9227,6 +10523,120 @@ const styles = StyleSheet.create({
 });
 ```
 
+`apps/app/src/screens/BlockedScreen.tsx`:
+```tsx
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useApp } from '../app-state';
+
+/** Data that has to leave as a sync file before this installation may be wiped (C3, review I7, local-work rule). */
+export function BlockedScreen({ message }: { message: string }) {
+  const app = useApp();
+  const [note, setNote] = useState<string | null>(null);
+
+  async function run(action: () => Promise<void>): Promise<void> {
+    try {
+      await action();
+    } catch (cause) {
+      setNote(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  return (
+    <View style={styles.screen}>
+      <Text>{message}</Text>
+      <Pressable accessibilityRole="button" style={[styles.button, styles.primary]} onPress={() => void run(async () => setNote(`اتصدّر ملف فيه ${await app.exportPendingWork()} عملية`))}>
+        <Text>تصدير ملف المزامنة</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" style={styles.button} onPress={() => void run(() => app.wipe())}>
+        <Text>مسح بيانات الجهاز</Text>
+      </Pressable>
+      {note ? <Text accessibilityLiveRegion="polite">{note}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, padding: 24, gap: 12, justifyContent: 'center' },
+  button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 10, backgroundColor: '#eee' },
+  primary: { backgroundColor: '#f59e0b' },
+});
+```
+
+`apps/app/src/screens/ApprovalLimitsScreen.tsx`:
+```tsx
+import { roleApprovalLimitsSchema, type ApprovingRole } from '@engaz/domain';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { api, useApp } from '../app-state';
+
+const FIELDS: readonly { role: ApprovingRole; label: string }[] = [
+  { role: 'accountant', label: 'حد اعتماد المحاسب' },
+  { role: 'treasurer', label: 'حد اعتماد أمين الخزنة' },
+  { role: 'storekeeper', label: 'حد اعتماد أمين المخزن' },
+  { role: 'engineer', label: 'حد اعتماد مهندس الموقع' },
+];
+
+/** A10: the owner's mandatory first-run screen. No skip: every approving role needs a limit (0 sends every approval to the owner). */
+export function ApprovalLimitsScreen() {
+  const app = useApp();
+  const [values, setValues] = useState<Record<ApprovingRole, string>>({ accountant: '', treasurer: '', storekeeper: '', engineer: '' });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save(): Promise<void> {
+    setError(null);
+    const parsed = roleApprovalLimitsSchema.safeParse(values);
+    if (!parsed.success) {
+      setError('اكتب حد لكل دور: صفر أو رقم موجب، وبحد أقصى رقمين بعد العلامة');
+      return;
+    }
+    if (!app.tokens) {
+      setError('مفيش اتصال بالسيرفر. الحدود محتاجة نت عشان تتحفظ');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.setApprovalLimits(await app.tokens.getAccessToken(), parsed.data);
+      app.approvalLimitsSaved();
+    } catch (cause) {
+      setError(`ماتحفظتش: ${cause instanceof Error ? cause.message : String(cause)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View style={styles.screen}>
+      <Text style={styles.title}>حدود الاعتماد</Text>
+      <Text>قبل أي حاجة: حدد أقصى مبلغ يعتمده كل دور. صاحب الشركة من غير حد، والمراجع مابيعتمدش. صفر يعني كل الاعتمادات تروح لصاحب الشركة.</Text>
+      {FIELDS.map((field) => (
+        <TextInput
+          key={field.role}
+          style={styles.input}
+          accessibilityLabel={field.label}
+          placeholder={field.label}
+          keyboardType="decimal-pad"
+          value={values[field.role]}
+          onChangeText={(text) => setValues((current) => ({ ...current, [field.role]: text }))}
+        />
+      ))}
+      <Pressable accessibilityRole="button" style={styles.button} disabled={busy} onPress={() => void save()}>
+        <Text>حفظ الحدود</Text>
+      </Pressable>
+      {error ? <Text accessibilityLiveRegion="polite">{error}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, padding: 24, gap: 12, justifyContent: 'center' },
+  title: { fontSize: 22, fontWeight: '700' },
+  input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10 },
+  button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 10, backgroundColor: '#f59e0b' },
+});
+```
+
 `apps/app/app/_layout.tsx` (الملف كله):
 ```tsx
 import '../src/polyfills';
@@ -9235,6 +10645,8 @@ import { Stack } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { AppProvider, useApp } from '../src/app-state';
+import { ApprovalLimitsScreen } from '../src/screens/ApprovalLimitsScreen';
+import { BlockedScreen } from '../src/screens/BlockedScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
 import { PinScreen } from '../src/screens/PinScreen';
 
@@ -9263,6 +10675,10 @@ function Gate() {
       return <PinScreen mode="setup" />;
     case 'locked':
       return <PinScreen mode="unlock" message={phase.message} />;
+    case 'limits-setup':
+      return <ApprovalLimitsScreen />;
+    case 'blocked':
+      return <BlockedScreen message={phase.message} />;
     case 'ready':
       return db ? (
         <PowerSyncContext.Provider value={db}>
@@ -9313,9 +10729,22 @@ export default function HomeScreen() {
   const [principal, setPrincipal] = useState<Principal | null>(null);
   const [amount, setAmount] = useState('1500');
   const [message, setMessage] = useState('');
+  const [pending, setPending] = useState(0);
 
   useEffect(() => {
     void getLocalPrincipal(db).then(setPrincipal);
+  }, [db]);
+
+  // The work still waiting to upload stays visible (local-work rule); it survives sign-in problems.
+  useEffect(() => {
+    const read = () => {
+      db.getUploadQueueStats()
+        .then((stats) => setPending(stats.count))
+        .catch(() => undefined);
+    };
+    read();
+    const timer = setInterval(read, 2000);
+    return () => clearInterval(timer);
   }, [db]);
 
   const { data: vouchers } = useQuery<VoucherListRow>(VOUCHERS_SQL);
@@ -9336,12 +10765,34 @@ export default function HomeScreen() {
     }
   }
 
+  async function exportNow(): Promise<void> {
+    try {
+      setMessage(`اتصدّر ملف فيه ${await app.exportPendingWork()} عملية`);
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
   return (
     <View style={styles.screen}>
       <Text style={styles.status}>{principal ? `الدور: ${principal.role}` : '...'}</Text>
       <Text>
         {status.connected ? 'متصل' : 'offline'} · آخر مزامنة: {status.lastSyncedAt?.toLocaleTimeString() ?? 'لسه'}
       </Text>
+      <Text>مستنية الرفع: {pending}</Text>
+      {app.syncBlock ? (
+        <View style={styles.banner}>
+          <Text>{app.syncBlock}</Text>
+          <View style={styles.row}>
+            <Pressable accessibilityRole="button" style={styles.button} onPress={() => void exportNow()}>
+              <Text>تصدير ملف المزامنة</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={styles.button} onPress={() => app.reauthenticate()}>
+              <Text>دخول بالباسورد</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
       {!canWrite ? (
         <Text>قراءة بس</Text>
       ) : box ? (
@@ -9382,6 +10833,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, padding: 16, gap: 12 },
   status: { fontWeight: '600' },
+  banner: { padding: 12, borderRadius: 10, backgroundColor: '#fef3c7', gap: 8 },
   row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
   input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 8, minWidth: 120 },
   button: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: '#eee' },
@@ -9431,6 +10883,7 @@ export default function DevicesScreen() {
           <View style={styles.item}>
             <Text>
               {item.code} · {item.displayName} · {item.revokedAt ? (item.wipeRequested ? 'ملغي ومتمسح' : 'ملغي') : 'شغال'}
+              {item.stale ? ' · مافيش مزامنة من 7 أيام' : ''}
             </Text>
             {item.revokedAt ? null : (
               <View style={styles.row}>
@@ -9470,8 +10923,8 @@ git rm apps/app/src/session.ts
 export function createApiClient(baseUrl: string, options: { fetchImpl?: typeof fetch } = {}) {
 ```
 
-Run: `grep -rn "devToken\|registerDevice\|DEV_SECRET\|SPIKE_DEV_SECRET" apps packages tools --include=*.ts --include=*.tsx; pnpm --filter @engaz/app typecheck && pnpm typecheck`
-Expected: الـ grep مابيطلّعش أي سطر، والـ typecheck من غير أخطاء.
+Run: `git grep -nE 'devToken|registerDevice|DEV_SECRET|SPIKE_DEV_SECRET' -- apps packages tools; pnpm --filter @engaz/app typecheck && pnpm typecheck`
+Expected: الـ `git grep` مابيطلّعش أي سطر (وده بيشتغل في zsh ومابيدخلش `node_modules`، المراجعة M9)، والـ typecheck من غير أخطاء.
 
 - [ ] **Step 5: جهّز الـ stack والبيانات**
 
@@ -9482,7 +10935,7 @@ pnpm --filter @engaz/db db:migrate
 pnpm --filter @engaz/api seed:dev
 pnpm --filter @engaz/api dev   # in the background; listens on 127.0.0.1:3000
 ```
-Expected: `dev company seeded: 7 users, ...` و`api listening on http://127.0.0.1:3000`.
+Expected: `dev company seeded: 7 users, ...` (ومعاها `approval limits unset`، فصاحب الشركة هيشوف شاشة أول تشغيل) و`api listening on http://127.0.0.1:3000`.
 
 - [ ] **Step 6: فحص الويب بـ Playwright headless (من غير أي نافذة)**
 
@@ -9500,6 +10953,7 @@ const WEB = 'http://localhost:8081';
 const API = 'http://localhost:3000';
 const PASSWORD = process.env.DEV_SEED_PASSWORD;
 if (!PASSWORD) throw new Error('DEV_SEED_PASSWORD is required');
+const PIN = '482917';
 
 async function apiCall(method, path, body, token) {
   const response = await fetch(`${API}${path}`, {
@@ -9511,31 +10965,65 @@ async function apiCall(method, path, body, token) {
   return response.status === 204 ? {} : response.json();
 }
 
+async function signIn(page, email) {
+  await page.getByLabel('الإيميل أو الموبايل').fill(email);
+  await page.getByLabel('الباسورد').fill(PASSWORD);
+  await page.getByRole('button', { name: 'دخول' }).click();
+}
+
+async function setNewPin(page) {
+  await page.getByLabel('PIN').fill(PIN);
+  await page.getByRole('button', { name: 'حفظ الـ PIN' }).click();
+}
+
+async function unlockWithPin(page, pin = PIN) {
+  await page.getByLabel('PIN').fill(pin);
+  await page.getByRole('button', { name: 'فتح' }).click();
+}
+
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage();
 const step = async (label, fn) => {
   await fn();
   console.log(`PASS ${label}`);
 };
 try {
+  // A10: seed:dev leaves the dev company's approval limits unset, so the owner must set them first.
+  const ownerContext = await browser.newContext();
+  const ownerPage = await ownerContext.newPage();
+  await step('the owner must set the role approval limits before any other screen (A10)', async () => {
+    await ownerPage.goto(WEB);
+    await signIn(ownerPage, 'owner@engaz.test');
+    await setNewPin(ownerPage);
+    await ownerPage.getByText('حدود الاعتماد', { exact: true }).waitFor({ timeout: 30_000 });
+    if ((await ownerPage.getByText('الدور: owner').count()) > 0) throw new Error('the home screen is reachable before the limits are set');
+    for (const [label, value] of [
+      ['حد اعتماد المحاسب', '100000'],
+      ['حد اعتماد أمين الخزنة', '20000'],
+      ['حد اعتماد أمين المخزن', '0'],
+      ['حد اعتماد مهندس الموقع', '5000'],
+    ]) {
+      await ownerPage.getByLabel(label).fill(value);
+    }
+    await ownerPage.getByRole('button', { name: 'حفظ الحدود' }).click();
+    await ownerPage.getByText('الدور: owner').waitFor({ timeout: 30_000 });
+  });
+  await ownerContext.close();
+
+  const page = await browser.newPage();
   await page.goto(WEB);
   await step('login as engineer1 on the web', async () => {
-    await page.getByLabel('الإيميل أو الموبايل').fill('engineer1@engaz.test');
-    await page.getByLabel('الباسورد').fill(PASSWORD);
-    await page.getByRole('button', { name: 'دخول' }).click();
+    await signIn(page, 'engineer1@engaz.test');
     await page.getByLabel('PIN').waitFor({ timeout: 30_000 });
   });
   await step('set a PIN and land on the engineer home', async () => {
-    await page.getByLabel('PIN').fill('482917');
-    await page.getByRole('button', { name: 'حفظ الـ PIN' }).click();
+    await setNewPin(page);
     await page.getByText('الدور: engineer').waitFor({ timeout: 30_000 });
   });
   await step('reload asks for the PIN and opens with the API and PowerSync unreachable', async () => {
     await page.route('**/api/**', (route) => route.abort());
     await page.route('**:8080/**', (route) => route.abort());
     await page.reload();
-    await page.getByLabel('PIN').fill('482917');
-    await page.getByRole('button', { name: 'فتح' }).click();
+    await unlockWithPin(page);
     await page.getByText('الدور: engineer').waitFor({ timeout: 30_000 });
     await page.unroute('**/api/**');
     await page.unroute('**:8080/**');
@@ -9547,19 +11035,47 @@ try {
     const { id } = await apiCall('POST', '/api/admin/cash-boxes', { name: 'عهدة ويب', kind: 'custody', accountCode: `1301-${webDevice.code}` }, owner.accessToken);
     await apiCall('PUT', `/api/admin/cash-boxes/${id}/owner`, { deviceId: webDevice.id }, owner.accessToken);
     await page.reload();
-    await page.getByLabel('PIN').fill('482917');
-    await page.getByRole('button', { name: 'فتح' }).click();
+    await unlockWithPin(page);
     await page.getByRole('button', { name: 'ترحيل سند صرف' }).waitFor({ timeout: 60_000 });
   });
   await step('post a voucher with the device number', async () => {
     await page.getByRole('button', { name: 'ترحيل سند صرف' }).click();
-    await page.getByText(new RegExp(`اترحّل: PV-${webDevice.code}-\\d{4}-\\d{6}`)).waitFor({ timeout: 30_000 });
+    await page.getByText(new RegExp(`اترحّل: PV-${webDevice.code}-\\d{4}-000001`)).waitFor({ timeout: 30_000 });
   });
-  await step('revoke with wipe sends the device back to login, wiped', async () => {
+  await step('five wrong PINs keep the pending voucher; a password login brings it back (A5, C2)', async () => {
+    await page.route('**/api/sync/**', (route) => route.abort());
+    await page.getByRole('button', { name: 'ترحيل سند صرف' }).click();
+    await page.getByText(new RegExp(`اترحّل: PV-${webDevice.code}-\\d{4}-000002`)).waitFor({ timeout: 30_000 });
+    await page.getByText(/مستنية الرفع: [1-9]/).waitFor({ timeout: 30_000 });
+    await page.reload();
+    for (let left = 4; left >= 1; left -= 1) {
+      await unlockWithPin(page, '000001');
+      await page.getByText(`PIN غلط، فاضل ${left} محاولات`).waitFor({ timeout: 30_000 });
+    }
+    await unlockWithPin(page, '000001');
+    await page.getByText(/الـ PIN اتقفل بعد 5 محاولات غلط/).waitFor({ timeout: 30_000 });
+    await signIn(page, 'engineer1@engaz.test');
+    await setNewPin(page);
+    await page.getByText('الدور: engineer').waitFor({ timeout: 30_000 });
+    await page.getByText(/مستنية الرفع: [1-9]/).waitFor({ timeout: 30_000 });
+  });
+  await step('another user signing in on this device is stopped while work is pending (C1)', async () => {
+    await apiCall('POST', `/api/admin/devices/${webDevice.id}/revoke`, { wipe: false }, owner.accessToken);
+    await page.reload();
+    await unlockWithPin(page);
+    await page.getByText(/الجهاز ده اتلغى من الإدارة/).waitFor({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'دخول بالباسورد' }).click();
+    page.once('dialog', (dialog) => void dialog.dismiss());
+    await signIn(page, 'engineer2@engaz.test');
+    await page.getByText(/على الجهاز ده \d+ عملية ماترفعتش لمستخدم تاني/).waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'كمّل من غير مزامنة' }).click();
+    await page.getByText(/مستنية الرفع: [1-9]/).waitFor({ timeout: 30_000 });
+  });
+  await step('revoke with wipe sends the device back to login, wiped (the only wipe that never asks, A6)', async () => {
+    await page.unroute('**/api/sync/**');
     await apiCall('POST', `/api/admin/devices/${webDevice.id}/revoke`, { wipe: true }, owner.accessToken);
     await page.reload();
-    await page.getByLabel('PIN').fill('482917');
-    await page.getByRole('button', { name: 'فتح' }).click();
+    await unlockWithPin(page);
     await page.getByText('الجهاز اتلغى من الإدارة واتمسح').waitFor({ timeout: 60_000 });
   });
 } finally {
@@ -9568,7 +11084,7 @@ try {
 ```
 
 Run: `DEV_SEED_PASSWORD=<value from infra/dev/.env> node $SCRATCHPAD/m1a-web-check.mjs`
-Expected: 6 سطور `PASS` ومن غير exceptions. اقفل `expo start` بعدها.
+Expected: 9 سطور `PASS` ومن غير exceptions: حدود الاعتماد لصاحب الشركة، والدخول، والـ PIN، والفتح offline، والخزنة، والترحيل، والـ PIN المقفول من غير ما الشغل يضيع، ومستخدم تاني مايقدرش يمسح شغل معلّق، والإلغاء بمسح. اقفل `expo start` بعدها.
 
 - [ ] **Step 7: فحص Android على الـ emulator الـ headless**
 
@@ -9619,7 +11135,7 @@ Expected: كل الـ tasks في turbo `successful`، ومفيش اختبار ف
 
 ```bash
 git add apps/app packages/data/src/api-client.ts
-git commit -m "feat(app): real login, offline PIN, PIN-wrapped web key, role-aware home, owner device revoke and remote wipe"
+git commit -m "feat(app): real login, offline PIN, two-copy web key, export before any wipe, owner limits first run, remote wipe"
 git push
 ```
 
@@ -9630,15 +11146,17 @@ git push
 مشتقة من شروط تسليم M1 في الخريطة، في حدود M1a بس (الرئيسية حسب الدور على كل المنصات، والـ CI، والـ staging بباك أب في M1b وM1c).
 
 1. **الاختبارات:** `pnpm test` من الجذر أخضر، و`pnpm typecheck` نضيف في كل المشاريع.
-2. **كل دور بيدخل:** مستخدم من كل دور من الستة بيدخل بالباسورد (اختبارات `auth.test.ts` و`admin.test.ts`)، والدخول offline بالـ PIN شغال على الويب (Playwright headless) وعلى Android (`engaz-test` headless). الـ PIN بيتقفل بعد 5 محاولات (`pin.test.ts`).
-3. **المزامنة حسب الصلاحيات:** `apps/api/test/streams.test.ts` على صورة PowerSync `1.29.1` الحقيقية بيثبت إن كل دور بياخد الصفوف اللي من حقه بس، ومن غير أي صف من شركة تانية، وإن تعطيل مستخدم أو إضافة مشروع لمهندس بيوصل للجهاز من غير توكن جديد.
-4. **converge حسب الدور:** `pnpm --filter @engaz/spike converge` محلي بيطلّع `34/34 PASS` وexit 0: نطاق كل دور، ورفض رفع باسم جهاز تاني، ورفض ملف متزوّر بمفتاح جهاز تاني، ورفض استيراد من غير `sync.import`، وحجز سند المراجع `forbidden`، ومفيش فجوات ولا تكرار، والفترة المقفولة محجوزة ومارجعتش، وإعادة الرفع من غير حجز غلط، والجهاز الملغي بياخد `device_revoked wipe=true`.
-5. **الإلغاء والمسح عن بعد:** صاحب الشركة بيلغي جهاز بمسح، والجهاز أول ما يتصل بيمسح بياناته ومفتاحه ويرجع لشاشة الدخول (فحص الويب في Task 20، و`auth.test.ts` في `packages/data`).
-6. **RLS:** `packages/db/test/migrations.test.ts` بيثبت عزل الشركات من غير `WHERE`، ورفض الكتابة لشركة تانية، وإن كل جدول فيه `company_id` عليه RLS، وإن `audit_log` append-only حتى لصاحب الجدول. وكل استعلام للـ API بيعدّي من `withTenant`.
-7. **سجل التعديلات:** كل إنشاء وتعديل وإلغاء وترحيل على الجهاز بيكتب صف في `audit_log` في نفس الـ transaction، وبيتزامن، والسيرفر بيقبله append-only بوقت الجهاز ووقت السيرفر.
-8. **المعيار 5 (5.14) بقى ناجح محلي:** `packages/data/test/crash.test.ts` بيقتل process بـ SIGKILL في نص `finalizeVoucher` ومفيش فجوة ولا رقم مكرر.
-9. **dev routes و127.0.0.1:** `config.test.ts` بيثبت إن الـ API بيسمع على `127.0.0.1` افتراضياً، والـ dev routes مقفولة إلا بـ `ENABLE_DEV_ROUTES=1` وسر 32 حرف، وممنوعة في production. ومفيش `EXPO_PUBLIC_DEV_SECRET` في التطبيق.
-10. **الريبو public:** `git diff master...m1a-auth-roles-sync | grep -nE '([0-9]{1,3}\.){3}[0-9]{1,3}|BEGIN (RSA|OPENSSH) PRIVATE KEY|/home/'` مابيطلعش غير `127.0.0.1` و`10.0.2.2` و`0.0.0.0` (الـ bind جوه كونتينر staging)، ومفيش أي سر.
+2. **كل دور بيدخل:** مستخدم من كل دور من الستة بيدخل بالباسورد (اختبارات `auth.test.ts` و`admin.test.ts`)، والدخول offline بالـ PIN شغال على الويب (Playwright headless) وعلى Android (`engaz-test` headless). الـ PIN بيتقفل بعد 5 محاولات (`pin.test.ts`)، ومن غير ما يمسح حاجة: على الويب الدخول بالباسورد بيرجّع مفتاح الـ escrow وبيفتح نفس الداتابيز (Playwright، A5).
+3. **المزامنة حسب الصلاحيات:** `apps/api/test/streams.test.ts` على صورة PowerSync `1.29.1` الحقيقية بيثبت إن كل دور بياخد الصفوف اللي من حقه بس، ومن غير أي صف من شركة تانية، وإن السندات اللي الجهاز كتبها بتفضل عليه، وإن تعطيل مستخدم أو إضافة مشروع لمهندس أو حدود الاعتماد الجديدة بتوصل للجهاز من غير توكن جديد.
+4. **converge حسب الدور:** `pnpm --filter @engaz/spike converge` محلي بيطلّع `34/34 PASS` وexit 0: نطاق كل دور، ورفض رفع باسم جهاز تاني، ورفض ملف متزوّر بمفتاح جهاز تاني، ورفض استيراد من غير `sync.import`، وحجز سند المراجع `forbidden`، ومفيش فجوات ولا تكرار، والفترة اللي اتقفلت بعد آخر مزامنة للجهاز محجوزة ومارجعتش، وإعادة الرفع من غير حجز غلط، والجهاز الملغي بياخد `device_revoked wipe=true`.
+5. **الإلغاء والمسح عن بعد:** صاحب الشركة بيلغي جهاز بمسح، والجهاز أول ما يتصل بيمسح بياناته ومفتاحه ويرجع لشاشة الدخول (فحص الويب في Task 20). ملف مزامنة من جهاز اتلغى من غير مسح أو اتسجل خروجه أو مستخدمه اتوقف بيتخزن محجوز بـ `200` (`sync-import.test.ts`، `ingest.test.ts`).
+6. **الشغل المحلي مابيضيعش:** `wipeLocalData` بترفض والطابور مش فاضي (`auth.test.ts` في `packages/data`)، والتطبيق مابيمسحش غير بعد تصدير وموافقة صريحة، ومستخدم تاني مايقدرش يمسح شغل معلّق بالدخول على الجهاز (Playwright)، وتغيير `API_URL` بيوقف على شاشة تصدير بدل المسح.
+7. **حدود الاعتماد (A10):** مفيش أرقام ثابتة في الكود. الحد الفعلي `0.00` لكل غير صاحب الشركة لحد ما يحفظ الحدود، وبعدها حد الدور وحد المستخدم الخاص بيكسب، والمراجع مابيعتمدش، و`PUT` الناقص بيترفض، وغير صاحب الشركة بياخد 403 (`roles.test.ts`، `admin.test.ts`)، وشاشة أول تشغيل إجبارية لصاحب الشركة (Playwright).
+8. **RLS:** `packages/db/test/migrations.test.ts` بيثبت عزل الشركات من غير `WHERE`، ورفض الكتابة لشركة تانية، وإن كل جدول فيه `company_id` عليه RLS، وإن `audit_log` append-only حتى لصاحب الجدول. وكل استعلام للـ API بيعدّي من `withTenant`.
+9. **سجل التعديلات:** كل إنشاء وتعديل وإلغاء وترحيل على الجهاز بيكتب صف في `audit_log` في نفس الـ transaction، وبيتزامن، والسيرفر بيقبله append-only بوقت الجهاز ووقت السيرفر.
+10. **المعيار 5 (5.14) بقى ناجح محلي:** `packages/data/test/crash.test.ts` بيقتل process بـ SIGKILL في نص `finalizeVoucher` ومفيش فجوة ولا رقم مكرر.
+11. **dev routes و127.0.0.1:** `config.test.ts` بيثبت إن الـ API بيسمع على `127.0.0.1` افتراضياً، والـ dev routes مقفولة إلا بـ `ENABLE_DEV_ROUTES=1` وسر 32 حرف، وممنوعة في production، و`TRUST_PROXY` مابيقبلش "صدّق الكل" ولا عدد hops. ومفيش `EXPO_PUBLIC_DEV_SECRET` في التطبيق.
+12. **الريبو public:** `git diff master...m1a-auth-roles-sync | grep -nE '([0-9]{1,3}\.){3}[0-9]{1,3}|BEGIN (RSA|OPENSSH) PRIVATE KEY|/home/'` مابيطلعش غير `127.0.0.1` و`10.0.2.2` و`0.0.0.0` (الـ bind جوه كونتينر staging)، ومفيش أي سر. (اختبارات الـ proxy بتستخدم عناوين IPv6 للتوثيق `2001:db8::/32` عشان كده.)
 
 ## Self-Review
 
@@ -9647,39 +11165,49 @@ git push
 | المطلوب | Task |
 |---|---|
 | مستخدمين + argon2id | 4، 7، 8، 10 |
-| JWT قصير + refresh مربوط بالجهاز (rotation) | 7، 8، 15 |
-| PIN offline | 16، 19 |
+| JWT قصير + refresh مربوط بالجهاز (rotation، وإعادة جوه 60 ثانية، وقفل بين التابات) | 4، 7، 8، 15 |
+| PIN offline | 16، 20 |
 | إلغاء الجهاز + مسح عن بعد | 8، 10، 15، 19، 20 |
+| الشغل المحلي مابيضيعش (تصدير قبل أي مسح، الجلسة المنتهية بتوقف المزامنة بس، نسختين لمفتاح الويب) | 6، 8، 15، 16، 20 |
+| ملف جهاز ملغي من غير مسح أو مستخدم متوقف بيتخزن محجوز (A6، C3) | 3، 11، 12، 13، 14 |
 | dev routes opt-in بسر إجباري + `127.0.0.1` | 5، 8، 19، 20 |
 | الأدوار الستة: نطاق المشروعات، حدود الاعتماد، ملكية الخزنة والمخزن لجهاز واحد | 2، 4، 10، 13 |
-| الصلاحيات في الواجهة (`packages/data`) والمزامنة والاستقبال | 17، 9، 13 |
-| Sync Streams حسب الدور + اختبار نطاق كل دور | 9 |
+| حدود الاعتماد من إعداد صاحب الشركة (A10): الدومين، العمود، الـ API، المزامنة، شاشة أول تشغيل | 2، 3، 4، 8، 9، 10، 15، 19، 20 |
+| `sync.import` لـ owner وaccountant وtreasurer (A13) | 2، 11، 19 |
+| الصلاحيات في الواجهة (`packages/data`) والمزامنة والاستقبال، والإدارة من حالة السيرفر الحالية | 17، 9، 13، 10 (`requireAdmin`) |
+| Sync Streams حسب الدور + اختبار نطاق كل دور + سندات الجهاز نفسه | 9 |
 | سجل تعديلات append-only بيتزامن | 4، 8، 14، 17 |
 | RLS على `company_id` | 4، 5 |
 | claim `device_id` يتفحص في الرفع والاستيراد | 7، 11 |
-| مفتاح ملف مزامنة لكل جهاز | 6 |
+| مفتاح ملف مزامنة لكل جهاز، ومفتاح escrow لكل جهاز | 6 |
 | zod schemas مشتركة يستخدمها `createDraftVoucher` و`finalizeVoucher` والاستقبال | 3، 13، 17 |
-| المستند المترحّل دايماً صف `quarantined` مع كل سبب | 13 |
-| op identity (`rev` + tombstones): المسودة المعدّلة، DELETE، الرجوع القديم من ملف متأخر | 13، 17 |
-| صف الحجز في savepoint + fallback + قص + hash في مفتاح منع التكرار | 12 |
+| أي سند للجهاز اتحجز (مترحّل أو مسودة) صف `quarantined` مع كل سبب | 13 |
+| op identity (`rev` + tombstones): المسودة المعدّلة، DELETE، الرجوع القديم من ملف متأخر، والمسودة المحجوزة اللي اترحّلت بعدين | 13، 17 |
+| صف الحجز في savepoint + fallback للبيانات الغلط بس + قص + hash في مفتاح منع التكرار | 12 |
+| عداد محاولات الدخول ذري، وargon2 برا الـ transaction، وrate limit مايتخدعش بـ `X-Forwarded-For` | 5، 8 |
 | `created_at` الجهاز جنب وقت السيرفر | 13، 14 |
 | عدادات لكل كود جهاز | 1، 17 |
-| `sumMoney` | 1 |
+| `sumMoney` (ومنه `posting.test.ts`) | 1 |
 | golden test لـ `ENGAZ_NAMESPACE` | 1 |
 | اختبار parity للأعمدة بين الجهاز والسيرفر | 4 |
 | `setWhere`/الكتابة بتتفحص `device_id` كمان | 13 (`writeVoucher`) |
 | `lock_timeout` على قفل الاستقبال | 12 |
 | SIGKILL حقيقي بـ `@powersync/node` | 18 |
 | فحص صلاحية `/api/sync/import-file` (تقرير M0، مهمة 3.1) | 11 |
+| مسار `device_not_found` في الرفع ليه اختبار (تقرير M0، المشاكل المفتوحة) | 11 |
 | مقارنة صفوف القيود من الجهاز (تقرير M0، 1.10) | 14 |
-| مسار إعادة التسجيل وتغيير السيرفر (تقرير M0، 2.2) | 8 (`device_unknown`)، 19 (`apiUrl`) |
-| مفتاح الويب ورا الـ PIN (تقرير M0، 2.3، جزء الويب) | 16، 19 |
+| مسار إعادة التسجيل وتغيير السيرفر (تقرير M0، 2.2) | 8 (`device_unknown`)، 15 (`normalizeApiUrl`، `PendingWorkError`، `device_unknown`)، 20 (التصدير قبل المسح) |
+| مفتاح الويب ورا الـ PIN (تقرير M0، 2.3، جزء الويب) | 16، 20 |
+| الجهاز اللي مااتزامنش 7 أيام (المخطط 5.12) | 10 (`stale`)، والشاشة في M1b |
 | رفض `"NaN"`/`"Infinity"` في الفلوس (ledger) | 1 |
 | شكل ملف المزامنة يتفحص + IV طوله 12 (ledger) | 6 |
 | تحديث الخريطة: M1 = M1a/M1b/M1c | الـ commit بتاع الخطة دي |
+| قرار A11 متسجل في المخطط 5.7 | commit مراجعة الخطة دي |
 
-**حاجات بره M1a متسجلة عشان ماتضيعش:** `schema_version` مع كل رفع (5.13) → M2 لما يبدأ تطوير الـ schema بجد. `safeStorage` في Electron (5.12) وتحويل `apps/desktop` لـ TypeScript → M1c. raw key ولا passphrase لـ SQLCipher و`android.allowBackup` → M1c قبل أي داتا حقيقية. مستند التسليم والاستلام مع نقل الملكية (5.4) → M2 (الخزائن) وM4 (المخازن). جدول `approvals` والأحداث وشاشاتها (5.7، 6.8) → M2، والقرار A11 جاهز ليها. فحص الملكية في أذونات المخزن → M4 (القاعدة `canOwnAsset` والجدول جاهزين). نشر M1a على staging (مع نسخة احتياطية بسبب A14) → M1c. حد لعدد العمليات في الرفع الواحد، والفترة اللي مش موجودة بتتعامل كأنها مفتوحة (تقرير M0، تفاصيل صغيرة) → M2 مع تقسيم ملف المزامنة وموديول الفترات. `audience` الثابت في `service.yaml`، و`cors origin:true`، وأكواد Fastify الداخلية في الردود → M1c مع تقوية السيرفر.
+**حاجات بره M1a متسجلة عشان ماتضيعش:** `schema_version` مع كل رفع (5.13) → M2 لما يبدأ تطوير الـ schema بجد. `safeStorage` في Electron (5.12) وتحويل `apps/desktop` لـ TypeScript → M1c (وده كمان بيقفل ثغرة تجريب الـ PIN offline من نسخة profile الويب، A16). raw key ولا passphrase لـ SQLCipher و`android.allowBackup` → M1c قبل أي داتا حقيقية. مستند التسليم والاستلام مع نقل الملكية (5.4) → M2 (الخزائن) وM4 (المخازن). جدول `approvals` والأحداث وشاشاتها (5.7، 6.8) → M2، والقرار A11 اتوافق عليه واتسجل في المخطط، و`canApproveAmount` والحدود المتزامنة جاهزين. فحص الملكية في أذونات المخزن → M4 (القاعدة `canOwnAsset` والجدول جاهزين). نشر M1a على staging (مع نسخة احتياطية بسبب A14) → M1c. حد لعدد العمليات في الرفع الواحد، والفترة اللي مش موجودة بتتعامل كأنها مفتوحة (تقرير M0، تفاصيل صغيرة) → M2 مع تقسيم ملف المزامنة وموديول الفترات. `audience` الثابت في `service.yaml`، و`cors origin:true`، وأكواد Fastify الداخلية في الردود → M1c مع تقوية السيرفر. متطلبات production للـ roles (المراجعة M12): `GRANT engaz_app TO <api_user>` عشان `SET LOCAL ROLE`، و`BYPASSRLS` (أو superuser) لمستخدم الـ replication بتاع PowerSync وإلا الـ snapshot الأولاني بيشوف صفر صفوف → M1c (متسجلين كمان كتعليق في `0003_rls.sql`). جانب nginx لـ `TRUST_PROXY=uniquelocal`: `real_ip_header CF-Connecting-IP` و`set_real_ip_from` لنطاقات Cloudflare، و`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` عشان العنوان الحقيقي يبقى آخر واحد (المراجعة I6) → M1c. مسح صفوف `refresh_sessions` المنتهية أو الملغية الأقدم من 30 يوم (حوالي 35 ألف صف لكل جهاز في السنة، المراجعة M13) → M1c (job دوري). شاشة تنبيه الجهاز اللي مااتزامنش 7 أيام للمستخدم والمحاسب (المخطط 5.12، القرار 17) → M1b، وعلامة `stale` في `GET /api/admin/devices` جاهزة. استيراد ملف من جهاز السيرفر مابقاش يعرفه خالص (سيرفر اترجع من نسخة قديمة) لسه بيترفض `403 device_not_found`: الملف نفسه محفوظ عند المستخدم بس السيرفر مش هيقبله → M1c مع خطة الـ restore (يتحجز تحت `device_unknown` بعد التحقق من التوقيع).
 
-**2. فحص الـ placeholders:** مفيش "TBD" ولا "similar to Task N". كل خطوة كود فيها الكود كامل. التعديلين الصغيرين في Task 17 على التطبيق وconverge كود حقيقي بيعدّي الـ typecheck، وconverge بيتكتب كامل في Task 19 والتطبيق في Task 20. القيم اللي من بره الريبو: `$SCRATCHPAD` (فولدر الـ agent) و`DEV_SEED_PASSWORD` (من `infra/dev/.env` المحلي).
+**2. فحص الـ placeholders:** مفيش "TBD" ولا "similar to Task N". كل خطوة كود فيها الكود كامل. التعديلين الصغيرين في Task 17 على التطبيق وconverge كود حقيقي بيعدّي الـ typecheck، وconverge بيتكتب كامل في Task 19 والتطبيق في Task 20. القيم اللي من بره الريبو: `$SCRATCHPAD` (فولدر الـ agent) و`DEV_SEED_PASSWORD` (من `infra/dev/.env` المحلي). الأرقام اللي في الاختبارات لحدود الاعتماد (`100000`، `20000`، ...) بيانات اختبار بس؛ الكود مافيهوش أي رقم افتراضي لحد اعتماد.
 
-**3. اتساق الأنواع:** `Principal` و`CashBoxRef` و`VoucherDenial` (Task 2) هي نفسها في `packages/data` (Task 17) والاستقبال (Task 13). `IngestContext.principal` بيتبني في `loadIngestContext` (Task 11) وبيتستخدم في `applyVoucherOp` (Task 13) و`applyAuditOp` (Task 14). `AccessClaims` (Task 7) هو اللي بيرجعه `requireAuth` (Task 8) وبيتستخدم في كل المسارات. `ingestOps(db, ctx, ops, { lockTimeoutMs })` من Task 12 هو اللي المسارين بينادوه. `LoginResponse`/`RefreshResponse` في `packages/data` (Task 15) نفس شكل `LoginResult` و`SessionTokens & { user }` في `apps/api` (Task 8). `counterKey(deviceCode, type, year)` (Task 1) نفس اللي في `finalizeVoucher` (Task 17) واختبار SIGKILL (`'M07:PV:2026'`). `UnwrapResult` (Task 16) هو نوع `KeyVault.unlockWithPin` (Task 20).
+**3. اتساق الأنواع:** `Principal` و`CashBoxRef` و`VoucherDenial` (Task 2) هي نفسها في `packages/data` (Task 17) والاستقبال (Task 13). `Principal.approvalLimit` هو دايماً الحد الفعلي من `effectiveApprovalLimit` (Task 2): السيرفر بيحسبه في `loadUserProfile` (Task 8) من `users.approval_limit` و`loadRoleApprovalLimits`، والجهاز بيحسبه في `getLocalPrincipal` (Task 15) من الصفوف المتزامنة. `RoleApprovalLimits` (Task 2) و`roleApprovalLimitsSchema` (Task 3) هما شكل `PUT/GET /api/admin/approval-limits` (Task 10) و`ApprovalLimitsResponse` (Task 15) وشاشة أول تشغيل (Task 20). `IngestContext.principal` و`IngestContext.holdReason` بيتبنوا في `loadIngestContext` (Task 11) وبيتستخدموا في `applyOp` (Tasks 11 و12 و13 و14) و`applyVoucherOp` (Task 13) و`applyAuditOp` (Task 14). `AccessClaims` (Task 7) هو اللي بيرجعه `requireAuth` (Task 8) و`requireAdmin` (Task 10، بالدور الحالي). `ingestOps(db, ctx, ops, { lockTimeoutMs })` من Task 12 هو اللي المسارين بينادوه. `LoginResponse`/`RefreshResponse` في `packages/data` (Task 15) نفس شكل `LoginResult` (فيه `dbKeyEscrowHex`) و`SessionTokens & { user }` في `apps/api` (Task 8). `deriveDeviceEscrowKey` (Task 6) هو اللي بيطلع في `dbKeyEscrowHex` (Task 8) وبيفتح `EscrowWrappedDbKey` (Task 16) في `key.web.ts` (Task 20). `AuthFailure` بأنواعه التلاتة (Task 15) هو اللي `syncBlockText` بيغطيه في Task 20. `counterKey(deviceCode, type, year)` (Task 1) نفس اللي في `finalizeVoucher` (Task 17) واختبار SIGKILL (`'M07:PV:2026'`). `UnwrapResult` (Task 16) هو نوع `KeyVault.unlockWithPin` (Task 20). `wipeLocalData(db, { discardPending })` و`PendingWorkError` (Task 15) هما اللي `app-state.tsx` (Task 20) بيستخدمهم.
+
+**4. أعداد الاختبارات بعد مراجعة الخطة:** domain 26 (Task 1) → 38 (Task 2) → 57 (Task 3). db 11 (Task 4). config 7. sync 11 (Task 6). passwords 4، tokens 8 (Task 7). auth 24 (Task 8). streams 11 (Task 9). admin 19 (Task 10). sync-import 14 (Task 11). quarantine 5 (Task 12). ingest 39 (Task 13) → 47 (Task 14). data auth 13 (Task 15). pin 10 (Task 16). vouchers 16 (Task 17). converge 34 (Task 19). فحص الويب 9 سطور PASS (Task 20).
