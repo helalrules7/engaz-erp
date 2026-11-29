@@ -125,6 +125,25 @@ describe('sync file import', () => {
     expect(await reasonsFor(second)).toEqual([]);
   });
 
+  it('holds an ordinary edit sequence as distinct rows and a replay adds none (Task 11 review)', async () => {
+    const revoked = await loginAs(env.app, seeded, 'treasurer', 'mobile');
+    const id = newId();
+    const [put] = postedVoucherOps(id, 1, revoked, await addCashBox(env.db, revoked));
+    const ops: CrudOp[] = [
+      { ...put!, data: { ...put!.data, status: 'draft', rev: 1 } } as CrudOp,
+      { op: 'PATCH', table: 'payment_vouchers', id, data: { memo: 'edited', rev: 2 } },
+      { op: 'PATCH', table: 'payment_vouchers', id, data: { status: 'posted', rev: 3 } },
+    ];
+    await env.db.update(devices).set({ revokedAt: new Date(), revokedReason: 'admin' }).where(eq(devices.id, revoked.deviceId));
+    const file = fileFrom(revoked, ops);
+    expect((await importAs(accountant, file)).json()).toEqual({ applied: 0, quarantined: 3 });
+    const rows = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, id));
+    expect(rows).toHaveLength(3);
+    expect(new Set(rows.map((row) => row.payloadHash)).size).toBe(3);
+    expect((await importAs(accountant, file)).json()).toEqual({ applied: 0, quarantined: 3 });
+    expect(await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, id))).toHaveLength(3);
+  });
+
   it('stores and holds every op of a file from a disabled user (C3)', async () => {
     const company = await seedTestCompany(env.db, newId());
     const leaver = await loginAs(env.app, company, 'engineer');

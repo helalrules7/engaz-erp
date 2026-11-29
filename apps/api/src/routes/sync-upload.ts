@@ -15,6 +15,6 @@ export function syncUploadRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     const result = await loadIngestContext(deps.db, claims.company_id, body.deviceId);
     if (result.kind !== 'ok') return sendDeviceRefusal(reply, result);
     if (result.context.principal.userId !== claims.sub) return reply.code(403).send({ error: 'device_mismatch' });
-    return ingestOps(deps.db, result.context, body.ops);
+    return ingestOps(deps.db, result.context, body.ops, { lockTimeoutMs: deps.cfg.ingestLockTimeoutMs });
   });
 }

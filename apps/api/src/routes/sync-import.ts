@@ -45,6 +45,6 @@ export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     // device or a disabled user still gets its file stored, every op held; a signed-out device is applied normally (A6, A7).
     const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId, 'import');
     if (author.kind !== 'ok') return sendDeviceRefusal(reply, author);
-    return ingestOps(deps.db, author.context, payload.ops);
+    return ingestOps(deps.db, author.context, payload.ops, { lockTimeoutMs: deps.cfg.ingestLockTimeoutMs });
   });
 }

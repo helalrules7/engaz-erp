@@ -103,9 +103,11 @@ export const syncQuarantine = pgTable(
     op: text('op').notNull(),
     payload: jsonb('payload').notNull(),
     reason: text('reason').notNull(),
+    /** sha256 of the stored payload: the same op with a different payload is a different quarantine row. */
+    payloadHash: text('payload_hash').notNull().default(''),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('sync_quarantine_dedupe_uq').on(t.deviceId, t.tableName, t.rowId, t.op, t.reason)],
+  (t) => [uniqueIndex('sync_quarantine_dedupe_v2_uq').on(t.deviceId, t.tableName, t.rowId, t.op, t.reason, t.payloadHash)],
 );
 
 export const companies = pgTable(
