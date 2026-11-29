@@ -16,7 +16,9 @@ export interface FinalizeHooks {
   afterCounterIncrement?: () => void;
 }
 
-export class PeriodClosedError extends Error {}
+export class PeriodClosedError extends Error {
+  override name = 'PeriodClosedError';
+}
 
 interface VoucherRow {
   id: string;

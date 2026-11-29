@@ -2,7 +2,7 @@ import type { PowerSyncDatabase } from '@powersync/node';
 import { DEV_COMPANY_ID, newId } from '@alatif/domain';
 import { decryptSyncFile } from '@alatif/sync';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildSyncFile, exportPendingOps } from '../src/export';
+import { buildSyncFile, exportPendingOps, SyncFileTooLargeError } from '../src/export';
 import { trialBalance } from '../src/queries';
 import { createDraftVoucher, finalizeVoucher, PeriodClosedError } from '../src/vouchers';
 import { openRegisteredDb, voucherInput } from './helpers';
@@ -55,6 +55,19 @@ describe('vouchers on the device', () => {
     await finalizeVoucher(db, await createDraftVoucher(db, voucherInput));
     const ops = await exportPendingOps(db);
     expect(new Set(ops.map((op) => op.table))).toEqual(new Set(['payment_vouchers', 'journal_entries', 'journal_lines']));
+  });
+
+  it('fails loudly when pending ops exceed the export limit', async () => {
+    db = await openRegisteredDb();
+    await finalizeVoucher(db, await createDraftVoucher(db, voucherInput));
+    await expect(exportPendingOps(db, 2)).rejects.toBeInstanceOf(SyncFileTooLargeError);
+  });
+
+  it('exports everything when the limit equals the pending count', async () => {
+    db = await openRegisteredDb();
+    await finalizeVoucher(db, await createDraftVoucher(db, voucherInput));
+    const all = await exportPendingOps(db);
+    expect(await exportPendingOps(db, all.length)).toHaveLength(all.length);
   });
 
   it('builds an encrypted sync file for this device', async () => {

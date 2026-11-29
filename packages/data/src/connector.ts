@@ -29,7 +29,8 @@ export class AlatifConnector implements PowerSyncBackendConnector {
       body: JSON.stringify({ deviceId: await this.options.getDeviceId(), ops: toCrudOps(transaction.crud) }),
     });
     // The API stores or quarantines every op and answers 2xx; anything else is transient, so PowerSync retries.
-    if (!response.ok) throw new Error(`Upload failed with HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`Upload failed with HTTP ${response.status}: ${await response.text()}`);
+    await response.body?.cancel();
     await transaction.complete();
   }
 }

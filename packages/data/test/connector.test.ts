@@ -3,9 +3,9 @@ import { AlatifConnector } from '../src/connector';
 import { createDraftVoucher } from '../src/vouchers';
 import { openRegisteredDb, voucherInput } from './helpers';
 
-function connectorReturning(status: number) {
+function connectorReturning(status: number, body: unknown = { applied: 1, quarantined: 0 }) {
   const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
-    return new Response(JSON.stringify({ applied: 1, quarantined: 0 }), { status });
+    return new Response(JSON.stringify(body), { status });
   });
   const connector = new AlatifConnector({
     apiUrl: 'http://api.test',
@@ -36,8 +36,8 @@ describe('AlatifConnector', () => {
   it('keeps the transaction queued when the server fails', async () => {
     const db = await openRegisteredDb();
     await createDraftVoucher(db, voucherInput);
-    const { connector } = connectorReturning(503);
-    await expect(connector.uploadData(db)).rejects.toThrow('HTTP 503');
+    const { connector } = connectorReturning(503, { error: 'device_not_active' });
+    await expect(connector.uploadData(db)).rejects.toThrow('HTTP 503: {"error":"device_not_active"}');
     expect(await db.getNextCrudTransaction()).not.toBeNull();
     await db.close();
   });
