@@ -3,6 +3,7 @@ import { DEV_COMPANY_ID, newId } from '@engaz/domain';
 import { decryptSyncFile } from '@engaz/sync';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildSyncFile, exportPendingOps, SyncFileTooLargeError } from '../src/export';
+import { requireLocalDevice, saveLocalDevice } from '../src/device';
 import { trialBalance } from '../src/queries';
 import { createDraftVoucher, finalizeVoucher, PeriodClosedError } from '../src/vouchers';
 import { openRegisteredDb, voucherInput } from './helpers';
@@ -76,5 +77,13 @@ describe('vouchers on the device', () => {
     const payload = decryptSyncFile(await buildSyncFile(db), '22'.repeat(32));
     expect(payload.deviceId).toBe('0193a0c4-0000-7000-8000-0000000000d1');
     expect(payload.ops).toHaveLength(1);
+  });
+
+  it('starts a new series when the device gets a new code', async () => {
+    db = await openRegisteredDb('M01');
+    expect(await finalizeVoucher(db, await createDraftVoucher(db, voucherInput))).toBe('PV-M01-2026-000001');
+    const device = await requireLocalDevice(db);
+    await saveLocalDevice(db, { ...device, deviceCode: 'M02' });
+    expect(await finalizeVoucher(db, await createDraftVoucher(db, voucherInput))).toBe('PV-M02-2026-000001');
   });
 });

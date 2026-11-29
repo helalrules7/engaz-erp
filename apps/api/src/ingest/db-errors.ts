@@ -1,3 +1,4 @@
+import { toWellFormedText } from '@engaz/domain';
 import type { QuarantineReason } from './types';
 
 function sqlState(error: unknown): string | null {
@@ -16,15 +17,7 @@ export function classifyDbError(error: unknown): QuarantineReason | null {
   return null;
 }
 
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-
-/**
- * Replaces every lone UTF-16 surrogate with U+FFFD, as the UTF-8 encoder does for text columns.
- * Without it, jsonb rejects the `\udXXX` escape that JSON.stringify keeps (22P02).
- */
-export function toWellFormedText(value: string): string {
-  return value.replace(LONE_SURROGATE, '\uFFFD');
-}
+export { toWellFormedText };
 
 /** Makes every string, including object keys, storable in Postgres text/jsonb: NUL and lone surrogates become U+FFFD. */
 export function sanitizeForPg(value: unknown): unknown {

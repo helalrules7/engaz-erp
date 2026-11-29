@@ -71,7 +71,7 @@ export async function finalizeVoucher(db: AbstractPowerSyncDatabase, voucherId: 
     );
     if (period?.status === 'closed') throw new PeriodClosedError(`Period ${year}-${month} is closed`);
 
-    const key = counterKey('PV', year);
+    const key = counterKey(device.deviceCode, 'PV', year);
     const counter = await tx.getOptional<{ id: string; value: number }>('SELECT id, value FROM local_counters WHERE key = ?', [key]);
     const seq = (counter?.value ?? 0) + 1;
     if (counter) await tx.execute('UPDATE local_counters SET value = ? WHERE id = ?', [seq, counter.id]);

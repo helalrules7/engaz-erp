@@ -31,7 +31,13 @@ describe('document numbers', () => {
     expect(() => formatDocNumber('PV', 'M03', 2026, 1_000_000)).toThrow();
   });
 
-  it('keys counters by document type and year', () => {
-    expect(counterKey('PV', 2026)).toBe('PV:2026');
+  it('keys counters by device code, document type and year', () => {
+    expect(counterKey('M03', 'PV', 2026)).toBe('M03:PV:2026');
+    expect(counterKey('M04', 'PV', 2026)).not.toBe(counterKey('M03', 'PV', 2026));
+  });
+
+  it('rejects counter keys with a bad device code or year', () => {
+    expect(() => counterKey('Z9', 'PV', 2026)).toThrow();
+    expect(() => counterKey('M03', 'PV', 1999)).toThrow();
   });
 });

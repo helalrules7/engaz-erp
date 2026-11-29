@@ -1,5 +1,5 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { addMoney, type MoneyString } from '@engaz/domain';
+import { sumMoney, type MoneyString } from '@engaz/domain';
 
 export const VOUCHERS_SQL =
   'SELECT id, doc_number, status, doc_date, amount, memo, quarantine_reason FROM payment_vouchers ORDER BY id DESC';
@@ -17,5 +17,5 @@ export interface VoucherListRow {
 /** Sums every posted line with decimal math; never with SQLite REAL. */
 export async function trialBalance(db: AbstractPowerSyncDatabase): Promise<{ debit: MoneyString; credit: MoneyString }> {
   const rows = await db.getAll<{ debit: string; credit: string }>('SELECT debit, credit FROM journal_lines');
-  return { debit: addMoney(...rows.map((row) => row.debit)), credit: addMoney(...rows.map((row) => row.credit)) };
+  return { debit: sumMoney(rows.map((row) => row.debit)), credit: sumMoney(rows.map((row) => row.credit)) };
 }
