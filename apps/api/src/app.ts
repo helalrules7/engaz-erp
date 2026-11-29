@@ -5,6 +5,10 @@ import { ZodError } from 'zod';
 import type { Db } from '@engaz/db';
 import type { ApiConfig } from './config';
 import { HttpError } from './errors';
+import { adminAssetRoutes } from './routes/admin-assets';
+import { adminDeviceRoutes } from './routes/admin-devices';
+import { adminSettingsRoutes } from './routes/admin-settings';
+import { adminUserRoutes } from './routes/admin-users';
 import { authRoutes } from './routes/auth';
 import { devTokenRoutes } from './routes/dev-token';
 import { syncImportRoutes } from './routes/sync-import';
@@ -33,6 +37,10 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): Fa
   // A plugin, so the rate-limit hook registered above is in place before these routes are added.
   void app.register(async (scope) => {
     authRoutes(scope, deps);
+    adminUserRoutes(scope, deps);
+    adminAssetRoutes(scope, deps);
+    adminDeviceRoutes(scope, deps);
+    adminSettingsRoutes(scope, deps);
     if (deps.cfg.devRoutes) devTokenRoutes(scope, deps);
     syncUploadRoutes(scope, deps);
     syncImportRoutes(scope, deps);
