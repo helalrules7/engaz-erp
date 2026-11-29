@@ -87,10 +87,11 @@ async function makeClient(name: string, kind: 'desktop' | 'web' | 'mobile'): Pro
 
 async function workOffline(client: Client, count: number, docDate: string): Promise<void> {
   for (let i = 1; i <= count; i += 1) {
+    const box = await client.db.getOptional<{ id: string }>('SELECT id FROM cash_boxes WHERE owner_device_id = ?', [client.deviceId]);
     const id = await createDraftVoucher(client.db, {
       docDate,
       amount: `${100 * i}.25`,
-      cashAccount: `1101-${client.code}`,
+      cashBoxId: box?.id ?? '',
       expenseAccount: '5201-LABOR',
       projectId: null,
       memo: `${client.name} #${i}`,

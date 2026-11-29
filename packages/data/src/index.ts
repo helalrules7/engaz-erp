@@ -1,3 +1,4 @@
+export * from './audit';
 export * from './api-client';
 export * from './connector';
 export * from './crud';

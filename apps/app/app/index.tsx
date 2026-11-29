@@ -25,7 +25,8 @@ export default function SpikeScreen() {
 
   async function createVoucher(post: boolean): Promise<void> {
     try {
-      const id = await createDraftVoucher(db, { docDate, amount, cashAccount: '1101-SITE', expenseAccount: '5201-LABOR', projectId: null, memo: 'spike' });
+      const box = await db.getOptional<{ id: string }>('SELECT id FROM cash_boxes LIMIT 1');
+      const id = await createDraftVoucher(db, { docDate, amount, cashBoxId: box?.id ?? '', expenseAccount: '5201-LABOR', projectId: null, memo: 'spike' });
       setMessage(post ? `اترحّل: ${await finalizeVoucher(db, id)}` : 'اتحفظ مسودة');
     } catch (cause) {
       setMessage(cause instanceof PeriodClosedError ? 'الفترة مقفولة على الجهاز ده' : String(cause));
