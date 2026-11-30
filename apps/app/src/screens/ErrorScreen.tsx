@@ -1,7 +1,8 @@
 import { AppText, Banner, Clay } from '@engaz/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { errorText, useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
+import { createSingleFlight } from '../state/single-flight';
 import { GateLayout } from './GateLayout';
 
 /**
@@ -13,16 +14,20 @@ export function ErrorScreen({ message }: { message: string }) {
   const app = useApp();
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const flight = useRef(createSingleFlight()).current;
 
   async function run(action: () => Promise<void>): Promise<void> {
-    setBusy(true);
-    try {
-      await action();
-    } catch (cause) {
-      setNote(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
+    await flight(async () => {
+      setBusy(true);
+      setNote(null);
+      try {
+        await action();
+      } catch (cause) {
+        setNote(errorText(cause));
+      } finally {
+        setBusy(false);
+      }
+    });
   }
 
   return (

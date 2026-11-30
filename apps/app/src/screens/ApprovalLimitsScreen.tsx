@@ -1,9 +1,10 @@
 import type { MessageKey } from '@engaz/i18n';
 import { roleApprovalLimitsSchema, type ApprovingRole } from '@engaz/domain';
 import { AppText, Banner, Clay, Field } from '@engaz/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, errorText, useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
+import { createSingleFlight } from '../state/single-flight';
 import { GateLayout } from './GateLayout';
 
 const FIELDS: readonly { role: ApprovingRole; label: MessageKey }[] = [
@@ -23,8 +24,14 @@ export function ApprovalLimitsScreen({ checkError }: { checkError?: string }) {
   const [values, setValues] = useState<Record<ApprovingRole, string>>({ accountant: '', treasurer: '', storekeeper: '', engineer: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const flight = useRef(createSingleFlight()).current;
 
-  async function save(): Promise<void> {
+  // Save, retry and password login never overlap.
+  const save = (): Promise<boolean> => flight(saveOnce);
+  const retry = (): Promise<boolean> => flight(retryOnce);
+  const passwordLogin = (): Promise<boolean> => flight(async () => app.reauthenticate());
+
+  async function saveOnce(): Promise<void> {
     setError(null);
     const parsed = roleApprovalLimitsSchema.safeParse(values);
     if (!parsed.success) {
@@ -46,7 +53,7 @@ export function ApprovalLimitsScreen({ checkError }: { checkError?: string }) {
     }
   }
 
-  async function retry(): Promise<void> {
+  async function retryOnce(): Promise<void> {
     setBusy(true);
     setError(null);
     try {
@@ -60,7 +67,7 @@ export function ApprovalLimitsScreen({ checkError }: { checkError?: string }) {
 
   return (
     <GateLayout title={t('limits.title')}>
-      {app.syncBlock ? <Clay label={t('action.passwordLogin')} onPress={() => app.reauthenticate()} /> : null}
+      {app.syncBlock ? <Clay label={t('action.passwordLogin')} disabled={busy} onPress={() => void passwordLogin()} /> : null}
       {checkError ? (
         <Banner tone="warn" message={checkError}>
           <Clay size="sm" label={t('common.retry')} disabled={busy} onPress={() => void retry()} />

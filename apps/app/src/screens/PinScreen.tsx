@@ -1,8 +1,9 @@
 import { isAcceptablePin, normalizePinInput, PIN_LENGTH } from '@engaz/data';
 import { Banner, Clay, Field } from '@engaz/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { errorText, useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
+import { createSingleFlight } from '../state/single-flight';
 import { GateLayout } from './GateLayout';
 
 export function PinScreen({ mode, message }: { mode: 'setup' | 'unlock'; message?: string }) {
@@ -11,8 +12,12 @@ export function PinScreen({ mode, message }: { mode: 'setup' | 'unlock'; message
   const [pin, setPinValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const flight = useRef(createSingleFlight()).current;
 
-  async function submit(): Promise<void> {
+  // One submit at a time: a double Enter must not spend two of the 5 attempts with the same PIN.
+  const submit = (): Promise<boolean> => flight(submitOnce);
+
+  async function submitOnce(): Promise<void> {
     setError(null);
     if (mode === 'setup' && !isAcceptablePin(pin)) {
       setError(t('pin.rules'));

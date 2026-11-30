@@ -1,9 +1,10 @@
 import { ApiError, PendingWorkError } from '@engaz/data';
 import { Banner, Clay, Field } from '@engaz/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { LocalWorkKeptError, errorText, retryAfterText, useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
 import { t } from '../i18n/runtime';
+import { createSingleFlight } from '../state/single-flight';
 import { GateLayout } from './GateLayout';
 
 function loginErrorText(cause: unknown): string {
@@ -32,18 +33,22 @@ export function LoginScreen({ message }: { message?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const flight = useRef(createSingleFlight()).current;
 
+  // One action at a time: Enter twice must not start two logins (each wrong password counts toward the lockout).
   async function run(action: () => Promise<void>): Promise<void> {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await action();
-    } catch (cause) {
-      setError(loginErrorText(cause));
-    } finally {
-      setBusy(false);
-    }
+    await flight(async () => {
+      setBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        await action();
+      } catch (cause) {
+        setError(loginErrorText(cause));
+      } finally {
+        setBusy(false);
+      }
+    });
   }
 
   const signIn = () => void run(() => app.login(identifier.trim(), password));
