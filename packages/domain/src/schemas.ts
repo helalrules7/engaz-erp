@@ -180,3 +180,21 @@ export const auditEntryRowSchema = z.strictObject({
 });
 
 export type AuditEntryRow = z.infer<typeof auditEntryRowSchema>;
+
+/** M1b: the company logo as a data URL in companies.logo_data_url (decision D12): PNG, JPEG or WebP, about 150 KB at most. */
+export const COMPANY_LOGO_MAX_CHARS = 200_000;
+const LOGO_DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+const companyName = (min: number) =>
+  freeText(80)
+    .transform((value) => value.trim())
+    .refine((value) => value.length >= min, 'too short');
+
+/** The owner's company identity (settings.manage). nameEn is optional (decision D13); null clears it or the logo. */
+export const companyIdentitySchema = z.strictObject({
+  name: companyName(2),
+  nameEn: nullable(companyName(0)).transform((value) => (value === '' ? null : value)),
+  logoDataUrl: nullable(z.string().max(COMPANY_LOGO_MAX_CHARS).regex(LOGO_DATA_URL)),
+});
+
+export type CompanyIdentity = z.output<typeof companyIdentitySchema>;

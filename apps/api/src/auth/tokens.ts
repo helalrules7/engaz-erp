@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { base64url, jwtVerify, SignJWT } from 'jose';
-import { isRole, type Role } from '@engaz/domain';
+import { isRole, isUuid, type Role } from '@engaz/domain';
 import type { ApiConfig } from '../config';
 import { HttpError } from '../errors';
 
@@ -17,9 +17,6 @@ type TokenConfig = Pick<ApiConfig, 'jwtSecretB64Url' | 'jwtAudience' | 'accessTo
 
 /** Must match client_auth.jwks.keys[].kid in infra/dev/powersync/service.yaml. */
 export const ACCESS_TOKEN_KID = 'dev-key-1';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 
 export async function issueAccessToken(cfg: TokenConfig, claims: AccessClaims, now: Date = new Date()): Promise<{ token: string; expiresAt: Date }> {
   const issuedAt = Math.floor(now.getTime() / 1000);

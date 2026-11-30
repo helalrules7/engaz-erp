@@ -132,6 +132,10 @@ export const companies = pgTable(
   {
     id: uuid('id').primaryKey(),
     name: text('name').notNull(),
+    /** Decision D13: optional; the English UI shows `name` when it is null. */
+    nameEn: text('name_en'),
+    /** Decision D12: a PNG, JPEG or WebP data URL of at most 200,000 characters, synced with the company row. */
+    logoDataUrl: text('logo_data_url'),
     /** A10: the owner's limit per approving role. All null until the owner saves them; until then every non-owner is 0.00. */
     approvalLimitAccountant: numeric('approval_limit_accountant', { precision: 18, scale: 2 }),
     approvalLimitTreasurer: numeric('approval_limit_treasurer', { precision: 18, scale: 2 }),
@@ -145,6 +149,10 @@ export const companies = pgTable(
     check(
       'companies_approval_limits_ck',
       sql`(${t.approvalLimitsSetAt} IS NULL AND num_nonnulls(${t.approvalLimitAccountant}, ${t.approvalLimitTreasurer}, ${t.approvalLimitStorekeeper}, ${t.approvalLimitEngineer}) = 0) OR (${t.approvalLimitsSetAt} IS NOT NULL AND COALESCE(${t.approvalLimitAccountant}, -1) >= 0 AND COALESCE(${t.approvalLimitTreasurer}, -1) >= 0 AND COALESCE(${t.approvalLimitStorekeeper}, -1) >= 0 AND COALESCE(${t.approvalLimitEngineer}, -1) >= 0)`,
+    ),
+    check(
+      'companies_logo_ck',
+      sql`${t.logoDataUrl} IS NULL OR (length(${t.logoDataUrl}) <= 200000 AND ${t.logoDataUrl} ~ '^data:image/(png|jpeg|webp);base64,')`,
     ),
   ],
 );
@@ -187,6 +195,12 @@ export const userCredentials = pgTable('user_credentials', {
   passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * Review R1: why a refresh session ended. Only an 'admin_disable' token that was never rotated is no sign that someone
+ * else holds it; a rotated one coming back is still theft (A3).
+ */
+export type RefreshRevokeReason = 'reuse' | 'logout' | 'retry' | 'device_revoked' | 'admin_disable';
+
 export const refreshSessions = pgTable(
   'refresh_sessions',
   {
@@ -201,9 +215,17 @@ export const refreshSessions = pgTable(
     /** The session this one rotated into; a retry within 60 s swaps it while it is still unused (review I4). */
     replacedBy: uuid('replaced_by'),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /** Review R1: why it ended. Only 'admin_disable' on a never-rotated token is no sign of a second holder; null for rows from before M1b. */
+    revokedReason: text('revoked_reason').$type<RefreshRevokeReason>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('refresh_sessions_token_hash_uq').on(t.tokenHash)],
+  (t) => [
+    uniqueIndex('refresh_sessions_token_hash_uq').on(t.tokenHash),
+    check(
+      'refresh_sessions_revoked_reason_ck',
+      sql`${t.revokedReason} IS NULL OR ${t.revokedReason} IN ('reuse', 'logout', 'retry', 'device_revoked', 'admin_disable')`,
+    ),
+  ],
 );
 
 export const projects = pgTable(

@@ -1,23 +1,31 @@
 import { isAcceptablePin, normalizePinInput, PIN_LENGTH } from '@engaz/data';
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Banner, Clay, Field } from '@engaz/ui';
+import { useRef, useState } from 'react';
 import { errorText, useApp } from '../app-state';
+import { useI18n } from '../i18n/I18nProvider';
+import { createSingleFlight } from '../state/single-flight';
+import { GateLayout } from './GateLayout';
 
 export function PinScreen({ mode, message }: { mode: 'setup' | 'unlock'; message?: string }) {
+  const { t } = useI18n();
   const app = useApp();
   const [pin, setPinValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const flight = useRef(createSingleFlight()).current;
 
-  async function submit(): Promise<void> {
+  // One submit at a time: a double Enter must not spend two of the 5 attempts with the same PIN.
+  const submit = (): Promise<boolean> => flight(submitOnce);
+
+  async function submitOnce(): Promise<void> {
     setError(null);
     if (mode === 'setup' && !isAcceptablePin(pin)) {
-      setError('الـ PIN 6 أرقام، من غير رقم متكرر ولا أرقام متسلسلة');
+      setError(t('pin.rules'));
       return;
     }
     // A short entry is a typo, not a guess: it never spends one of the 5 attempts.
     if (mode === 'unlock' && pin.length !== PIN_LENGTH) {
-      setError('الـ PIN 6 أرقام');
+      setError(t('pin.short'));
       return;
     }
     setBusy(true);
@@ -33,30 +41,22 @@ export function PinScreen({ mode, message }: { mode: 'setup' | 'unlock'; message
   }
 
   return (
-    <View style={styles.screen}>
-      <Text style={styles.title}>{mode === 'setup' ? 'اختار PIN للدخول offline' : 'اكتب الـ PIN'}</Text>
-      {message ? <Text>{message}</Text> : null}
-      <TextInput
-        style={styles.input}
-        accessibilityLabel="PIN"
+    <GateLayout title={mode === 'setup' ? t('pin.setupTitle') : t('pin.unlockTitle')} message={message}>
+      <Field
+        testID="pin"
+        label={t('pin.label')}
         keyboardType="number-pad"
         secureTextEntry
         maxLength={PIN_LENGTH}
+        ltr
         value={pin}
-        // Arabic-Indic digits from an Arabic keypad count as the same PIN (Task 16 polish).
+        // Arabic-Indic digits from an Arabic keypad count as the same PIN (M1a Task 16 polish).
         onChangeText={(text) => setPinValue(normalizePinInput(text))}
+        onSubmitEditing={() => void submit()}
+        style={{ fontSize: 22, letterSpacing: 8, textAlign: 'center' }}
       />
-      <Pressable accessibilityRole="button" style={styles.button} disabled={busy} onPress={() => void submit()}>
-        <Text>{mode === 'setup' ? 'حفظ الـ PIN' : 'فتح'}</Text>
-      </Pressable>
-      {error ? <Text accessibilityLiveRegion="polite">{error}</Text> : null}
-    </View>
+      <Clay variant="primary" label={mode === 'setup' ? t('pin.save') : t('pin.open')} busy={busy} onPress={() => void submit()} />
+      {error ? <Banner tone="danger" message={error} /> : null}
+    </GateLayout>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 24, gap: 12, justifyContent: 'center' },
-  title: { fontSize: 22, fontWeight: '700' },
-  input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10, fontSize: 22, letterSpacing: 8 },
-  button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 10, backgroundColor: '#f59e0b' },
-});

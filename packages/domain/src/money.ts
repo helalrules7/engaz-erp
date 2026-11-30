@@ -42,3 +42,6 @@ export function isZero(value: MoneyString): boolean {
 export function compareMoney(a: MoneyString, b: MoneyString): -1 | 0 | 1 {
   return parse(a).comparedTo(parse(b)) as -1 | 0 | 1;
 }
+
+/** The largest amount numeric(18,2) holds and amountSchema accepts: 16 integer digits. Tafqeet reads up to here. */
+export const MAX_MONEY: MoneyString = '9999999999999999.99';

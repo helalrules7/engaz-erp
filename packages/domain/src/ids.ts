@@ -14,3 +14,10 @@ export function journalEntryId(documentId: string, postingVersion: number): stri
 export function journalLineId(entryId: string, lineNo: number): string {
   return uuidv5(`journal-line:${entryId}:${lineNo}`, ENGAZ_NAMESPACE);
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Any UUID in its canonical text form, either case (final review M7: one pattern instead of copies in the API). */
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}

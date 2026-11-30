@@ -25,7 +25,11 @@
         "monochromeImage": "./assets/images/monochrome-icon.png"
       }
     },
-    "web": { "bundler": "metro", "output": "single", "favicon": "./assets/images/favicon.png" },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
     "plugins": [
       "expo-router",
       "expo-secure-store",
@@ -36,11 +40,26 @@
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#EEF1F5",
-          "dark": { "image": "./assets/images/splash-icon-dark.png", "backgroundColor": "#0A0D14" }
+          "dark": {
+            "image": "./assets/images/splash-icon-dark.png",
+            "backgroundColor": "#0A0D14"
+          }
         }
       ],
-      ["expo-build-properties", { "android": { "networkInspector": false } }]
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "networkInspector": false
+          }
+        }
+      ],
+      "expo-asset",
+      "expo-sharing"
     ],
-    "experiments": { "typedRoutes": true }
+    "experiments": {
+      "typedRoutes": true,
+      "tsconfigPaths": false
+    }
   }
 }

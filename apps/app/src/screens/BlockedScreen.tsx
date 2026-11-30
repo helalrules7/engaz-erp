@@ -1,36 +1,39 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Banner, Clay } from '@engaz/ui';
+import { useRef, useState } from 'react';
 import { errorText, useApp } from '../app-state';
+import { useI18n } from '../i18n/I18nProvider';
+import { createSingleFlight } from '../state/single-flight';
+import { GateLayout } from './GateLayout';
 
 /** Data that has to leave as a sync file before this installation may be wiped (C3, review I7, local-work rule). */
 export function BlockedScreen({ message }: { message: string }) {
+  const { t } = useI18n();
   const app = useApp();
   const [note, setNote] = useState<string | null>(null);
 
-  async function run(action: () => Promise<void>): Promise<void> {
-    try {
-      await action();
-    } catch (cause) {
-      setNote(errorText(cause));
-    }
+  const [running, setRunning] = useState<'export' | 'wipe' | null>(null);
+  const flight = useRef(createSingleFlight()).current;
+
+  // Export and wipe never overlap, and neither runs twice.
+  async function run(which: 'export' | 'wipe', action: () => Promise<void>): Promise<void> {
+    await flight(async () => {
+      setRunning(which);
+      setNote(null);
+      try {
+        await action();
+      } catch (cause) {
+        setNote(errorText(cause));
+      } finally {
+        setRunning(null);
+      }
+    });
   }
 
   return (
-    <View style={styles.screen}>
-      <Text>{message}</Text>
-      <Pressable accessibilityRole="button" style={[styles.button, styles.primary]} onPress={() => void run(async () => setNote(`اتصدّر ملف فيه ${await app.exportPendingWork()} عملية`))}>
-        <Text>تصدير ملف المزامنة</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" style={styles.button} onPress={() => void run(() => app.wipe())}>
-        <Text>مسح بيانات الجهاز</Text>
-      </Pressable>
-      {note ? <Text accessibilityLiveRegion="polite">{note}</Text> : null}
-    </View>
+    <GateLayout title={t('blocked.title')} message={message}>
+      <Clay variant="primary" label={t('action.exportSyncFile')} busy={running === 'export'} disabled={running === 'wipe'} onPress={() => void run('export', async () => setNote(t('action.exported', { count: await app.exportPendingWork() })))} />
+      <Clay variant="danger" label={t('action.wipeDevice')} busy={running === 'wipe'} disabled={running === 'export'} onPress={() => void run('wipe', () => app.wipe())} />
+      {note ? <Banner tone="info" message={note} /> : null}
+    </GateLayout>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 24, gap: 12, justifyContent: 'center' },
-  button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 10, backgroundColor: '#eee' },
-  primary: { backgroundColor: '#f59e0b' },
-});

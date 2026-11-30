@@ -1,0 +1,19 @@
+{
+  "name": "@engaz/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens": "./src/tokens.ts",
+    "./fonts": "./src/fonts.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@engaz/domain": "workspace:*",
+    "@engaz/i18n": "workspace:*"
+  }
+}

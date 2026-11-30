@@ -43,9 +43,11 @@ const journal_lines = new Table(
 
 const periods = new Table({ company_id: column.text, year: column.integer, month: column.integer, status: column.text });
 
-/** Carries the owner's role approval limits (A10), so the device checks canApproveAmount offline. */
+/** Carries the owner's role approval limits (A10), so the device checks canApproveAmount offline, and the company name and logo (M1b). */
 const companies = new Table({
   name: column.text,
+  name_en: column.text,
+  logo_data_url: column.text,
   approval_limit_accountant: column.text,
   approval_limit_treasurer: column.text,
   approval_limit_storekeeper: column.text,
@@ -143,7 +145,14 @@ const local_auth = new Table(
   { localOnly: true },
 );
 
-export const LOCAL_ONLY_TABLES = ['local_counters', 'local_device', 'local_session', 'local_auth'] as const;
+/**
+ * Never uploaded: the sync files this registration exported, in write order (`seq`, a counter of this table, never the
+ * clock). The app prunes or deletes by hand only these copies (controller decision, Task 13 review); the wipe that ends
+ * the registration (powersync_clear) empties the table, so a copy from before it is never touched.
+ */
+const local_sync_exports = new Table({ name: column.text, seq: column.integer }, { localOnly: true });
+
+export const LOCAL_ONLY_TABLES = ['local_counters', 'local_device', 'local_session', 'local_auth', 'local_sync_exports'] as const;
 
 export const clientTables = {
   companies,
@@ -161,6 +170,7 @@ export const clientTables = {
   local_device,
   local_session,
   local_auth,
+  local_sync_exports,
 };
 
 export const AppSchema = new Schema(clientTables);

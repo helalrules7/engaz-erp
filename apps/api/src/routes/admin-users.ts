@@ -10,6 +10,7 @@ import type { ApiConfig } from '../config';
 import { loadDevice } from '../devices';
 import { HttpError } from '../errors';
 import { sqlState } from '../ingest/db-errors';
+import { lockCompanyOwners } from '../locks';
 import { loadUserProfile } from '../principal';
 
 const createBody = z
@@ -119,7 +120,7 @@ export function adminUserRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiCo
     const body = updateBody.parse(request.body);
     return withTenant(deps.db, claims.company_id, async (tx) => {
       // Review M4: one owner change per company at a time, so two owners cannot demote each other into zero owners.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${claims.company_id} || ':owners'))`);
+      await lockCompanyOwners(tx, claims.company_id);
       // Re-check the caller under the lock: requireAdmin ran before it, and a concurrent change may have removed their power.
       const caller = await loadUserProfile(tx, claims.sub);
       const callerDevice = await loadDevice(tx, claims.device_id);
@@ -152,7 +153,13 @@ export function adminUserRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiCo
       const disabledAt = body.disabled === undefined ? target.disabledAt : body.disabled ? (target.disabledAt ?? new Date()) : null;
       await tx.update(users).set({ role, syncScope: syncScopeFor(role), approvalLimit, disabledAt }).where(eq(users.id, id));
       if (disabling) {
-        await tx.update(refreshSessions).set({ revokedAt: new Date() }).where(and(eq(refreshSessions.userId, id), isNull(refreshSessions.revokedAt)));
+        // Review R1: an admin action, not theft. A later refresh with one of these tokens that was never rotated gets a
+        // quiet invalid_refresh (no reuse alarm, the device signs in again with its password); a rotated one that comes
+        // back is still theft (A3) and raises the alarm (sessions.ts refresh).
+        await tx
+          .update(refreshSessions)
+          .set({ revokedAt: new Date(), revokedReason: 'admin_disable' })
+          .where(and(eq(refreshSessions.userId, id), isNull(refreshSessions.revokedAt)));
       }
       await writeAudit(tx, {
         companyId: claims.company_id,

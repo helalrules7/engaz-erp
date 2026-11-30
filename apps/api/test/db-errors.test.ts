@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { classifyDbError, sanitizeForPg, toWellFormedText } from '../src/ingest/db-errors';
+import { toWellFormedText } from '@engaz/domain';
+import { classifyDbError, sanitizeForPg } from '../src/ingest/db-errors';
 
 describe('classifyDbError', () => {
   it('classifies data exceptions as invalid_payload', () => {

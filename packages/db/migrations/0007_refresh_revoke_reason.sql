@@ -1,0 +1,2 @@
+ALTER TABLE "refresh_sessions" ADD COLUMN "revoked_reason" text;--> statement-breakpoint
+ALTER TABLE "refresh_sessions" ADD CONSTRAINT "refresh_sessions_revoked_reason_ck" CHECK ("refresh_sessions"."revoked_reason" IS NULL OR "refresh_sessions"."revoked_reason" IN ('reuse', 'logout', 'retry', 'device_revoked', 'admin_disable'));

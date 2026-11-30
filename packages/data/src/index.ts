@@ -4,6 +4,8 @@ export * from './connector';
 export * from './crud';
 export * from './device';
 export * from './export';
+export * from './home';
+export * from './pending';
 export * from './queries';
 export * from './remote-wipe';
 export * from './session';

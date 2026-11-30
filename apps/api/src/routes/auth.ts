@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '@engaz/db';
 import { PASSWORD_MAX_LENGTH } from '../auth/passwords';
-import { login, logout, refresh } from '../auth/sessions';
+import { deviceStatus, login, logout, refresh } from '../auth/sessions';
 import type { ApiConfig } from '../config';
 
 const loginBody = z.object({
@@ -12,6 +12,8 @@ const loginBody = z.object({
 });
 
 const refreshBody = z.object({ refreshToken: z.string().min(20).max(200), deviceId: z.uuid() });
+/** Review I8: the same fields as a refresh, but strict: an unknown key is a 400. refreshBody stays as M1a left it. */
+const deviceStatusBody = z.strictObject({ refreshToken: z.string().min(20).max(200), deviceId: z.uuid() });
 
 export function authRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig }): void {
   const rateLimit = { max: deps.cfg.authRateLimitPerMinute, timeWindow: '1 minute' };
@@ -52,6 +54,20 @@ export function authRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig 
         return reply.code(403).send({ error: 'device_revoked', wipe: outcome.wipe });
       case 'user_disabled':
         return reply.code(403).send({ error: 'user_disabled' });
+    }
+  });
+
+  /** Review R2: the native pre-PIN wipe check. No rotation and no audit; 401 for a token this device never held. */
+  app.post('/api/auth/device-status', { config: { rateLimit } }, async (request, reply) => {
+    const body = deviceStatusBody.parse(request.body);
+    const outcome = await deviceStatus(deps.db, body);
+    switch (outcome.kind) {
+      case 'unknown':
+        return reply.code(401).send({ error: 'invalid_refresh' });
+      case 'active':
+        return { revoked: false };
+      case 'revoked':
+        return { revoked: true, wipe: outcome.wipe };
     }
   });
 

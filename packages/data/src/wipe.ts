@@ -14,7 +14,7 @@ const CLEAR_LOCAL = 1;
 
 /**
  * Spec 5.12 remote wipe and sign-out: deletes synced rows, the upload queue and every local-only table
- * (device, session, counters, PIN). The app then forgets the database key, so the file cannot be read again.
+ * (device, session, counters, PIN, the record of exported sync files). The app then forgets the database key, so the file cannot be read again.
  * Refuses while ops wait to upload unless the caller passes discardPending: true, which the app does only after the
  * user exported a sync file and confirmed, or for the owner's revoke + wipe (A6). After an export the app also passes
  * expectedPending, the number of ops in that file: any other non-zero count refuses, because an op written after the

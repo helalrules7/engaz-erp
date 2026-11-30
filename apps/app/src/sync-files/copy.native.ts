@@ -1,4 +1,5 @@
 import { File, Paths } from 'expo-file-system';
+import { SyncFileError } from './errors';
 
 /**
  * Android's share sheet reports "shared" as soon as the chooser opens, so the app cannot know the file really left.
@@ -6,6 +7,13 @@ import { File, Paths } from 'expo-file-system';
  * directory) and its key (SecureStore). wipeLocalData only clears tables and keyVault.destroy only touches SecureStore,
  * so the copy survives a wipe.
  */
-export async function keepSyncFileCopy(name: string, content: string): Promise<void> {
-  await new File(Paths.document, name).write(content);
+export async function keepSyncFileCopy(name: string, content: string): Promise<string | null> {
+  const file = new File(Paths.document, name);
+  try {
+    await file.write(content);
+  } catch {
+    // The export must fail: without its copy on the device it would hold nothing the user can keep.
+    throw new SyncFileError('syncFiles.copyFailed');
+  }
+  return file.uri;
 }

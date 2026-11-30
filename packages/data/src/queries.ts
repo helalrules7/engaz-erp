@@ -8,8 +8,9 @@ export interface VoucherListRow {
   id: string;
   doc_number: string | null;
   status: string;
-  doc_date: string;
-  amount: string;
+  /** Review I2: null in a held row (ingest stores what the device sent; payment_vouchers_complete_ck allows it). */
+  doc_date: string | null;
+  amount: string | null;
   memo: string | null;
   quarantine_reason: string | null;
   project_id: string | null;

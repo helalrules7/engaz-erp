@@ -7,11 +7,13 @@ import type { ApiConfig } from './config';
 import { HttpError } from './errors';
 import { sqlState } from './ingest/db-errors';
 import { adminAssetRoutes } from './routes/admin-assets';
+import { adminCompanyRoutes } from './routes/admin-company';
 import { adminDeviceRoutes } from './routes/admin-devices';
 import { adminSettingsRoutes } from './routes/admin-settings';
 import { adminUserRoutes } from './routes/admin-users';
 import { authRoutes } from './routes/auth';
 import { devTokenRoutes } from './routes/dev-token';
+import { deviceHealthRoutes } from './routes/device-health';
 import { syncImportRoutes } from './routes/sync-import';
 import { syncUploadRoutes } from './routes/sync-upload';
 
@@ -47,6 +49,8 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): Fa
     adminAssetRoutes(scope, deps);
     adminDeviceRoutes(scope, deps);
     adminSettingsRoutes(scope, deps);
+    adminCompanyRoutes(scope, deps);
+    deviceHealthRoutes(scope, deps);
     if (deps.cfg.devRoutes) devTokenRoutes(scope, deps);
     syncUploadRoutes(scope, deps);
     syncImportRoutes(scope, deps);
