@@ -6,6 +6,8 @@ import { File, Paths } from 'expo-file-system';
  * directory) and its key (SecureStore). wipeLocalData only clears tables and keyVault.destroy only touches SecureStore,
  * so the copy survives a wipe.
  */
-export async function keepSyncFileCopy(name: string, content: string): Promise<void> {
-  await new File(Paths.document, name).write(content);
+export async function keepSyncFileCopy(name: string, content: string): Promise<string | null> {
+  const file = new File(Paths.document, name);
+  await file.write(content);
+  return file.uri;
 }

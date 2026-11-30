@@ -1,5 +1,6 @@
 import { ApiError, PendingWorkError, type AuthFailure } from '@engaz/data';
 import { t } from '../i18n/runtime';
+import { SyncFileError } from '../sync-files/errors';
 
 /** 429 and 503 carry Retry-After (M1a Task 15): say when to try again. */
 export function retryAfterText(cause: ApiError): string {
@@ -9,6 +10,8 @@ export function retryAfterText(cause: ApiError): string {
 export function errorText(cause: unknown): string {
   if (cause instanceof ApiError && (cause.status === 429 || cause.status === 503)) return t('state.serverBusy', { retry: retryAfterText(cause) });
   if (cause instanceof PendingWorkError) return t('state.pendingWork', { count: cause.pending });
+  // Review m9: an export that fails while the blocked screen or a wipe guard runs it shows its catalog text, not its key.
+  if (cause instanceof SyncFileError) return t(cause.key);
   return cause instanceof Error ? cause.message : String(cause);
 }
 

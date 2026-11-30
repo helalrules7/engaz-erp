@@ -1,0 +1,34 @@
+import { ApiError } from '@engaz/data';
+import { ROLES } from '@engaz/domain';
+import { describe, expect, it } from 'vitest';
+import { importAllowed, importErrorKey, importResultMessage, SYNC_FILE_MAX_BYTES, syncFileSizeError } from './import-result';
+
+describe('import results (carry-forward T13: "applied" is never shown as live)', () => {
+  it('says how many ops the server received, how many it held now, and how many were recorded or already there', () => {
+    expect(importResultMessage({ applied: 7, quarantined: 2 })).toEqual({ key: 'syncFiles.importResult', params: { total: 9, held: 2, recorded: 7 } });
+    expect(importResultMessage({ applied: 0, quarantined: 0 })).toEqual({ key: 'syncFiles.importEmpty', params: {} });
+  });
+
+  it('gives each refusal its own message, and leaves the rest to the general error text', () => {
+    expect(importErrorKey(new ApiError(400, 'invalid_sync_file', {}))).toBe('syncFiles.invalidFile');
+    expect(importErrorKey(new ApiError(403, 'company_mismatch', {}))).toBe('syncFiles.otherCompany');
+    expect(importErrorKey(new ApiError(403, 'forbidden', {}))).toBe('syncFiles.noPermission');
+    expect(importErrorKey(new ApiError(403, 'source_device_revoked', {}))).toBe('syncFiles.sourceRevoked');
+    expect(importErrorKey(new ApiError(403, 'source_device_not_found', {}))).toBe('syncFiles.sourceUnknown');
+    expect(importErrorKey(new ApiError(403, 'source_user_missing', {}))).toBe('syncFiles.sourceUnknown');
+    expect(importErrorKey(new ApiError(413, 'FST_ERR_CTP_BODY_TOO_LARGE', {}))).toBe('syncFiles.tooLarge');
+    expect(importErrorKey(new ApiError(503, 'busy', {}))).toBeNull();
+  });
+
+  it('lets only the owner, the accountant and the treasurer import, on every platform (A13, decision D15)', () => {
+    expect(ROLES.filter((role) => importAllowed(role))).toEqual(['owner', 'accountant', 'treasurer']);
+    expect(importAllowed(null)).toBe(false);
+  });
+
+  it('refuses a file larger than any sync file before reading it, and leaves an unknown size to the server', () => {
+    expect(syncFileSizeError(SYNC_FILE_MAX_BYTES)).toBeNull();
+    expect(syncFileSizeError(SYNC_FILE_MAX_BYTES + 1)).toBe('syncFiles.tooLarge');
+    expect(syncFileSizeError(undefined)).toBeNull();
+    expect(syncFileSizeError(null)).toBeNull();
+  });
+});
