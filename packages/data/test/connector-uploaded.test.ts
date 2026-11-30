@@ -22,5 +22,28 @@ describe('EngazConnector upload report (final review M9)', () => {
     status = 200;
     await connector.uploadData(db);
     expect(onUploaded).toHaveBeenCalledTimes(1);
+    expect(await db.getNextCrudTransaction()).toBeNull();
+    await connector.uploadData(db);
+    expect(onUploaded).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not turn a listener failure into an upload failure: the ops were accepted and removed', async () => {
+    const db = await openRegisteredDb();
+    await createDraftVoucher(db, voucherInput);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const connector = new EngazConnector({
+      apiUrl: 'http://api.test',
+      powersyncUrl: 'http://ps.test',
+      getToken: async () => 'token-1',
+      getDeviceId: async () => 'device-1',
+      fetchImpl: vi.fn(async () => new Response('{"applied":2,"quarantined":0}', { status: 200 })),
+      onUploaded: () => {
+        throw new Error('x');
+      },
+    });
+    await expect(connector.uploadData(db)).resolves.toBeUndefined();
+    expect(await db.getNextCrudTransaction()).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

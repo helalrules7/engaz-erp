@@ -41,6 +41,11 @@ export class EngazConnector implements PowerSyncBackendConnector {
     }
     await response.body?.cancel();
     await transaction.complete();
-    this.options.onUploaded?.();
+    // The ops are stored and removed; a listener failure is not an upload failure (PowerSync would wait before retrying).
+    try {
+      this.options.onUploaded?.();
+    } catch (error) {
+      console.warn('onUploaded listener failed', error);
+    }
   }
 }

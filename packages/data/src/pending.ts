@@ -1,4 +1,5 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
+import { EXPORT_OP_LIMIT } from './export';
 
 /** Tables whose rows are documents a person counts (decision D10). Each module adds its tables from M2 on. */
 export const DOCUMENT_TABLES: readonly string[] = ['payment_vouchers'];
@@ -22,7 +23,7 @@ export function summarizePending(
 }
 
 /** M0 report task 8: the lamp counts documents, not ops. Reads at most `limit` ops (the export limit). */
-export async function pendingWork(db: AbstractPowerSyncDatabase, limit = 10_000): Promise<PendingWork> {
+export async function pendingWork(db: AbstractPowerSyncDatabase, limit = EXPORT_OP_LIMIT): Promise<PendingWork> {
   const batch = await db.getCrudBatch(limit);
   if (!batch) return { documents: 0, ops: 0, capped: false };
   return summarizePending(batch.crud, batch.haveMore);

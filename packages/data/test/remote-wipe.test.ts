@@ -44,6 +44,9 @@ describe('checkRemoteWipe', () => {
   it.each<[string, () => Promise<Response>]>([
     ['an active device', async () => json(200, { revoked: false })],
     ['revoked without wipe', async () => json(200, { revoked: true, wipe: false })],
+    ['a string "true" revoked', async () => json(200, { revoked: 'true', wipe: true })],
+    ['an empty 2xx body', async () => new Response('', { status: 200 })],
+    ['an html 2xx body', async () => new Response('<html>', { status: 200 })],
     ['401 invalid_refresh', async () => json(401, { error: 'invalid_refresh' })],
     ['429 rate_limited', async () => json(429, { error: 'rate_limited' })],
     ['503 busy', async () => json(503, { error: 'busy' })],
@@ -60,6 +63,16 @@ describe('checkRemoteWipe', () => {
     const api = createApiClient(API_URL, { fetchImpl: answer, timeoutMs: 50 });
     expect(await checkRemoteWipe({ db, api, apiUrl: API_URL })).toBe(false);
     expect((await getSession(db))?.refreshToken).toBe('refresh-1');
+  });
+
+  it('asks nothing and writes nothing when a session exists but the device row is missing', async () => {
+    const db = await signedInDb();
+    await db.execute('DELETE FROM local_device');
+    const fetchImpl = vi.fn(async () => json(200, { revoked: true, wipe: true }));
+    expect(await checkRemoteWipe({ db, api: createApiClient(API_URL, { fetchImpl }), apiUrl: API_URL })).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect((await getSession(db))?.refreshToken).toBe('refresh-1');
+    expect(await db.getAll('SELECT * FROM local_device')).toEqual([]);
   });
 
   it('asks nothing without a session', async () => {

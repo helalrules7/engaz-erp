@@ -22,7 +22,7 @@ export async function checkRemoteWipe(options: RemoteWipeCheckOptions): Promise<
   if (!session || !device || normalizeApiUrl(session.apiUrl) !== normalizeApiUrl(options.apiUrl)) return false;
   try {
     const status = await options.api.deviceStatus(session.refreshToken, device.deviceId);
-    return status.revoked && status.wipe === true;
+    return status?.revoked === true && status.wipe === true;
   } catch {
     return false;
   }

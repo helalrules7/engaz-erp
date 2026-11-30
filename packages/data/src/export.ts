@@ -7,7 +7,10 @@ export class SyncFileTooLargeError extends Error {
   override name = 'SyncFileTooLargeError';
 }
 
-export async function exportPendingOps(db: AbstractPowerSyncDatabase, limit = 10_000): Promise<CrudOp[]> {
+/** The most ops one sync file (and the pending count) reads. */
+export const EXPORT_OP_LIMIT = 10_000;
+
+export async function exportPendingOps(db: AbstractPowerSyncDatabase, limit = EXPORT_OP_LIMIT): Promise<CrudOp[]> {
   const batch = await db.getCrudBatch(limit);
   if (!batch) return [];
   if (batch.haveMore) {
