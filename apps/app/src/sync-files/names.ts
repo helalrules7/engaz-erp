@@ -1,3 +1,5 @@
+import type { MessageKey } from '@engaz/i18n';
+
 const NAME = /^engaz-sync-([DWM]\d{2,})-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.ezsync$/;
 
 /** After every export, this many of the newest copies this registration wrote are kept; no other copy is ever pruned. */
@@ -69,4 +71,12 @@ export function hasNewerCopy(written: readonly string[], present: readonly strin
   const index = own.indexOf(name);
   if (!target || index < 0) return false;
   return own.slice(index + 1).some((later) => parseSyncFileName(later)?.deviceCode === target.deviceCode);
+}
+
+/** Why a delete by hand is refused, in the order the checks run: not a file here, not one this registration wrote, no later same-code copy. null: allowed. */
+export function deleteRefusal(written: readonly string[], present: readonly string[], name: string): MessageKey | null {
+  if (!present.includes(name)) return 'syncFiles.notBackup';
+  if (!written.includes(name)) return 'syncFiles.notOwnCopy';
+  if (!hasNewerCopy(written, present, name)) return 'syncFiles.lastOfDevice';
+  return null;
 }

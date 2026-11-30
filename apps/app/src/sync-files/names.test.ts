@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BACKUPS_KEPT, compareNewestFirst, hasNewerCopy, parseSyncFileName, planPrune, syncFileName } from './names';
+import { BACKUPS_KEPT, compareNewestFirst, deleteRefusal, hasNewerCopy, parseSyncFileName, planPrune, syncFileName } from './names';
 
 const day = (n: number) => new Date(Date.UTC(2026, 10, n));
 const AT = '2026-11-30T10-05-06-789Z';
@@ -87,5 +87,29 @@ describe('pruning and deleting kept copies: only copies this registration wrote 
     for (const name of NEAR_MISSES) expect(hasNewerCopy(written, present, name), name).toBe(false);
     const last = real[5]!;
     expect(hasNewerCopy([last, ...NEAR_MISSES], [last, ...NEAR_MISSES], last)).toBe(false);
+  });
+});
+
+describe('deleteRefusal (the checks deleteBackup runs, in order)', () => {
+  const older = syncFileName('M03', day(1));
+  const newer = syncFileName('M03', day(3));
+  const foreign = syncFileName('M03', day(9));
+
+  it('refuses a name that is not in the directory', () => {
+    expect(deleteRefusal([older, newer], [newer], older)).toBe('syncFiles.notBackup');
+    expect(deleteRefusal([older, newer], [older, newer], 'notes.txt')).toBe('syncFiles.notBackup');
+  });
+
+  it('refuses a copy this registration did not write', () => {
+    expect(deleteRefusal([older, newer], [older, newer, foreign], foreign)).toBe('syncFiles.notOwnCopy');
+  });
+
+  it('refuses a written copy with no later written copy of the same code on the device', () => {
+    expect(deleteRefusal([older, newer], [older, newer], newer)).toBe('syncFiles.lastOfDevice');
+    expect(deleteRefusal([older, newer], [older], older)).toBe('syncFiles.lastOfDevice');
+  });
+
+  it('allows a written copy with a later written copy still on the device', () => {
+    expect(deleteRefusal([older, newer], [older, newer], older)).toBeNull();
   });
 });

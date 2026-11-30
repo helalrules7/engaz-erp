@@ -1,4 +1,4 @@
-import { ApiError, RequestTimeoutError } from '@engaz/data';
+import { ApiError, NotSignedInError, RequestTimeoutError } from '@engaz/data';
 import { ROLES } from '@engaz/domain';
 import { describe, expect, it } from 'vitest';
 import { importAllowed, importErrorKey, importFailureKey, importResultMessage, SYNC_FILE_MAX_BYTES, syncFileSizeError } from './import-result';
@@ -33,6 +33,11 @@ describe('import results (carry-forward T13: "applied" is never shown as live)',
     // A refusal of the file keeps its own message; a busy server keeps the general text, which says when to try again.
     expect(importFailureKey(new ApiError(403, 'source_device_revoked', {}), false)).toBe('syncFiles.sourceRevoked');
     expect(importFailureKey(new ApiError(503, 'busy', {}), false)).toBeNull();
+    // Fix round 2: no token to send is a sign-in; busy answers keep the retry text; any other server answer gets a fixed text.
+    expect(importFailureKey(new NotSignedInError('no session'), false)).toBe('syncFiles.needsOnline');
+    expect(importFailureKey(new ApiError(429, 'rate_limited', {}), false)).toBeNull();
+    expect(importFailureKey(new ApiError(500, 'internal_error', {}), false)).toBe('syncFiles.serverFailed');
+    expect(importFailureKey(new ApiError(401, 'invalid_token', {}), false)).toBe('syncFiles.serverFailed');
   });
 
   it('lets only the owner, the accountant and the treasurer import, on every platform (A13, decision D15)', () => {

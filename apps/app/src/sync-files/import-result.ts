@@ -1,4 +1,4 @@
-import { ApiError } from '@engaz/data';
+import { ApiError, NotSignedInError } from '@engaz/data';
 import { can, type Role } from '@engaz/domain';
 import type { MessageKey, MessageParams } from '@engaz/i18n';
 
@@ -49,12 +49,16 @@ export function importErrorKey(error: ApiError): MessageKey | null {
  * Fix round 1: what a failed import call (the token, then the upload) shows, never its raw text. `ownDeviceRefused`
  * is the token manager's handleApiError answer: the server refused the importer's own device (revoked, unknown, user
  * disabled, refresh refused) and the app reacts as for any call; file refusals use other codes (source_*), so they
- * never get there. No answer in time, or none at all (the request failed): no connection. null: the general error
- * text, which says when a busy server wants a retry.
+ * never get there. No answer in time, or none at all (the request failed): no connection. null (429, 503): the general
+ * error text, which says when a busy server wants a retry; any other server answer: a fixed text.
  */
 export function importFailureKey(cause: unknown, ownDeviceRefused: boolean): MessageKey | null {
-  if (ownDeviceRefused) return 'syncFiles.needsOnline';
-  return cause instanceof ApiError ? importErrorKey(cause) : 'state.noConnection';
+  if (ownDeviceRefused || cause instanceof NotSignedInError) return 'syncFiles.needsOnline';
+  if (!(cause instanceof ApiError)) return 'state.noConnection';
+  const mapped = importErrorKey(cause);
+  if (mapped) return mapped;
+  // 429 and 503: the general error text already says when to retry. Any other server answer gets a fixed text.
+  return cause.status === 429 || cause.status === 503 ? null : 'syncFiles.serverFailed';
 }
 
 /** A13 + decision D15 (changed by Ahmed): the owner, the accountant and the treasurer import, on every platform. The server checks sync.import too. */

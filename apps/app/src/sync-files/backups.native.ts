@@ -3,7 +3,7 @@ import { listSyncExports } from '@engaz/data';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { SyncFileError } from './errors';
-import { compareNewestFirst, hasNewerCopy, parseSyncFileName, planPrune } from './names';
+import { compareNewestFirst, deleteRefusal, parseSyncFileName, planPrune } from './names';
 
 export const BACKUPS_SUPPORTED = true;
 
@@ -25,9 +25,13 @@ export async function listBackups(): Promise<string[]> {
  */
 export async function shareBackup(name: string): Promise<void> {
   if (parseSyncFileName(name) === null) throw new SyncFileError('syncFiles.notBackup');
-  if (!(await Sharing.isAvailableAsync())) throw new SyncFileError('syncFiles.shareUnavailable');
-  const file = new File(Paths.document, name);
-  await Sharing.shareAsync(file.uri, { mimeType: 'application/octet-stream', dialogTitle: name, UTI: 'public.data' });
+  try {
+    if (!(await Sharing.isAvailableAsync())) throw new SyncFileError('syncFiles.shareUnavailable');
+    const file = new File(Paths.document, name);
+    await Sharing.shareAsync(file.uri, { mimeType: 'application/octet-stream', dialogTitle: name, UTI: 'public.data' });
+  } catch (cause) {
+    throw cause instanceof SyncFileError ? cause : new SyncFileError('syncFiles.shareUnavailable');
+  }
 }
 
 /**
@@ -35,12 +39,14 @@ export async function shareBackup(name: string): Promise<void> {
  * registration's exports and the real directory. A copy it did not write is never deleted; neither is its newest one.
  */
 export async function deleteBackup(db: AbstractPowerSyncDatabase, name: string): Promise<void> {
-  const present = await listBackups();
-  if (!present.includes(name)) throw new SyncFileError('syncFiles.notBackup');
-  const written = await listSyncExports(db);
-  if (!written.includes(name)) throw new SyncFileError('syncFiles.notOwnCopy');
-  if (!hasNewerCopy(written, present, name)) throw new SyncFileError('syncFiles.lastOfDevice');
-  new File(Paths.document, name).delete();
+  try {
+    const present = await listBackups();
+    const refusal = deleteRefusal(await listSyncExports(db), present, name);
+    if (refusal) throw new SyncFileError(refusal);
+    new File(Paths.document, name).delete();
+  } catch (cause) {
+    throw cause instanceof SyncFileError ? cause : new SyncFileError('syncFiles.deleteFailed');
+  }
 }
 
 export async function pruneBackups(db: AbstractPowerSyncDatabase): Promise<number> {

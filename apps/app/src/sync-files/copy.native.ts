@@ -1,4 +1,5 @@
 import { File, Paths } from 'expo-file-system';
+import { SyncFileError } from './errors';
 
 /**
  * Android's share sheet reports "shared" as soon as the chooser opens, so the app cannot know the file really left.
@@ -8,6 +9,11 @@ import { File, Paths } from 'expo-file-system';
  */
 export async function keepSyncFileCopy(name: string, content: string): Promise<string | null> {
   const file = new File(Paths.document, name);
-  await file.write(content);
+  try {
+    await file.write(content);
+  } catch {
+    // The export must fail: without its copy on the device it would hold nothing the user can keep.
+    throw new SyncFileError('syncFiles.copyFailed');
+  }
   return file.uri;
 }

@@ -110,14 +110,14 @@ export const ar = {
   'syncFiles.export': 'تصدير ملف مزامنة',
   'syncFiles.exported': 'اتصدّر ملف فيه {count} عملية، ونسخة منه محفوظة على الجهاز.',
   'syncFiles.backupsTitle': 'النسخ المحفوظة على الجهاز',
-  'syncFiles.backupsBody': 'كل تصدير بيسيب نسخة هنا. بيتحفظ آخر 5، وأحدث نسخة لكل كود جهاز مابتتمسحش أبداً: نسخة من قبل مسح الجهاز ممكن تكون الوحيدة اللي فيها شغله.',
+  'syncFiles.backupsBody': 'كل تصدير بيسيب نسخة هنا. من النسخ اللي اتعملت من آخر مسح لبيانات الجهاز بيفضل آخر 5 اتعملوا، والأقدم منهم بيتمسح لوحده. النسخ اللي اتعملت قبل المسح التطبيق مابيمسحهاش أبداً: ممكن تكون الوحيدة اللي فيها شغلها.',
   'syncFiles.noBackups': 'مفيش نسخ محفوظة.',
   'syncFiles.backup': 'جهاز {code} · {date} {time}',
   'syncFiles.share': 'مشاركة',
   'syncFiles.delete': 'مسح',
   'syncFiles.deleteTitle': 'مسح النسخة',
   'syncFiles.deleteBody': 'النسخة {name} هتتمسح من الجهاز. فيه نسخة أحدث منها من نفس كود الجهاز ({code})، وفيها كل اللي في دي ولسه ماوصلش للسيرفر.',
-  'syncFiles.lastOfDevice': 'دي أحدث نسخة من كود الجهاز ده، فمابتتمسحش.',
+  'syncFiles.lastOfDevice': 'مفيش على الجهاز نسخة أحدث منها اتعملت من آخر مسح لبيانات الجهاز، فماينفعش تتمسح دلوقتي.',
   'syncFiles.notBackup': 'ده مش ملف مزامنة محفوظ على الجهاز ده.',
   'syncFiles.shareUnavailable': 'المشاركة مش متاحة على الجهاز ده. النسخة محفوظة في ملفات التطبيق.',
   'syncFiles.importTitle': 'استيراد ملف من جهاز تاني',
@@ -137,6 +137,10 @@ export const ar = {
   // sync files, fix round 1 (M1b Task 13 review)
   'syncFiles.tooManyOps': 'فيه أكتر من {max} عملية مستنية رفع، وملف المزامنة الواحد مايشيلهمش كلهم. المزامنة بس هي اللي تقدر ترفعهم: وصّل الجهاز بالنت.',
   'syncFiles.notOwnCopy': 'النسخة دي بتفضل على طول: المسح باليد بس لنسخة أقدم اتعملت من آخر مسح لبيانات الجهاز، ودي ممكن تكون الوحيدة اللي فيها شغلها.',
+  // sync files, fix round 2
+  'syncFiles.serverFailed': 'السيرفر مااستوردش الملف. جرّب تاني بعد شوية، والمكرر مابيتسجلش مرتين.',
+  'syncFiles.copyFailed': 'ماقدرناش نحفظ نسخة من الملف على الجهاز، فالتصدير ماتمّش. فضّي مساحة وجرّب تاني.',
+  'syncFiles.deleteFailed': 'النسخة ماتمسحتش من الجهاز. جرّب تاني.',
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof ar;

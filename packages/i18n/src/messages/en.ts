@@ -108,14 +108,14 @@ export const en: Record<MessageKey, string> = {
   'syncFiles.export': 'Export a sync file',
   'syncFiles.exported': 'Exported a file with {count} operations; a copy is kept on this device.',
   'syncFiles.backupsTitle': 'Copies kept on this device',
-  'syncFiles.backupsBody': 'Every export leaves a copy here. The last 5 are kept, and the newest copy of every device code is never deleted: a copy from before a wipe may be the only one that holds its work.',
+  'syncFiles.backupsBody': 'Every export leaves a copy here. Of the copies made since the data on this device was last erased, the last 5 made are kept and older ones are deleted automatically. Copies made before an erase are never deleted by the app: one may be the only copy of its work.',
   'syncFiles.noBackups': 'No copies kept.',
   'syncFiles.backup': 'Device {code} · {date} {time}',
   'syncFiles.share': 'Share',
   'syncFiles.delete': 'Delete',
   'syncFiles.deleteTitle': 'Delete the copy',
   'syncFiles.deleteBody': 'The copy {name} will be deleted from this device. A newer copy from the same device code ({code}) exists and holds everything in this one that has not reached the server.',
-  'syncFiles.lastOfDevice': 'This is the newest copy of this device code, so it is never deleted.',
+  'syncFiles.lastOfDevice': 'No later copy made since the data on this device was last erased is here, so this one cannot be deleted now.',
   'syncFiles.notBackup': 'This is not a sync file kept on this device.',
   'syncFiles.shareUnavailable': 'Sharing is not available on this device. The copy is kept in the app files.',
   'syncFiles.importTitle': 'Import a file from another device',
@@ -135,4 +135,8 @@ export const en: Record<MessageKey, string> = {
   // sync files, fix round 1 (M1b Task 13 review)
   'syncFiles.tooManyOps': 'More than {max} operations are waiting to upload, and one sync file cannot hold them all. Only sync can upload them: connect this device to the internet.',
   'syncFiles.notOwnCopy': 'This copy is kept for good: only an older copy made since the data on this device was last erased can be deleted, and this one may be the only one that holds its work.',
+  // sync files, fix round 2
+  'syncFiles.serverFailed': 'The server did not import the file. Try again in a while; a duplicate is never recorded twice.',
+  'syncFiles.copyFailed': 'A copy of the file could not be saved on this device, so the export did not go through. Free some space and try again.',
+  'syncFiles.deleteFailed': 'The copy could not be deleted from this device. Try again.',
 };

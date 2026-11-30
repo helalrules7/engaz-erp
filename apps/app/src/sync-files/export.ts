@@ -21,11 +21,19 @@ export async function saveSyncFile(opened: AbstractPowerSyncDatabase): Promise<n
   // the fresh copy among them, the newest five recorded ones are not the right ones to keep, so nothing is pruned.
   const recorded = await recordSyncExport(opened, name).then(
     () => true,
-    () => false,
+    (cause) => {
+      console.warn('sync file copy could not be recorded; nothing is pruned', cause);
+      return false;
+    },
   );
   if (Platform.OS === 'web' || !BACKUPS_SUPPORTED) return pending;
   await shareBackup(name);
   // A failed prune only leaves extra copies on the device; the export itself went through.
-  if (recorded) await pruneBackups(opened).catch(() => 0);
+  if (recorded) {
+    await pruneBackups(opened).catch((cause) => {
+      console.warn('sync file prune failed; extra copies stay', cause);
+      return 0;
+    });
+  }
   return pending;
 }
