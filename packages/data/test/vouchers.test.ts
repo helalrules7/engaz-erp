@@ -3,7 +3,7 @@ import { auditEntryRowSchema, DEV_COMPANY_ID, newId } from '@engaz/domain';
 import { decryptSyncFile } from '@engaz/sync';
 import { afterEach, describe, expect, it } from 'vitest';
 import { requireLocalDevice, saveLocalDevice } from '../src/device';
-import { buildSyncFile, exportPendingOps, SyncFileTooLargeError } from '../src/export';
+import { buildSyncFile, exportPendingOps, listSyncExports, recordSyncExport, SyncFileTooLargeError } from '../src/export';
 import { trialBalance, VOUCHERS_SQL } from '../src/queries';
 import { getSession, saveSession } from '../src/session';
 import {
@@ -16,6 +16,7 @@ import {
   PermissionDeniedError,
   updateDraftVoucher,
 } from '../src/vouchers';
+import { wipeLocalData } from '../src/wipe';
 import { openRegisteredDb, TEST_CASH_BOX_ID, TEST_DEVICE_ID, TEST_PROJECT_ID, TEST_USER_ID, voucherInput } from './helpers';
 
 const OTHER_DEVICE_ID = '0193a0c4-0000-7000-8000-0000000000d9';
@@ -367,5 +368,22 @@ describe('sync file export', () => {
     const payload = decryptSyncFile(await buildSyncFile(db), '22'.repeat(32));
     expect(payload.deviceId).toBe('0193a0c4-0000-7000-8000-0000000000d1');
     expect(payload.ops.map((op) => op.table).sort()).toEqual(['audit_log', 'payment_vouchers']);
+  });
+
+  it('records the copies this registration exported in write order, whatever time their names hold, and uploads nothing', async () => {
+    db = await openRegisteredDb();
+    const datedLater = 'engaz-sync-M01-2026-12-31T00-00-00-000Z.ezsync';
+    const datedEarlier = 'engaz-sync-M01-2026-01-01T00-00-00-000Z.ezsync';
+    await recordSyncExport(db, datedLater);
+    await recordSyncExport(db, datedEarlier);
+    expect(await listSyncExports(db)).toEqual([datedLater, datedEarlier]);
+    expect(await pendingOps(db)).toBe(0);
+  });
+
+  it('forgets those copies with the wipe that ends the registration, so a copy from before it is never pruned', async () => {
+    db = await openRegisteredDb();
+    await recordSyncExport(db, 'engaz-sync-M01-2026-11-30T10-05-06-789Z.ezsync');
+    await wipeLocalData(db);
+    expect(await listSyncExports(db)).toEqual([]);
   });
 });

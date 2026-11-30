@@ -1,7 +1,7 @@
 import { usePowerSync } from '@powersync/react';
-import { ApiError, getLocalPrincipal, pendingWork, type PendingWork } from '@engaz/data';
+import { ApiError, EXPORT_OP_LIMIT, getLocalPrincipal, listSyncExports, pendingWork, type PendingWork } from '@engaz/data';
 import { cairoToday, type Role } from '@engaz/domain';
-import { formatShortDate, formatTime } from '@engaz/i18n';
+import { formatCount, formatDate, formatTime } from '@engaz/i18n';
 import { AppText, Banner, Clay, Column, Row, Solid } from '@engaz/ui';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorText, useApp } from '../src/app-state';
@@ -10,16 +10,11 @@ import { useI18n } from '../src/i18n/I18nProvider';
 import { createSingleFlight } from '../src/state/single-flight';
 import { BACKUPS_SUPPORTED, deleteBackup, listBackups, shareBackup } from '../src/sync-files/backups';
 import { SyncFileError } from '../src/sync-files/errors';
-import { importAllowed, importErrorKey, importResultMessage } from '../src/sync-files/import-result';
-import { hasNewerCopy, parseSyncFileName } from '../src/sync-files/names';
+import { importAllowed, importErrorKey, importFailureKey, importResultMessage } from '../src/sync-files/import-result';
+import { hasNewerCopy, parseSyncFileName, syncFileTime } from '../src/sync-files/names';
 import { pickSyncFile } from '../src/sync-files/pick';
 
 type Action = 'export' | 'import' | 'copy';
-
-/** "2026-11-30T10-05-06-789Z" from a file name back to a Date. */
-function backupDate(at: string): Date {
-  return new Date(at.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, 'T$1:$2:$3.$4Z'));
-}
 
 /** Spec 5.11: export (every role that writes), copies kept on the phone, and import on every platform (A13, D15). */
 export default function SyncFilesScreen() {
@@ -29,6 +24,8 @@ export default function SyncFilesScreen() {
   const [role, setRole] = useState<Role | null>(null);
   const [pending, setPending] = useState<PendingWork>({ documents: 0, ops: 0, capped: false });
   const [backups, setBackups] = useState<string[]>([]);
+  /** The copies this registration wrote, in write order: a delete is offered only among them (controller decision). */
+  const [written, setWritten] = useState<string[]>([]);
   const [message, setMessage] = useState<{ tone: 'info' | 'danger'; text: string } | null>(null);
   const [running, setRunning] = useState<Action | null>(null);
   const flight = useRef(createSingleFlight()).current;
@@ -37,6 +34,7 @@ export default function SyncFilesScreen() {
   async function refresh(): Promise<void> {
     setPending(await pendingWork(db));
     setBackups(await listBackups());
+    setWritten(await listSyncExports(db));
   }
 
   useEffect(() => {
@@ -65,18 +63,26 @@ export default function SyncFilesScreen() {
 
   /** The same call on every platform: the file's text to POST /api/sync/import-file, and the honest counts back. */
   async function importFile(): Promise<string> {
-    if (!app.tokens) return t('syncFiles.needsOnline');
+    // The manager that gives the token hears its refusal, even if a new sign-in replaces it meanwhile.
+    const tokens = app.tokens;
+    if (!tokens) return t('syncFiles.needsOnline');
     const picked = await pickSyncFile();
     if (!picked) return '';
-    const result = await api.importSyncFile(await app.tokens.getAccessToken(), picked.text);
-    const outcome = importResultMessage(result);
-    return t(outcome.key, outcome.params);
+    try {
+      const outcome = importResultMessage(await api.importSyncFile(await tokens.getAccessToken(), picked.text));
+      return t(outcome.key, outcome.params);
+    } catch (cause) {
+      // A refusal of this device itself (revoked, unknown, user disabled) reaches the token manager as from any other
+      // call, so the app reacts (A6, A7); a refusal of the file uses its own codes (source_*), which it ignores.
+      const key = importFailureKey(cause, tokens.handleApiError(cause));
+      throw key ? new SyncFileError(key) : cause;
+    }
   }
 
   async function remove(name: string): Promise<string> {
     const code = parseSyncFileName(name)?.deviceCode ?? '';
     if (!(await ask(t('syncFiles.deleteTitle'), t('syncFiles.deleteBody', { name, code }), t('syncFiles.delete')))) return '';
-    await deleteBackup(name);
+    await deleteBackup(db, name);
     return '';
   }
 
@@ -89,14 +95,21 @@ export default function SyncFilesScreen() {
 
       <Solid style={{ gap: 10 }}>
         <AppText variant="section">{t('syncFiles.exportTitle')}</AppText>
-        <AppText tone="muted">{pending.ops === 0 ? t('syncFiles.nothingPending') : t('syncFiles.exportBody', { documents: pending.documents, ops: pending.ops })}</AppText>
-        <Clay
-          variant="primary"
-          label={t('syncFiles.export')}
-          busy={running === 'export'}
-          disabled={busy && running !== 'export'}
-          onPress={() => void run('export', async () => t('syncFiles.exported', { count: await app.exportPendingWork() }))}
-        />
+        {pending.capped ? (
+          // More ops wait than one file holds, so an export could only fail (SyncFileTooLargeError): none is offered.
+          <Banner tone="warn" message={t('syncFiles.tooManyOps', { max: formatCount(EXPORT_OP_LIMIT) })} />
+        ) : (
+          <>
+            <AppText tone="muted">{pending.ops === 0 ? t('syncFiles.nothingPending') : t('syncFiles.exportBody', { documents: pending.documents, ops: pending.ops })}</AppText>
+            <Clay
+              variant="primary"
+              label={t('syncFiles.export')}
+              busy={running === 'export'}
+              disabled={busy && running !== 'export'}
+              onPress={() => void run('export', async () => t('syncFiles.exported', { count: await app.exportPendingWork() }))}
+            />
+          </>
+        )}
       </Solid>
 
       {BACKUPS_SUPPORTED ? (
@@ -106,15 +119,15 @@ export default function SyncFilesScreen() {
           {backups.length === 0 ? <AppText tone="muted">{t('syncFiles.noBackups')}</AppText> : null}
           {backups.map((name) => {
             const parsed = parseSyncFileName(name);
-            const at = parsed ? backupDate(parsed.at) : new Date(0);
+            const at = parsed ? syncFileTime(parsed.at) : new Date(0);
             const time = formatTime(at);
             return (
               <Row key={name} justify="space-between" wrap>
-                <AppText>{t('syncFiles.backup', { code: parsed?.deviceCode ?? '', date: formatShortDate(cairoToday(at)), time })}</AppText>
+                <AppText>{t('syncFiles.backup', { code: parsed?.deviceCode ?? '', date: formatDate(cairoToday(at)), time })}</AppText>
                 <Row gap={6}>
                   <Clay size="sm" label={t('syncFiles.share')} disabled={busy} onPress={() => void run('copy', async () => (await shareBackup(name), ''))} />
-                  {/* Review I1: only a copy that a newer copy of the same device code covers. */}
-                  {hasNewerCopy(backups, name) ? <Clay size="sm" variant="danger" label={t('syncFiles.delete')} disabled={busy} onPress={() => void run('copy', () => remove(name))} /> : null}
+                  {/* Controller decision: only a copy this registration wrote, with a later one of the same device code still kept. */}
+                  {hasNewerCopy(written, backups, name) ? <Clay size="sm" variant="danger" label={t('syncFiles.delete')} disabled={busy} onPress={() => void run('copy', () => remove(name))} /> : null}
                 </Row>
               </Row>
             );

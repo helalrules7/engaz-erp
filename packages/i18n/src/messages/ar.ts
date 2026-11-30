@@ -134,6 +134,9 @@ export const ar = {
   'syncFiles.unreadable': 'الملف ماتقريش من الجهاز. اختاره تاني.',
   'syncFiles.needsOnline': 'الاستيراد محتاج نت ودخول بالباسورد.',
   'syncFiles.failed': 'العملية ماتمتش: {reason}',
+  // sync files, fix round 1 (M1b Task 13 review)
+  'syncFiles.tooManyOps': 'فيه أكتر من {max} عملية مستنية رفع، وملف المزامنة الواحد مايشيلهمش كلهم. المزامنة بس هي اللي تقدر ترفعهم: وصّل الجهاز بالنت.',
+  'syncFiles.notOwnCopy': 'النسخة دي بتفضل على طول: المسح باليد بس لنسخة أقدم اتعملت من آخر مسح لبيانات الجهاز، ودي ممكن تكون الوحيدة اللي فيها شغلها.',
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof ar;

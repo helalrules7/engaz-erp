@@ -132,4 +132,7 @@ export const en: Record<MessageKey, string> = {
   'syncFiles.unreadable': 'The file could not be read on this device. Choose it again.',
   'syncFiles.needsOnline': 'Importing needs a connection and a password sign-in.',
   'syncFiles.failed': 'It did not work: {reason}',
+  // sync files, fix round 1 (M1b Task 13 review)
+  'syncFiles.tooManyOps': 'More than {max} operations are waiting to upload, and one sync file cannot hold them all. Only sync can upload them: connect this device to the internet.',
+  'syncFiles.notOwnCopy': 'This copy is kept for good: only an older copy made since the data on this device was last erased can be deleted, and this one may be the only one that holds its work.',
 };

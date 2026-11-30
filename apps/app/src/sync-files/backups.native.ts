@@ -1,7 +1,9 @@
+import type { AbstractPowerSyncDatabase } from '@powersync/common';
+import { listSyncExports } from '@engaz/data';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { SyncFileError } from './errors';
-import { hasNewerCopy, parseSyncFileName, planPrune } from './names';
+import { compareNewestFirst, hasNewerCopy, parseSyncFileName, planPrune } from './names';
 
 export const BACKUPS_SUPPORTED = true;
 
@@ -14,7 +16,7 @@ export async function listBackups(): Promise<string[]> {
     .list()
     .filter((entry): entry is File => entry instanceof File && parseSyncFileName(entry.name) !== null)
     .map((entry) => entry.name)
-    .sort((a, b) => (parseSyncFileName(b)?.at ?? '').localeCompare(parseSyncFileName(a)?.at ?? ''));
+    .sort(compareNewestFirst);
 }
 
 /**
@@ -28,15 +30,21 @@ export async function shareBackup(name: string): Promise<void> {
   await Sharing.shareAsync(file.uri, { mimeType: 'application/octet-stream', dialogTitle: name, UTI: 'public.data' });
 }
 
-/** Review I1: checked here too, not only by the screen: the newest copy of a device code is never deleted by hand. */
-export async function deleteBackup(name: string): Promise<void> {
-  if (parseSyncFileName(name) === null) throw new SyncFileError('syncFiles.notBackup');
-  if (!hasNewerCopy(await listBackups(), name)) throw new SyncFileError('syncFiles.lastOfDevice');
+/**
+ * Controller decision (Task 13 review): checked here too, not only by the screen, against the record of this
+ * registration's exports and the real directory. A copy it did not write is never deleted; neither is its newest one.
+ */
+export async function deleteBackup(db: AbstractPowerSyncDatabase, name: string): Promise<void> {
+  const present = await listBackups();
+  if (!present.includes(name)) throw new SyncFileError('syncFiles.notBackup');
+  const written = await listSyncExports(db);
+  if (!written.includes(name)) throw new SyncFileError('syncFiles.notOwnCopy');
+  if (!hasNewerCopy(written, present, name)) throw new SyncFileError('syncFiles.lastOfDevice');
   new File(Paths.document, name).delete();
 }
 
-export async function pruneBackups(currentDeviceCode: string): Promise<number> {
-  const doomed = planPrune(await listBackups(), currentDeviceCode);
+export async function pruneBackups(db: AbstractPowerSyncDatabase): Promise<number> {
+  const doomed = planPrune(await listSyncExports(db), await listBackups());
   for (const name of doomed) new File(Paths.document, name).delete();
   return doomed.length;
 }

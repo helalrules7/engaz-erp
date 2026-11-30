@@ -1,4 +1,5 @@
-import { ApiError, PendingWorkError, type AuthFailure } from '@engaz/data';
+import { ApiError, EXPORT_OP_LIMIT, PendingWorkError, SyncFileTooLargeError, type AuthFailure } from '@engaz/data';
+import { formatCount } from '@engaz/i18n';
 import { t } from '../i18n/runtime';
 import { SyncFileError } from '../sync-files/errors';
 
@@ -12,6 +13,8 @@ export function errorText(cause: unknown): string {
   if (cause instanceof PendingWorkError) return t('state.pendingWork', { count: cause.pending });
   // Review m9: an export that fails while the blocked screen or a wipe guard runs it shows its catalog text, not its key.
   if (cause instanceof SyncFileError) return t(cause.key);
+  // Fix round 1: more ops wait than one sync file holds; every export path (sync files, blocked screen, wipe guards) says so.
+  if (cause instanceof SyncFileTooLargeError) return t('syncFiles.tooManyOps', { max: formatCount(EXPORT_OP_LIMIT) });
   return cause instanceof Error ? cause.message : String(cause);
 }
 
