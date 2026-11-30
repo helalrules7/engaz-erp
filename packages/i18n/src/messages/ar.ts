@@ -360,6 +360,9 @@ export const ar = {
   'command.project': 'المشروع: {name}',
   'command.projectWord': 'مشروع',
   'command.none': 'مفيش أمر بالاسم ده',
+  // stale device (M1b Task 19)
+  'stale.title': 'الجهاز ده مااتزامنش من فترة',
+  'stale.body': 'آخر مزامنة {when}. فيه {count} مستند مستني رفع. وصّل الجهاز بالنت، أو صدّر ملف مزامنة وابعته للمحاسب. الشغل محفوظ على الجهاز.',
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof ar;

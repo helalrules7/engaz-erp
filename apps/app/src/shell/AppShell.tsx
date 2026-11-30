@@ -9,6 +9,7 @@ import { BottomTabs } from './BottomTabs';
 import { PaletteHost } from './CommandPalette';
 import { MobileHeader } from './MobileHeader';
 import { ShellProvider } from './ShellContext';
+import { StaleGate } from '../stale/StaleGate';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
@@ -58,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {desktop ? <Sidebar /> : null}
         <View style={{ flex: 1, minWidth: 0, gap: desktop ? 12 : 0 }}>
           {desktop ? <TopBar /> : <MobileHeader />}
-          <ScrollView contentContainerStyle={content}>{children}</ScrollView>
+          <ScrollView contentContainerStyle={content}><StaleGate>{children}</StaleGate></ScrollView>
         </View>
         {desktop ? null : <BottomTabs />}
       </View>
