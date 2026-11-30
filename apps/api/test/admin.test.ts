@@ -128,13 +128,16 @@ describe('users', () => {
     expect(row?.syncScope).toBe('treasury');
   });
 
-  it('disabling a user ends their sessions and blocks login', async () => {
+  it('disabling a user ends their sessions and blocks login; their next refresh says user_disabled and raises no theft alarm (review I2)', async () => {
     const company = await seedTestCompany(env.db, newId());
     const boss = await loginAs(env.app, company, 'owner', 'desktop');
     const keeper = await loginAs(env.app, company, 'storekeeper');
     expect((await call(boss, 'PATCH', `/api/admin/users/${company.users.storekeeper}`, { disabled: true })).statusCode).toBe(200);
     const refresh = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: keeper.refreshToken, deviceId: keeper.deviceId } });
-    expect(refresh.statusCode).toBe(401);
+    expect(refresh.statusCode).toBe(403);
+    expect(refresh.json()).toEqual({ error: 'user_disabled' });
+    const reuse = await env.db.select().from(auditLog).where(and(eq(auditLog.companyId, company.companyId), eq(auditLog.action, 'auth.refresh_reuse')));
+    expect(reuse).toEqual([]);
     await expect(loginAs(env.app, company, 'storekeeper')).rejects.toThrow('401');
   });
 

@@ -227,6 +227,10 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
     const device = await loadDevice(tx, session.deviceId);
     if (!device) return { kind: 'invalid' };
     if (device.revokedAt) return { kind: 'device_revoked', wipe: device.wipeRequested };
+    // Review I2: before the reuse checks. Disabling a user revokes all their sessions, so the token is revoked too; that is
+    // the admin's doing, not a second holder, and must neither log a false auth.refresh_reuse nor hide user_disabled.
+    const profile = await loadUserProfile(tx, session.userId);
+    if (!profile || profile.disabled) return { kind: 'user_disabled' };
     if (session.expiresAt <= now) return { kind: 'invalid' };
     if (session.revokedAt) {
       // A token revoked by a retry swap (or anything else) coming back means two holders: end the device's sessions (A3, review R-M2).
@@ -238,8 +242,6 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
       await revokeForReuse(tx, session, now);
       return { kind: 'invalid' };
     }
-    const profile = await loadUserProfile(tx, session.userId);
-    if (!profile || profile.disabled) return { kind: 'user_disabled' };
     const { sessionId, tokens } = await startSession(tx, cfg, profile, session.deviceId, now);
     await tx
       .update(refreshSessions)
