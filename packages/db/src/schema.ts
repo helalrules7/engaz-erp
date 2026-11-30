@@ -195,7 +195,10 @@ export const userCredentials = pgTable('user_credentials', {
   passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Review R1: why a refresh session ended. Only 'admin_disable' is no sign that someone else holds the token. */
+/**
+ * Review R1: why a refresh session ended. Only an 'admin_disable' token that was never rotated is no sign that someone
+ * else holds it; a rotated one coming back is still theft (A3).
+ */
 export type RefreshRevokeReason = 'reuse' | 'logout' | 'retry' | 'device_revoked' | 'admin_disable';
 
 export const refreshSessions = pgTable(
@@ -212,7 +215,7 @@ export const refreshSessions = pgTable(
     /** The session this one rotated into; a retry within 60 s swaps it while it is still unused (review I4). */
     replacedBy: uuid('replaced_by'),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
-    /** Review R1: why it ended. Only 'admin_disable' is no sign of a second holder; null for rows from before M1b. */
+    /** Review R1: why it ended. Only 'admin_disable' on a never-rotated token is no sign of a second holder; null for rows from before M1b. */
     revokedReason: text('revoked_reason').$type<RefreshRevokeReason>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

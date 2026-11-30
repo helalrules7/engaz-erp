@@ -12,7 +12,7 @@ interface CountedForms {
   plural: string;
   /** 11-99: ألفاً. */
   accusative: string;
-  /** 100+, or 11-99 when another noun follows: ألف. */
+  /** Last two digits 00, 01 or 02 from 100 up (100, 101, 200), or 11-99 when another noun follows: ألف. */
   genitive: string;
 }
 

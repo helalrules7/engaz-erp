@@ -11,7 +11,7 @@ import { HttpError } from '../errors';
 
 const idParams = z.object({ id: z.uuid() });
 const revokeBody = z.object({ wipe: z.boolean() });
-/** Spec 5.12 / decision 17: a device silent this long is flagged for the user and the accountant (the screen is M1b). */
+/** Spec 5.12 / decision 17: an active device silent this long shows as late on the owner's devices screen. */
 const STALE_AFTER_MS = STALE_DEVICE_DAYS * 86_400_000;
 
 export interface AdminDevice {
