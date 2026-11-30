@@ -55,7 +55,8 @@ export interface RecentVoucherRow {
   id: string;
   doc_number: string | null;
   status: string;
-  doc_date: string;
+  /** Null in a held row, like amount (payment_vouchers_complete_ck). */
+  doc_date: string | null;
   /** Review I2: null in a held row (ingest stores what the device sent; payment_vouchers_complete_ck allows it). */
   amount: string | null;
   memo: string | null;
@@ -84,7 +85,7 @@ export function companyIdentityFromRow(row: CompanyRow | null | undefined): Comp
   return {
     name: row?.name?.trim() || null,
     nameEn: row?.name_en?.trim() || null,
-    logoDataUrl: row?.logo_data_url ?? null,
+    logoDataUrl: row?.logo_data_url?.trim() || null,
     limitsConfigured: Boolean(row?.approval_limits_set_at),
   };
 }

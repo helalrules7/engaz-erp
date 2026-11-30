@@ -30,15 +30,20 @@ export function formatCount(value: number): string {
   return groupThousands(String(Math.trunc(Math.abs(value))));
 }
 
+/** U+2014, the same character as the common.dash catalog entry: a held voucher can have no date. */
+const MISSING = '—';
+
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** Spec 9.2: dd/mm/yyyy. Anything that is not YYYY-MM-DD is shown as it is (display code must never throw). */
-export function formatDate(iso: string): string {
+export function formatDate(iso: string | null | undefined): string {
+  if (iso == null) return MISSING;
   const match = ISO_DATE.exec(iso);
   return match ? `${match[3]}/${match[2]}/${match[1]}` : iso;
 }
 
-export function formatShortDate(iso: string): string {
+export function formatShortDate(iso: string | null | undefined): string {
+  if (iso == null) return MISSING;
   const match = ISO_DATE.exec(iso);
   return match ? `${match[3]}/${match[2]}` : iso;
 }

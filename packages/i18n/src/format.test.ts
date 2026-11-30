@@ -27,6 +27,10 @@ describe('dates and counts', () => {
     expect(formatDate('2026-11-29')).toBe('29/11/2026');
     expect(formatShortDate('2026-11-29')).toBe('29/11');
     expect(formatDate('not a date')).toBe('not a date');
+    expect(formatDate(null)).toBe('—');
+    expect(formatDate(undefined)).toBe('—');
+    expect(formatShortDate(null)).toBe('—');
+    expect(formatShortDate(undefined)).toBe('—');
   });
 
   it('writes the long date with the weekday and the Egyptian month names', () => {
