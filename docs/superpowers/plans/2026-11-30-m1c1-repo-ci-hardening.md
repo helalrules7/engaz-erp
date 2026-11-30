@@ -1,0 +1,7433 @@
+# M1c-1: الريبو والـ CI والتقوية (Repo, CI and Hardening) Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** كل حاجة في M1c تتعمل جوه الريبو من غير ما نلمس السيرفر ولا أي حساب برا: أدوات الريبو (`nodeLinker` وeslint و`noUncheckedIndexedAccess` وتنضيف تبعيات القالب)، وتقوية أدوار Postgres وRLS والـ API، وتنضيف جلسات الـ refresh، وتجهيز تغيير المفتاح الرئيسي، واستيراد ملف من جهاز السيرفر نسيه بعد restore، وقرار مفتاح SQLCipher و`allowBackup` وkeychain الـ iOS، وElectron بـ TypeScript ومتقوّي ومفتاحه في `safeStorage`، وstack السيرفر كامل (صور مثبتة بالـ digest، وpgBackRest، وUptime Kuma) بيتجرب على Docker محلي، وفحوصات التسليم بتاعة M1b (ومعاها C1 وقاعدة الشغل المحلي) متسجلة في الريبو، وCI على GitHub Actions أخضر.
+
+**Architecture:** شغل M1c اتقسم على خطتين لأنه أكبر من 22 task. **الخطة دي (M1c-1)** كلها شغل ريبو: كود واختبارات وإعدادات وسكريبتات، ومفيش فيها أي أمر على السيرفر؛ الخطوة الوحيدة اللي بره الريبو هي إعداد متغير واحد في GitHub في آخر Task 17، ومتعلّمة نقطة توقف للمالك. **الخطة التانية** `docs/superpowers/plans/2026-11-30-m1c2-deploy-packaging.md` (M1c-2) فيها تغليف Electron والتحديث الأوتوماتيك وEAS، وأدوات التشغيل، وكل خطوات السيرفر والحسابات (كل واحدة نقطة توقف للمالك)، وبتبدأ بعد ما M1c-1 يخلص. stack السيرفر الجديد (`infra/server/`) بيشتغل بنفس الملفات في 3 أماكن: على جهاز المطوّر (`smoke.sh local`)، وفي CI (`smoke.sh ci`)، وعلى السيرفر (M1c-2). الـ API بيدخل Postgres بدور `engaz_api` اللي مابيملكش ولا جدول، وPowerSync بدور `engaz_powersync` (REPLICATION + BYPASSRLS + قراية بس)، والـ migrations بس اللي بتشتغل بصاحب الداتابيز. الـ CI بيشتغل على `push` بس، من غير أي سر، وبيبني stack السيرفر نفسه ويشغّل عليه converge وفحوصات الويب والديسكتوب واختبار الباك أب والاسترجاع.
+
+**Tech Stack:** Node 26، pnpm 12.23.0، Turborepo 2.11، TypeScript 7.0.2 (التطبيق و`@engaz/eslint-config` على ~6.0.3)، Vitest 5.1.2، ESLint 10.16.0 + typescript-eslint 8.74.0 + eslint-plugin-react-hooks 7.1.1، Fastify 5.12 + Drizzle 0.45.4، Testcontainers 12.2.2، PostgreSQL 18 + pgBackRest (من مستودع PGDG جوه صورة postgres)، PowerSync 1.29.1 (digest)، Uptime Kuma 2.5.12 (digest)، esbuild 0.28.2، Electron 45.5.0، Expo SDK 58، Playwright 1.65.1، Maestro 2.13، GitHub Actions.
+
+**Spec:** `docs/superpowers/specs/2026-11-29-contracting-erp-design.md` (الأقسام 4.3 و5.12 و8.4 و10 و11) · **Roadmap:** `docs/superpowers/plans/2026-11-29-roadmap.md` (مهام M1 رقم 1 و10، وصف M1c) · **تقرير M0:** `docs/superpowers/spikes/2026-11-29-m0-report.md` · **المؤجلات:** `.superpowers/sdd/progress.md` و`m1a-final-review.md` و`m1a-carry-forward.md` و`m1b-carry-forward.md` و`m1b-final-review.md` (محلية، مش في git) · **قرارات المالك:** `.superpowers/sdd/m1a-decisions.md` و`m1b-decisions.md` و`m1c-decisions.md` (محلية)
+
+**الفرع:** `m1c1-repo-ci-hardening` من `master` (`f0c78e0` أو أحدث). commit بعد كل task، و`git push` بعد كل task.
+
+## Global Constraints
+
+- TypeScript `strict` في كل الـ packages، وممنوع `any` في كود الإنتاج.
+- قواعد M1a وM1b كلها سارية: الفلوس بـ decimal.js بس؛ المستند المترحّل مابيتعدلش؛ السيرفر مابيرفضش بيانات جهاز (بيخزن ويحجز ويرد 2xx، والـ 5xx للأعطال المؤقتة بس)؛ كل جدول عليه `company_id` وRLS، وكل استعلام للـ API على بيانات شركة جوه `withTenant(db, companyId, fn)`، والبحث قبل ما نعرف الشركة بالدوال الـ SECURITY DEFINER بس.
+- **الشغل المحلي مابيضيعش أبداً** (قاعدة ملزمة من أحمد): قبل أي مسح محلي الجهاز بيعدّ طابور الرفع، ولو فيه شغل بيطلب تصدير ملف مزامنة وموافقة صريحة بعد التصدير. الاستثناء الوحيد "إلغاء ومسح" من صاحب الشركة (A6). الجلسة اللي خلصت مابتمسحش حاجة: المزامنة بس اللي بتستنى دخول بالباسورد، وبعده نفس الجهاز بيرفع طابوره. أي تغيير في المفاتيح أو شكل الداتابيز لازم يفتح الداتابيز الموجودة زي ما هي (مفيش rekey ولا مسح لداتا موجودة).
+- الأدوات: Node 26 (`.nvmrc` = `26`)، pnpm `12.23.0` وإعداداته في `pnpm-workspace.yaml` (`allowBuilds` و`nodeLinker`)، وأي تبعية native لازم ياخد سطر `allowBuilds` في نفس الـ commit. قبل أي تبعية جديدة: `npm view <pkg>@<version> version engines`. النسخ دي اتشافت في 2026-11-30: `eslint@10.16.0`، `@eslint/js@10.0.1`، `typescript-eslint@8.74.0` (بيطلب `typescript <6.1.0`، عشان كده جوه `tools/eslint-config` بـ `typescript@~6.0.3`)، `eslint-plugin-react-hooks@7.1.1`، `globals@17.14.0`، `esbuild@0.28.2`، `playwright@1.65.1`، `electron@45.5.0`.
+- الصور مثبتة بالـ digest: `node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9`، و`postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` (18.7)، و`journeyapps/powersync-service:1.29.1@sha256:4c6c2c4312e7339206dfbc5cc385ae2a6e29e2908fa0b2a2d669f07f3c959635`، و`louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a`. الـ GitHub Actions مثبتة بالـ commit SHA: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1)، `actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1` (v7.1.0)، `pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115` (v6.1.1)، `actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9` (v7.0.2).
+- **الريبو PUBLIC:** ممنوع أي قيمة خاصة بالسيرفر (IP، مسار مفتاح SSH، مستخدم لوحة التحكم، مسارات home أو الباك أب، أسماء مواقع تانية، نظام السيرفر ونسخته، اسم منتج لوحة التحكم) وممنوع أي سر. M1c-1 مابيتصلش بالسيرفر خالص. ممنوع طباعة أي سر أو لصقه في أمر: كل فحص بيقرا القيم من البيئة (`set -a; . infra/dev/.env; set +a`)، وسكريبت `infra/server/make-env.sh` بيكتب الأسرار في ملفات بصلاحية 600 ومابيطبعش غير أسامي المفاتيح. ممنوع commit لـ `.env` أو `SERVER.md` أو أي ملف `.env.*` غير `.env.example`.
+- **فحص الريبو public** قبل كل commit فيه docs أو infra أو CI (بيقرا قايمة الكلمات المحلية، ومابيكتبش أي كلمة منها):
+  ```bash
+  WORDS=.superpowers/public-scan-words.txt
+  test -s "$WORDS" || { echo "missing $WORDS: ask the controller for it"; exit 1; }
+  git grep -niE "$(paste -sd'|' "$WORDS")" -- . ':!pnpm-lock.yaml'
+  git grep -hoE '([0-9]{1,3}\.){3}[0-9]{1,3}' -- docs | sort -u
+  ```
+  الأول مابيطلّعش حاجة، والتاني مابيطلّعش غير `0.0.0.0` و`10.0.2.2` و`127.0.0.1`. **تنبيه:** اسم runner الـ Linux القياسي بتاع GitHub فيه كلمة من القايمة، فمابيتكتبش في أي ملف: الـ workflow بياخده من متغير الريبو `vars.ENGAZ_LINUX_RUNNER` (قرار C6).
+- **ممنوع أي نافذة على شاشة أحمد:** Playwright headless (Chromium)، وElectron مستخبي (`ENGAZ_DESKTOP_HIDDEN=1`، والـ seams دي بتشتغل بس لو التطبيق مش متسطب، T20-m3)، وAndroid على الـ emulator الـ headless `engaz-test` بس، على بورت صريح فاضي (`ENGAZ_EMULATOR_PORT`، الافتراضي `5556`، يعني `emulator-5556`). فيه emulator لمشروع تاني ممكن يكون شغال على `emulator-5554`: ممنوع أي أمر عليه، وكل أمر `adb` لازم فيه `-s "$ENGAZ_ANDROID_SERIAL"`. ممنوع موبايل أحمد. ممنوع iOS simulator (بيفتح نافذة). ممنوع Wine على macOS (ممكن يفتح نوافذ): ملف التسطيب بيتبني على runner ويندوز في CI (M1c-2).
+- **CI على ريبو public:** الـ workflows بتشتغل على `push` و`workflow_dispatch` بس، من غير `pull_request` ولا `pull_request_target`، ومن غير أي secret، و`permissions: contents: read`. fork PRs مابتشغلش أي workflow (قرار C6).
+- **الأدوار في Postgres:** `engaz_app` دور group (NOLOGIN NOBYPASSRLS، مابيملكش حاجة). الـ API على السيرفر بيدخل بـ `engaz_api` (LOGIN، عضو في `engaz_app`، مابيملكش حاجة، NOBYPASSRLS). PowerSync بيدخل بـ `engaz_powersync` (LOGIN REPLICATION BYPASSRLS، SELECT بس). الـ migrations والـ seed بس بصاحب الداتابيز. dev وTestcontainers بيفضلوا بالـ superuser.
+- **نصوص الواجهة:** كل نص ظاهر بيعدّي على `t()` من `@engaz/i18n`، والقاموس العربي (العامية المصرية) هو الأصل والإنجليزي بنفس المفاتيح. ده كمان لرسايل الـ dialog في Electron (Task 12، بالعربي وبعدين الإنجليزي). RTL بالـ logical properties، والألوان من `useTheme()` بس.
+- اختبارات الـ API والـ DB على Postgres حقيقي (Testcontainers). الـ vitest بتاع التطبيق للملفات الصافية بس (من غير react-native).
+- قرارات مش هنرجعلها: الـ offline كامل، Expo Universal واحد، PowerSync (قرار M0)، الشكل الهجين الكهرماني، العربي أساسي، السيرفر الحالي ورا nginx بتاع لوحة التحكم وCloudflare، والسيرفر مشترك مع مواقع تانية.
+- **برا M1c-1** (في M1c-2): أي أمر على السيرفر، وتدوير المفاتيح على staging، وnginx، وتغليف Electron (ملف التسطيب والتحديث الأوتوماتيك)، وEAS Build وTestFlight، وأي حساب Expo أو Apple.
+
+## File Structure
+
+| المسار | المسؤولية | Task |
+|---|---|---|
+| `pnpm-workspace.yaml`، `.npmrc` (يتمسح)، `package.json`، `apps/app/package.json`، `apps/app/tsconfig.json` | `nodeLinker` صريح، و`engines`، وتبعيات القالب، و`noUncheckedIndexedAccess` | 1 |
+| `tools/eslint-config/*`، `eslint.config.mjs` | ESLint للريبو كله (`pnpm lint`) | 2 |
+| `packages/db/src/schema.ts`، `src/tenant.ts`، `migrations/0009..0010`، `sql/server-roles.sql`، `test/roles.test.ts`، `test/migrations.test.ts` | تثبيت `engaz_app`، وأدوار السيرفر، و`withAppRole` بينضّف الشركة، وقيد `approval_limit`، واختبارات T4 | 3 |
+| `apps/api/src/app.ts`، `config.ts`، `errors.ts`، `devices.ts`، `routes/admin-devices.ts`، `routes/device-health.ts` | CORS بقايمة، وأكواد خطأ عامة، و`__proto__`، وlogs من غير بيانات، و`/api/ready`، و`isSilent` | 4 |
+| `packages/db/migrations/0011`، `apps/api/src/maintenance.ts`، `src/server.ts` | تنضيف `refresh_sessions` كل ساعة | 5 |
+| `apps/api/src/auth/sessions.ts`، `routes/auth.ts`، `routes/sync-import.ts`، `packages/data/src/api-client.ts`، `apps/app/src/state/escrow.ts`، `src/db/key*.ts`، `AppProvider.tsx` | تغيير المفتاح الرئيسي: المفتاح القديم للاستيراد وللـ escrow، وإعادة تغليف نسخة الـ escrow | 6 |
+| `packages/domain/src/quarantine.ts`، `apps/api/src/ingest/*`، `routes/sync-import.ts` | ملف من جهاز السيرفر مابقاش يعرفه بيتحجز `device_unknown` | 7 |
+| `apps/api/scripts/bootstrap-company.ts`، `tools/admin/*` | أول شركة وصاحبها على سيرفر، ومستخدمين ومشروعات وخزائن الديمو من الـ admin API | 8 |
+| `packages/i18n/src/translate.ts`، `packages/ui/src/tokens.ts`، `color.ts`، `apps/app/src/state/sync-block.ts`، `stale/StaleGate.tsx`، `shell/SyncBlockBanner.tsx`، `theme/AppTheme.tsx`، `packages/data/src/device.ts` | باقي ملاحظات M1b: `t()` مابيقعش، والتباين، والحجب حسب نوعه، والتنبيه مع الحجب، ونص الجهاز اللي ماتسجلش | 9 |
+| `apps/app/src/state/wipe-flow.ts`، `clear-for-wipe.ts`، `AppProvider.tsx` | قرارات المسح في ملف صافي مختبَر (I2)، وT11-m6 وT11-m7 | 10 |
+| `apps/app/src/db/key-format.ts`، `key.ts`، `key.native.ts`، `key.web.ts`، `AppProvider.tsx`، `app.json` | raw key للداتابيز الجديدة، و`allowBackup: false`، وkeychain الـ iOS، ومسح ملف الداتابيز القديم | 11 |
+| `apps/desktop/src/*`، `scripts/build.ts` | Electron بـ TypeScript ومتقوّي | 12 |
+| `apps/desktop/src/key-store.ts`، `backups.ts`، `ipc*.ts`، `preload.ts`، `apps/app/src/db/key.browser.ts`، `key.desktop.ts`، `desktop-bridge.ts`، `vault-choice.ts`، `sync-files/copy.web.ts` | مفتاح الديسكتوب في `safeStorage`، ونسخة ملف المزامنة على الديسكتوب ملف حقيقي | 13 |
+| `infra/server/*` (كان `infra/staging/`)، `apps/api/scripts/bundle.mjs`، `infra/dev/docker-compose.yaml`، `tools/ops/*` | stack السيرفر: صورة API صغيرة، وdigests، وhealthchecks، وحدود، وpgBackRest، وUptime Kuma، و`make-env.sh`، و`smoke.sh` | 14 |
+| `e2e/*` (ويب وديسكتوب) | فحوصات التسليم في الريبو: الأدوار الستة، وC1، والخروج بشغل معلّق | 15 |
+| `e2e/android/*`، `apps/app/app/vouchers.tsx` (testIDs) | Android على emulator صريح: الأدوار الستة، والاستيراد، وC1، والداتابيز القديمة | 16 |
+| `.github/workflows/ci.yml` | الـ CI | 17 |
+
+## قرارات مفترضة محتاجة تأكيد
+
+المخطط مابيحسمش الحاجات دي. كل صف فيه افتراض والكود مكتوب عليه، والصفوف نفسها في M1c-2. **لو أحمد غيّر حاجة، الـ task المذكور بيتعدل قبل ما يبدأ.**
+
+| # | الموضوع | الافتراض (المقترح) | البدائل والسبب | Task |
+|---|---|---|---|---|
+| C1 | الديمو الأول للشركة | **على staging نفسه (`fin.ahmedhelal.dev`) بعد تقويته وبالباك أب، في شركة ديمو منفصلة عن شركة التطوير.** نسخة production منفصلة بداتابيز جديدة قبل التشغيل الفعلي (M7)، وداتا الديمو بتتساب | نسخة production دلوقتي بتضاعف الذاكرة على سيرفر مشترك (Postgres مرتين وPowerSync وAPI)، والديمو مافيهوش داتا حقيقية. نفس ملفات `infra/server/` بتشتغل لـ production بـ `.env` تاني واسم مشروع تاني | M1c-2 |
+| C2 | فين التحديث الأوتوماتيك للديسكتوب | **على السيرفر: `https://fin.ahmedhelal.dev/desktop/` (generic provider)، والملفات بيرفعها المالك** | GitHub Releases على الريبو public: محتاج token في CI وبيربط التوزيع بحساب أحمد على GitHub. السيرفر بيخلي التوزيع تحت دومين الشركة ومن غير أي secret في CI | M1c-2 |
+| C3 | مفتاح SQLCipher: raw key ولا passphrase | **raw key (`x'<hex>'`) لأي داتابيز تتعمل من M1c ورايح، والداتابيز اللي اتعملت قبل كده بتفضل passphrase (علامة لكل مفتاح في SecureStore)، من غير rekey** | الـ passphrase بيشغّل PBKDF2 (256,000 لفة) مع كل اتصال بيفتح، وده بطء في أول فتحة على موبايلات المواقع الضعيفة، والمفتاح أصلاً 32 بايت عشوائي من الـ keychain. الـ rekey لكل داتابيز موجودة مخاطرة على الشغل المحلي من غير مكسب | 11 |
+| C4 | توقيع ملف تسطيب ويندوز | **من غير توقيع للديمو والتجربة** (ويندوز بيطلّع تحذير SmartScreen: "More info" ثم "Run anyway")، وشهادة توقيع باسم الشركة قبل التشغيل الفعلي | التوقيع محتاج شهادة مدفوعة باسم الشركة، والشركة لسه بتعمل D-U-N-S | M1c-2 |
+| C5 | توزيع Android للتجربة | **ملف APK مباشر على السيرفر (`/android/`) من EAS (internal، `buildType: apk`)**، وPlay internal testing قبل التشغيل الفعلي بحساب الشركة | Play محتاج حساب Play Console باسم الشركة وصفحة تطبيق ومراجعة | M1c-2 |
+| C6 | نطاق الـ CI على الريبو public | **`push` على أي فرع في الريبو ده و`workflow_dispatch` بس؛ من غير `pull_request`، ومن غير أي secret؛ اسم runner الـ Linux في متغير الريبو `ENGAZ_LINUX_RUNNER`؛ ملف تسطيب ويندوز بالتشغيل اليدوي بس** | تشغيل PRs من forks على ريبو public بيفتح باب لاستهلاك الـ runners من غير مكسب (مفيش مساهمين من بره). اسم الـ runner القياسي فيه كلمة من قايمة الفحص، فمابيتكتبش في الريبو | 17 |
+| C7 | فين بيتبني ملف تسطيب ويندوز | **runner ويندوز في GitHub Actions (من غير Wine)، والويب بيتبني على runner الـ Linux ويتنقل artifact** | المخطط قال "electron-builder + Wine"؛ Wine على ماك ممكن يفتح نوافذ على شاشة أحمد، وصورة Docker بـ Wine بطيئة على ماك ARM. النتيجة نفس ملف NSIS | M1c-2 |
+| C8 | الباك أب "على مكان تاني" | **pgBackRest على repo1 محلي (`<backup-dir>`) وrepo2 على bucket متوافق مع S3 (المقترح Cloudflare R2، الدومين عليه أصلاً)، الاتنين متشفّرين** | من غير repo2 الباك أب على نفس السيرفر، والمخطط (11) بيطلب مكان تاني. لو المالك أجّل الـ bucket، repo1 بيكفي لشرط تسليم M1c والـ repo2 بيتضاف قبل التشغيل الفعلي | 14 (الملفات)، M1c-2 |
+| C9 | مفتاح `__proto__` في JSON (M1a T12) | **يتشال والطلب يكمل** (`onProtoPoisoning: 'remove'`)، فعملية بايظة من عميل بايظ بتتحجز لوحدها بدل ما الدفعة كلها ترجع 400 للأبد | 400 (الافتراضي): الجهاز يفضل يعيد نفس الدفعة من غير ما حد يشوف ليه | 4 |
+| C10 | هوية تطبيق التجربة | **`com.engaz.erp` واسم "إنجاز" على حساب Apple الفردي بتاع أحمد (TestFlight)، وبيتنقل لحساب الشركة بـ App Transfer قبل التشغيل الفعلي (قرار M1c)؛ نسخ التطوير بتفضل `com.engaz.erp.dev`** | لو اسم "إنجاز" محجوز في App Store Connect، اسم السجل "ENGAZ ERP" والاسم على الموبايل يفضل "إنجاز" | M1c-2 |
+| C11 | تنبيهات Uptime Kuma | **Telegram bot لأحمد** | الإيميل محتاج SMTP وأسرار زيادة | M1c-2 |
+| C12 | جهاز عمل تسجيل خروج offline (M1a M10) | **مابيتلغاش أوتوماتيك:** بيظهر متأخر بعد 7 أيام، والـ job بيمسح جلساته المنتهية بس | الإلغاء الأوتوماتيك بيكسر "الجلسة اللي خلصت مابتمسحش حاجة": جهاز موقع offline أكتر من 30 يوم لازم يرجع بنفس الجهاز ويرفع طابوره | 5 |
+| C13 | keychain الـ iOS | **`WHEN_UNLOCKED_THIS_DEVICE_ONLY`**: المفتاح مابيخرجش في باك أب iCloud ولا لجهاز تاني | `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` لو احتجنا مزامنة في الخلفية والموبايل مقفول (مش موجودة) | 11 |
+| C14 | `android.allowBackup` | **`false`**: باك أب أندرويد كان هيرجّع داتابيز من غير مفتاحها (المفتاح في Keystore) | الاستبعاد الجزئي بقواعد backup بيتنسى مع كل ملف جديد | 11 |
+| C15 | تتبع الأخطاء (المخطط 11) | **يتأجل لـ M2** | محتاج قرار يا إما نستخدم الأداة الموجودة على السيرفر (التفاصيل في `SERVER.md`) يا إما واحدة جديدة، وSDK في التطبيق والسيرفر | — |
+
+---
+### Task 1: الأدوات: `nodeLinker` صريح و`engines` وتبعيات القالب و`noUncheckedIndexedAccess`
+
+**Files:**
+- Delete: `.npmrc`
+- Modify: `pnpm-workspace.yaml`، `package.json`، `apps/app/package.json`، `apps/app/tsconfig.json`، `pnpm-lock.yaml` (بيتولد)
+
+**Interfaces:**
+- Consumes: الريبو على `f0c78e0`.
+- Produces: `pnpm-workspace.yaml` فيه `nodeLinker: isolated` (pnpm 12 كان بيتجاهل سطر `.npmrc`، والريبو فعلياً isolated من M0)؛ `engines.node` في الجذر؛ `apps/app` من غير `@expo/ui` و`expo-glass-effect` و`expo-image` و`expo-symbols` و`expo-web-browser` و`react-native-reanimated` و`react-native-worklets` (مفيش ولا import ليهم، اتفحص بـ `git grep` وقت كتابة الخطة) ومن غير سكريبت `lint` بتاع القالب (Task 2 بيعمل `pnpm lint` من الجذر)؛ والـ tsconfig بتاع التطبيق فيه `noUncheckedIndexedAccess` (اتجرب وقت كتابة الخطة: `tsc --noEmit --noUncheckedIndexedAccess` على `f0c78e0` طلّع صفر أخطاء).
+
+- [ ] **Step 1: اعمل الفرع**
+
+Run:
+```bash
+git switch master && git pull --ff-only && git switch -c m1c1-repo-ci-hardening
+```
+Expected: `Switched to a new branch 'm1c1-repo-ci-hardening'`.
+
+- [ ] **Step 2: الفحص الفاشل**
+
+Run:
+```bash
+test ! -e .npmrc \
+  && grep -qx 'nodeLinker: isolated' pnpm-workspace.yaml \
+  && node -e "const p=require('./package.json');if(!p.engines||!p.engines.node)process.exit(1)" \
+  && node -e "const p=require('./apps/app/package.json');const bad=['@expo/ui','expo-glass-effect','expo-image','expo-symbols','expo-web-browser','react-native-reanimated','react-native-worklets'].filter((d)=>p.dependencies[d]);if(bad.length||p.scripts.lint){console.error('still there:',bad.join(' '),p.scripts.lint||'');process.exit(1)}" \
+  && grep -q '"noUncheckedIndexedAccess": true' apps/app/tsconfig.json \
+  && echo PASS || echo FAIL
+```
+Expected: `FAIL`.
+
+- [ ] **Step 3: غيّر الإعدادات**
+
+```bash
+git rm .npmrc
+pnpm --filter @engaz/app remove @expo/ui expo-glass-effect expo-image expo-symbols expo-web-browser react-native-reanimated react-native-worklets
+```
+
+`pnpm-workspace.yaml` (الملف كله):
+```yaml
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "tools/*"
+# pnpm 12 reads its settings here. The old .npmrc line (node-linker=hoisted) was ignored, so the repo always ran isolated.
+nodeLinker: isolated
+allowBuilds:
+  argon2: true
+  better-sqlite3: true
+  electron: true
+  esbuild: true
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
+```
+
+`package.json` (الملف كله):
+```json
+{
+  "name": "engaz",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "stack:up": "docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env up -d",
+    "stack:down": "docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env down",
+    "stack:logs": "docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env logs -f powersync"
+  },
+  "op-sqlite": {
+    "sqlcipher": true
+  },
+  "packageManager": "pnpm@12.23.0+sha512.02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975",
+  "devDependencies": {
+    "turbo": "^2.11.13",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
+```
+
+في `apps/app/package.json` امسح السطر ده من `scripts` بس:
+```json
+    "lint": "expo lint",
+```
+
+`apps/app/tsconfig.json` (الملف كله):
+```json
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "paths": {
+      "@/*": ["./src/*"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "react-native": ["./node_modules/react-native/types_generated/index.d.ts"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "vitest.config.mts", ".expo/types/**/*.ts", "expo-env.d.ts"]
+}
+```
+
+- [ ] **Step 4: شغّل الفحص والاختبارات وبناء الويب**
+
+Run:
+```bash
+# the same one-liner as Step 2
+pnpm install --frozen-lockfile
+pnpm test && pnpm typecheck
+pnpm --filter @engaz/app exec expo install --check
+pnpm --filter @engaz/app export:web
+```
+Expected: الفحص `PASS`. `pnpm install` مابيغيّرش حاجة. turbo كله `successful` بنفس أعداد `f0c78e0` (domain 117، i18n 86، ui 12، db 11، sync 12، api 259، data 117، desktop 17، app 89)، وtypecheck من غير أخطاء. `expo install --check` بيقول إن التبعيات متوافقة مع SDK 58. `apps/app/dist/index.html` اتبنى (Metro مابيلاقيش import لأي تبعية اتشالت). البناء الـ native بيتجرب في Task 16.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A .npmrc pnpm-workspace.yaml package.json apps/app/package.json apps/app/tsconfig.json pnpm-lock.yaml
+git commit -m "chore: explicit isolated linker, node engines, no unused template native deps, noUncheckedIndexedAccess in the app"
+git push -u origin m1c1-repo-ci-hardening
+```
+
+---
+
+### Task 2: ESLint للريبو كله (`pnpm lint`)
+
+**Files:**
+- Create: `tools/eslint-config/package.json`، `tools/eslint-config/index.mjs`، `eslint.config.mjs`
+- Modify: `package.json`، `apps/app/app/devices.tsx`، `apps/app/app/sync-files.tsx`، `apps/app/src/state/AppProvider.tsx`
+
+**Interfaces:**
+- Consumes: Task 1.
+- Produces: `pnpm lint` من الجذر = `eslint --max-warnings=0 .` (الـ CI بيشغّله في Task 17). القواعد: `@eslint/js` recommended + `typescript-eslint` recommended (من غير type information) + `react-hooks/rules-of-hooks` و`exhaustive-deps` على `apps/app` و`packages/ui`. اتجربت وقت كتابة الخطة على `f0c78e0` (نسخة مؤقتة في الـ scratchpad): 300 ملف، و5 ملاحظات بس: `no-require-imports` على صور `require('../../assets/images/icon.png')` في `GateLayout.tsx:7` و`CompanyBrand.tsx:7` (طريقة React Native للصور، فالقاعدة بتسمح بـ `.png`)، و3 `exhaustive-deps` مقصودة (تحت).
+- `typescript-eslint` 8.74.0 بيطلب `typescript <6.1.0`، والجذر على 7.0.2، عشان كده الإعداد في حزمة `@engaz/eslint-config` ليها `typescript@~6.0.3`، وpnpm بيحل الـ peer منها.
+
+- [ ] **Step 1: اكتب الإعداد**
+
+`tools/eslint-config/package.json`:
+```json
+{
+  "name": "@engaz/eslint-config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "dependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.14.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}
+```
+
+`tools/eslint-config/index.mjs`:
+```js
+import js from '@eslint/js';
+import { defineConfig, globalIgnores } from 'eslint/config';
+import reactHooks from 'eslint-plugin-react-hooks';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+
+/** The one ESLint setup of the repo (spec 10: lint in CI). No type information: fast, and the typecheck covers types. */
+export default defineConfig([
+  globalIgnores([
+    '**/node_modules/**',
+    '**/dist/**',
+    '**/.expo/**',
+    '**/.turbo/**',
+    'apps/app/public/**',
+    'apps/app/ios/**',
+    'apps/app/android/**',
+    'apps/desktop/release/**',
+    'e2e/out/**',
+    'packages/db/migrations/**',
+    '**/*.d.ts',
+  ]),
+  js.configs.recommended,
+  tseslint.configs.recommended,
+  {
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none', destructuredArrayIgnorePattern: '^_' }],
+      // React Native loads bundled images with require(); nothing else may.
+      '@typescript-eslint/no-require-imports': ['error', { allow: ['\\.png$'] }],
+      'no-empty': ['error', { allowEmptyCatch: true }],
+    },
+  },
+  {
+    files: ['apps/app/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}'],
+    plugins: { 'react-hooks': reactHooks },
+    rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'warn' },
+  },
+  {
+    files: ['**/*.cjs', 'apps/app/metro.config.js', 'apps/app/babel.config.js'],
+    languageOptions: { sourceType: 'commonjs', globals: globals.node },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+]);
+```
+
+`eslint.config.mjs`:
+```js
+export { default } from '@engaz/eslint-config';
+```
+
+`package.json` (الملف كله):
+```json
+{
+  "name": "engaz",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "lint": "eslint --max-warnings=0 .",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "stack:up": "docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env up -d",
+    "stack:down": "docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env down",
+    "stack:logs": "docker compose -f infra/dev/docker-compose.yaml --env-file infra/dev/.env logs -f powersync"
+  },
+  "op-sqlite": {
+    "sqlcipher": true
+  },
+  "packageManager": "pnpm@12.23.0+sha512.02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975",
+  "devDependencies": {
+    "@engaz/eslint-config": "workspace:*",
+    "eslint": "10.16.0",
+    "turbo": "^2.11.13",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
+```
+
+Run: `pnpm install`
+Expected: الـ lockfile بيتحدّث، ومفيش تحذير peer لـ `typescript-eslint` (الـ peer `typescript` اتحل لـ 6.0.3 من `@engaz/eslint-config`). اتأكد: `pnpm why -r typescript | grep -c '6.0.3'` أكبر من صفر.
+
+- [ ] **Step 2: اتأكد إن الـ lint بيمسك غلطة (الاختبار الفاشل)**
+
+Run:
+```bash
+printf 'export const unusedProbe = () => { const notUsed = 1; };\n' > packages/domain/src/lint-probe.ts
+pnpm lint; echo "exit=$?"
+rm packages/domain/src/lint-probe.ts
+```
+Expected: `packages/domain/src/lint-probe.ts` فيه `'notUsed' is assigned a value but never used  @typescript-eslint/no-unused-vars`، و`exit=1`. (ومعاه 3 تحذيرات `exhaustive-deps` اللي Step 3 بيقفلها.)
+
+- [ ] **Step 3: اقفل الـ 3 تحذيرات المقصودة بسببها**
+
+في `apps/app/app/devices.tsx` بدّل:
+```tsx
+  useEffect(() => {
+    if (isOwner) load().catch((cause: unknown) => setMessage(errorText(cause)));
+  }, [app.tokens, isOwner]);
+```
+بـ:
+```tsx
+  useEffect(() => {
+    if (isOwner) load().catch((cause: unknown) => setMessage(errorText(cause)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load() reads app.tokens itself: reload when the token manager or the role changes, not on every render.
+  }, [app.tokens, isOwner]);
+```
+
+في `apps/app/app/sync-files.tsx` بدّل:
+```tsx
+    refresh().catch(() => undefined);
+  }, [db]);
+```
+بـ:
+```tsx
+    refresh().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh() reads db: load once per database, not on every render.
+  }, [db]);
+```
+
+في `apps/app/src/state/AppProvider.tsx` بدّل:
+```tsx
+    booted.current = true;
+    void boot();
+  }, []);
+```
+بـ:
+```tsx
+    booted.current = true;
+    void boot();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one boot per app start (the booted guard); boot must not rerun on a render.
+  }, []);
+```
+
+- [ ] **Step 4: شغّل الـ lint والاختبارات**
+
+Run: `pnpm lint && pnpm test && pnpm typecheck`
+Expected: `pnpm lint` من غير ولا سطر ومن غير تحذيرات (exit 0). الاختبارات والـ typecheck زي Task 1.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add tools/eslint-config eslint.config.mjs package.json pnpm-lock.yaml apps/app/app/devices.tsx apps/app/app/sync-files.tsx apps/app/src/state/AppProvider.tsx
+git commit -m "chore: eslint for the whole repo (pnpm lint), zero warnings"
+git push
+```
+
+---
+
+### Task 3: أدوار Postgres وRLS: تثبيت `engaz_app`، وأدوار السيرفر، واختبارات T4
+
+**Files:**
+- Modify: `packages/db/src/schema.ts`، `packages/db/src/tenant.ts`، `packages/db/test/migrations.test.ts`
+- Create (مولّد): `packages/db/migrations/0009_user_limit_check.sql`، و`0010_role_hardening.sql` (custom)، و`meta/0009_snapshot.json` و`meta/0010_snapshot.json` وسطرين في `meta/_journal.json`
+- Create: `packages/db/sql/server-roles.sql`، `packages/db/test/roles.test.ts`
+
+**Interfaces:**
+- Consumes: migrations `0000`..`0008`، و`withTenant`/`withAppRole`/`APP_ROLE` من `packages/db/src/tenant.ts`.
+- Produces:
+  - migration `0009`: `users_approval_limit_ck` (`approval_limit IS NULL OR approval_limit >= 0`، M1a T4).
+  - migration `0010`: `ALTER ROLE engaz_app WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`.
+  - `withAppRole(db, fn)` بينضّف `app.company_id` جوه الـ transaction (M1a T4)، فاتصال في الـ pool عليه إعداد قديم مايعرضش شركة.
+  - `packages/db/sql/server-roles.sql`: سكريبت psql بيعمل (أو بيحدّث) `engaz_api` (LOGIN، عضو في `engaz_app`، NOBYPASSRLS، مابيملكش حاجة) و`engaz_powersync` (LOGIN REPLICATION BYPASSRLS، SELECT على `public` والجداول الجاية)، والباسوردين من بيئة الكونتينر (`ENGAZ_API_DB_PASSWORD`، `ENGAZ_POWERSYNC_DB_PASSWORD`، 24 حرف على الأقل) عن طريق `\getenv`، مش من سطر الأوامر. Task 14 بيركّبه في كونتينر Postgres على `/engaz/server-roles.sql`.
+  - db: 11 → 22 اختبار.
+
+- [ ] **Step 1: اكتب الاختبارات الفاشلة**
+
+`packages/db/test/roles.test.ts`:
+```ts
+import { readFileSync } from 'node:fs';
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { companies, createDb, migrateDb, projects, withTenant, type Db } from '../src/index';
+
+const A = '00000000-0000-4000-8000-0000000000a1';
+const PROJECT = '0193a0c4-0000-7000-8000-00000000a001';
+const API_PASSWORD = 'api-role-test-password-0123456789';
+const SYNC_PASSWORD = 'sync-role-test-password-0123456789';
+const ROLES_SQL = readFileSync(new URL('../sql/server-roles.sql', import.meta.url), 'utf8');
+
+let container: StartedPostgreSqlContainer;
+const pools: { end(): Promise<void> }[] = [];
+let owner: Db;
+let api: Db;
+let sync: Db;
+
+function sqlStateOf(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const record = error as { code?: unknown; cause?: unknown };
+  if (typeof record.code === 'string') return record.code;
+  return record.cause !== undefined ? sqlStateOf(record.cause) : null;
+}
+
+const failsWith = (code: string) => (error: unknown) => sqlStateOf(error) === code;
+
+function connect(user?: string, password?: string): Db {
+  const url = new URL(container.getConnectionUri());
+  if (user && password) {
+    url.username = user;
+    url.password = password;
+  }
+  const { db, pool } = createDb(url.toString());
+  pools.push(pool);
+  return db;
+}
+
+/** Runs the script the way the server does: psql as the owner, passwords only in the environment. */
+async function runRolesScript(): Promise<void> {
+  const command = `ENGAZ_API_DB_PASSWORD='${API_PASSWORD}' ENGAZ_POWERSYNC_DB_PASSWORD='${SYNC_PASSWORD}' psql -v ON_ERROR_STOP=1 -U ${container.getUsername()} -d ${container.getDatabase()} -f /engaz/server-roles.sql`;
+  const result = await container.exec(['sh', '-c', command]);
+  if (result.exitCode !== 0) throw new Error(`server-roles.sql failed:\n${result.output}`);
+}
+
+interface RoleRow {
+  rolcanlogin: boolean;
+  rolsuper: boolean;
+  rolbypassrls: boolean;
+  rolreplication: boolean;
+  owned: number;
+}
+
+async function role(name: string): Promise<RoleRow> {
+  const result = await owner.execute<RoleRow>(sql`
+    SELECT r.rolcanlogin, r.rolsuper, r.rolbypassrls, r.rolreplication,
+      ((SELECT count(*) FROM pg_class c WHERE c.relowner = r.oid) + (SELECT count(*) FROM pg_proc p WHERE p.proowner = r.oid))::int AS owned
+    FROM pg_roles r WHERE r.rolname = ${name}`);
+  const row = result.rows[0];
+  if (!row) throw new Error(`role ${name} is missing`);
+  return row;
+}
+
+beforeAll(async () => {
+  container = await new PostgreSqlContainer('postgres:18')
+    .withCommand(['postgres', '-c', 'wal_level=logical'])
+    .withCopyContentToContainer([{ content: ROLES_SQL, target: '/engaz/server-roles.sql' }])
+    .start();
+  owner = connect();
+  await migrateDb(owner);
+  await runRolesScript();
+  await owner.insert(companies).values({ id: A, name: 'A' });
+  await owner.insert(projects).values({ id: PROJECT, companyId: A, code: 'P1', name: 'A1' });
+  api = connect('engaz_api', API_PASSWORD);
+  sync = connect('engaz_powersync', SYNC_PASSWORD);
+});
+
+afterAll(async () => {
+  for (const pool of pools) await pool.end();
+  await container.stop();
+});
+
+describe('database roles (M1c, M1a final review T4)', () => {
+  it('keeps engaz_app a group role: no login, never above RLS, owns nothing', async () => {
+    expect(await role('engaz_app')).toEqual({ rolcanlogin: false, rolsuper: false, rolbypassrls: false, rolreplication: false, owned: 0 });
+  });
+
+  it('gives the API login role only engaz_app: it owns nothing and cannot change a table', async () => {
+    expect(await role('engaz_api')).toEqual({ rolcanlogin: true, rolsuper: false, rolbypassrls: false, rolreplication: false, owned: 0 });
+    const member = await owner.execute<{ member: boolean }>(sql`SELECT pg_has_role('engaz_api', 'engaz_app', 'MEMBER') AS member`);
+    expect(member.rows[0]?.member).toBe(true);
+    await expect(api.execute(sql`ALTER TABLE projects ADD COLUMN stray integer`)).rejects.toSatisfy(failsWith('42501'));
+  });
+
+  it('lets the API role see company data only through withTenant, and use the login lookup', async () => {
+    expect(await api.select().from(projects)).toEqual([]);
+    expect((await withTenant(api, A, (tx) => tx.select().from(projects))).map((row) => row.id)).toEqual([PROJECT]);
+    expect((await api.execute(sql`SELECT * FROM engaz_login_lookup('nobody@a.test')`)).rows).toEqual([]);
+  });
+
+  it('gives the PowerSync role a full read for its first snapshot and nothing to write', async () => {
+    expect(await role('engaz_powersync')).toEqual({ rolcanlogin: true, rolsuper: false, rolbypassrls: true, rolreplication: true, owned: 0 });
+    expect((await sync.select().from(projects)).map((row) => row.id)).toEqual([PROJECT]);
+    await expect(sync.insert(projects).values({ id: '0193a0c4-0000-7000-8000-00000000a002', companyId: A, code: 'P2', name: 'x' })).rejects.toSatisfy(failsWith('42501'));
+  });
+
+  it('runs again on a redeploy without changing anything', async () => {
+    await runRolesScript();
+    expect(await role('engaz_api')).toEqual({ rolcanlogin: true, rolsuper: false, rolbypassrls: false, rolreplication: false, owned: 0 });
+  });
+});
+```
+
+في `packages/db/test/migrations.test.ts` بدّل أول 5 سطور:
+```ts
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type pg from 'pg';
+import { auditLog, companies, createDb, migrateDb, projects, SYNCED_TABLES, users, withAppRole, withTenant, type Db } from '../src/index';
+```
+بـ:
+```ts
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import * as schema from '../src/schema';
+import {
+  auditLog,
+  companies,
+  createDb,
+  devices,
+  migrateDb,
+  projects,
+  refreshSessions,
+  SYNCED_TABLES,
+  users,
+  withAppRole,
+  withTenant,
+  type Db,
+} from '../src/index';
+```
+وضيف في آخر الملف:
+```ts
+describe('hardening (M1c, M1a final review T4)', () => {
+  it('never lets a pooled connection carry a company into withAppRole', async () => {
+    const single = new pg.Pool({ connectionString: container.getConnectionUri(), max: 1 });
+    const singleDb: Db = drizzle({ client: single, schema });
+    try {
+      await withTenant(singleDb, A, (tx) => tx.select().from(projects));
+      // A careless session-level setting on the only connection of the pool:
+      await singleDb.execute(sql`select set_config('app.company_id', ${A}, false)`);
+      expect(await withAppRole(singleDb, (tx) => tx.select().from(projects))).toEqual([]);
+      expect((await withTenant(singleDb, B, (tx) => tx.select().from(projects))).map((row) => row.id)).toEqual([projectB]);
+    } finally {
+      await single.end();
+    }
+  });
+
+  it("cannot update or delete another company's rows: RLS hides them", async () => {
+    const updated = await withTenant(db, A, (tx) => tx.update(projects).set({ name: 'taken' }).where(eq(projects.id, projectB)).returning({ id: projects.id }));
+    expect(updated).toEqual([]);
+    const deleted = await withTenant(db, A, (tx) => tx.delete(projects).where(eq(projects.id, projectB)).returning({ id: projects.id }));
+    expect(deleted).toEqual([]);
+    const [row] = await db.select().from(projects).where(eq(projects.id, projectB));
+    expect(row?.name).toBe('B1');
+  });
+
+  it('refuses DELETE and TRUNCATE of audit_log to the app role', async () => {
+    const id = '0193a0c4-0000-7000-8000-00000000a0a2';
+    await withTenant(db, A, (tx) => tx.insert(auditLog).values({ id, companyId: A, userId: ownerA, action: 'test.insert' }));
+    await expect(withTenant(db, A, (tx) => tx.execute(sql`DELETE FROM audit_log WHERE id = ${id}`))).rejects.toSatisfy(failsWith('42501'));
+    await expect(withTenant(db, A, (tx) => tx.execute(sql`TRUNCATE audit_log`))).rejects.toSatisfy(failsWith('42501'));
+  });
+
+  it("finds a refresh session's company only through engaz_refresh_lookup", async () => {
+    const userId = '0193a0c4-0000-7000-8000-00000000a0e3';
+    const deviceId = '0193a0c4-0000-7000-8000-00000000a0d1';
+    const sessionId = '0193a0c4-0000-7000-8000-00000000a051';
+    await db.insert(users).values({ id: userId, companyId: A, email: 'lookup@a.test', displayName: 'l', role: 'auditor', syncScope: 'full' });
+    await db.insert(devices).values({ id: deviceId, companyId: A, userId, kind: 'web', code: 'W91' });
+    await db.insert(refreshSessions).values({ id: sessionId, companyId: A, userId, deviceId, tokenHash: 'hash-lookup-a', expiresAt: new Date(Date.now() + 86_400_000) });
+    const found = await withAppRole(db, (tx) => tx.execute<{ session_id: string; company_id: string }>(sql`SELECT * FROM engaz_refresh_lookup('hash-lookup-a')`));
+    expect(found.rows).toEqual([{ session_id: sessionId, company_id: A }]);
+    expect(await withAppRole(db, (tx) => tx.select().from(refreshSessions))).toEqual([]);
+  });
+
+  it('refuses a set time with a missing role limit, and role limits with no set time (A10)', async () => {
+    await expect(
+      db
+        .update(companies)
+        .set({ approvalLimitAccountant: null, approvalLimitTreasurer: '0.00', approvalLimitStorekeeper: '0.00', approvalLimitEngineer: '0.00', approvalLimitsSetAt: new Date() })
+        .where(eq(companies.id, A)),
+    ).rejects.toSatisfy(failsWith('23514'));
+    await expect(
+      db
+        .update(companies)
+        .set({ approvalLimitAccountant: '1.00', approvalLimitTreasurer: '1.00', approvalLimitStorekeeper: '1.00', approvalLimitEngineer: '1.00', approvalLimitsSetAt: null })
+        .where(eq(companies.id, A)),
+    ).rejects.toSatisfy(failsWith('23514'));
+  });
+
+  it('refuses a negative per-user approval limit', async () => {
+    await expect(
+      db.insert(users).values({ id: '0193a0c4-0000-7000-8000-00000000a0e4', companyId: A, email: 'neg@a.test', displayName: 'n', role: 'accountant', syncScope: 'full', approvalLimit: '-0.01' }),
+    ).rejects.toSatisfy(failsWith('23514'));
+  });
+});
+```
+
+- [ ] **Step 2: شغّلهم واتأكد إنهم فاشلين**
+
+Run: `pnpm --filter @engaz/db test`
+Expected: FAIL: `roles.test.ts` بيقع في `beforeAll` بـ `ENOENT ... sql/server-roles.sql`، و`never lets a pooled connection carry a company` بيطلّع `expected [ { id: '0193a0c4-…a001', … } ] to deeply equal []`، و`refuses a negative per-user approval limit` بيطلّع `promise resolved "{ …(0) }" instead of rejecting`. الـ 4 التانيين في الـ describe الجديد بيعدّوا من الأول: بيثبّتوا سلوك موجود (RLS على UPDATE/DELETE، وTRUNCATE، و`engaz_refresh_lookup`، وقيد A10) اللي مكانش ليه اختبار.
+
+- [ ] **Step 3: اكتب الكود**
+
+في `packages/db/src/schema.ts`، في جدول `users` بدّل:
+```ts
+    check('users_role_ck', sql`${t.role} IN ('owner', 'accountant', 'treasurer', 'storekeeper', 'engineer', 'auditor')`),
+```
+بـ:
+```ts
+    check('users_role_ck', sql`${t.role} IN ('owner', 'accountant', 'treasurer', 'storekeeper', 'engineer', 'auditor')`),
+    // M1a final review T4: the API's zod schema is non-negative; the database says so too.
+    check('users_approval_limit_ck', sql`${t.approvalLimit} IS NULL OR ${t.approvalLimit} >= 0`),
+```
+
+Run: `pnpm --filter @engaz/db db:generate --name user_limit_check`
+Expected: `packages/db/migrations/0009_user_limit_check.sql` فيه بالظبط:
+```sql
+ALTER TABLE "users" ADD CONSTRAINT "users_approval_limit_ck" CHECK ("users"."approval_limit" IS NULL OR "users"."approval_limit" >= 0);
+```
+ومعاه `meta/0009_snapshot.json` وسطر في `meta/_journal.json`.
+
+Run: `pnpm --filter @engaz/db db:generate --custom --name role_hardening`
+Expected: `packages/db/migrations/0010_role_hardening.sql` (فيه سطر تعليق بس) و`meta/0010_snapshot.json` وسطر الـ journal. بدّل محتوى الملف كله بـ:
+```sql
+-- M1c (M1a final review T4): engaz_app stays a group role for SET LOCAL ROLE. It cannot log in, never bypasses RLS and
+-- owns nothing. On a server the API logs in as engaz_api (packages/db/sql/server-roles.sql), a member that owns nothing.
+ALTER ROLE engaz_app WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+```
+
+`packages/db/src/tenant.ts` (الملف كله):
+```ts
+import { sql } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type * as schema from './schema';
+
+export type Db = NodePgDatabase<typeof schema>;
+export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/** The least-privileged role every tenant query runs as. Created by migration 0003, pinned by 0010. */
+export const APP_ROLE = 'engaz_app';
+
+/** Runs fn in one transaction as engaz_app with RLS scoped to companyId. companyId must be a verified UUID. */
+export async function withTenant<T>(db: Db, companyId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`set local role ${sql.identifier(APP_ROLE)}`);
+    await tx.execute(sql`select set_config('app.company_id', ${companyId}, true)`);
+    return fn(tx);
+  });
+}
+
+/**
+ * engaz_app with no company: every table reads empty; only the SECURITY DEFINER lookups return rows. The company is
+ * cleared for this transaction (M1a final review T4), so a pooled connection that still carries a session-level
+ * app.company_id from a careless caller cannot show that company here.
+ */
+export async function withAppRole<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`set local role ${sql.identifier(APP_ROLE)}`);
+    await tx.execute(sql`select set_config('app.company_id', '', true)`);
+    return fn(tx);
+  });
+}
+```
+
+`packages/db/sql/server-roles.sql`:
+```sql
+-- ENGAZ server roles (M1c, M1a final review T4). Run as the database owner with psql after the migrations:
+--   docker compose ... exec -T pg-db psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -f /engaz/server-roles.sql
+-- Both passwords come from the container's environment, never from the command line. Safe to run again: it only states
+-- the attributes, grants and passwords once more.
+\set ON_ERROR_STOP on
+\getenv api_password ENGAZ_API_DB_PASSWORD
+\getenv powersync_password ENGAZ_POWERSYNC_DB_PASSWORD
+-- An unset variable is left as :'name' by psql, which is a syntax error here: the script stops.
+SELECT (length(:'api_password') >= 24 AND length(:'powersync_password') >= 24) AS passwords_ok \gset
+\if :passwords_ok
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'server-roles.sql: ENGAZ_API_DB_PASSWORD and ENGAZ_POWERSYNC_DB_PASSWORD need 24 or more characters'; END $$;
+\endif
+
+-- The API logs in as engaz_api and runs every tenant query as engaz_app (SET LOCAL ROLE). It owns nothing, so it is
+-- always under RLS and cannot change a table.
+SELECT 'CREATE ROLE engaz_api LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engaz_api') \gexec
+ALTER ROLE engaz_api WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'api_password';
+GRANT engaz_app TO engaz_api;
+
+-- PowerSync's replication user, as its Postgres guide asks: REPLICATION for the slot, BYPASSRLS or its first snapshot
+-- of the RLS tables sees zero rows, and read-only access to the published tables (including the ones added later).
+SELECT 'CREATE ROLE engaz_powersync LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engaz_powersync') \gexec
+ALTER ROLE engaz_powersync WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION BYPASSRLS PASSWORD :'powersync_password';
+GRANT USAGE ON SCHEMA public TO engaz_powersync;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO engaz_powersync;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO engaz_powersync;
+```
+
+- [ ] **Step 4: شغّل الاختبارات**
+
+Run: `pnpm --filter @engaz/db test && pnpm test && pnpm typecheck`
+Expected: db `22 passed` (11 قديم + 6 في `migrations.test.ts` + 5 في `roles.test.ts`). باقي الحزم زي ما هي (الـ api بيطبّق الـ migrations الجديدة في كل Testcontainer). typecheck من غير أخطاء.
+
+- [ ] **Step 5: طبّق على داتابيز dev**
+
+Run: `pnpm --filter @engaz/db db:migrate`
+Expected: `migrations applied` (0009 و0010 على `engaz-dev`؛ مفيش `approval_limit` سالب في dev لأن الـ API مابيقبلوش).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add packages/db
+git commit -m "feat(db): pin engaz_app, server roles for the API and PowerSync, withAppRole clears the company, T4 tests"
+git push
+```
+
+---
+### Task 4: تقوية الـ API: CORS بقايمة، وأكواد خطأ عامة، و`__proto__`، وlogs من غير بيانات، و`/api/ready`، و`isSilent`
+
+**Files:**
+- Modify: `apps/api/src/config.ts`، `apps/api/src/app.ts`، `apps/api/src/errors.ts`، `apps/api/src/devices.ts`، `apps/api/src/routes/admin-devices.ts`، `apps/api/src/routes/device-health.ts`، `apps/api/test/helpers.ts`، `apps/api/test/config.test.ts`
+- Create: `apps/api/test/hardening.test.ts`، `apps/api/test/tenancy.test.ts`
+
+**Interfaces:**
+- Consumes: `withAppRole` (Task 3).
+- Produces:
+  - `ApiConfig.corsOrigins: string[]` من `CORS_ORIGINS` (أصول بالظبط مفصولة بفاصلة)، والافتراضي `DEFAULT_CORS_ORIGINS = ['http://localhost:8081', 'http://127.0.0.1:40031']` (ويب Expo في dev، وأصل Electron المحلي). تقرير M0 (`cors origin:true`).
+  - `publicErrorCode(status: number): string` و`errorForLog(error: unknown): Record<string, unknown>` في `apps/api/src/errors.ts`.
+  - `GET /api/ready` → `{ ok: true }` لو الداتابيز بترد، وإلا `503 { error: 'db_unavailable' }` (Uptime Kuma في M1c-2). `/api/health` زي ما هو.
+  - كل 404 لمسار مش موجود `{ error: 'not_found' }`، وكل 4xx من Fastify كود عام (`bad_request`، `unsupported_media_type`، `payload_too_large`، ...).
+  - `isSilent(lastSeenAt: Date | null, now: number): boolean` في `apps/api/src/devices.ts`، والاتنين `admin-devices.ts` و`device-health.ts` بيستخدموه (M1b T5-m1).
+  - `onProtoPoisoning: 'remove'` و`onConstructorPoisoning: 'remove'` (قرار C9).
+  - api: 259 → 268.
+
+- [ ] **Step 1: اكتب الاختبارات الفاشلة**
+
+`apps/api/test/hardening.test.ts`:
+```ts
+import { createDb } from '@engaz/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app';
+import { errorForLog } from '../src/errors';
+import { startTestEnv, testConfig, type TestEnv } from './helpers';
+
+let env: TestEnv;
+
+beforeAll(async () => {
+  env = await startTestEnv({ ...testConfig, corsOrigins: ['https://app.example.com'] });
+});
+
+afterAll(async () => {
+  await env.stop();
+});
+
+describe('API hardening (M1c)', () => {
+  it('answers CORS only for the configured origins (M0 report: cors origin:true)', async () => {
+    const preflight = (origin: string) =>
+      env.app.inject({ method: 'OPTIONS', url: '/api/auth/login', headers: { origin, 'access-control-request-method': 'POST' } });
+    expect((await preflight('https://app.example.com')).headers['access-control-allow-origin']).toBe('https://app.example.com');
+    expect((await preflight('https://elsewhere.example.net')).headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it("never shows Fastify's internal error codes (M0 report)", async () => {
+    const textPlain = await env.app.inject({ method: 'POST', url: '/api/auth/login', headers: { 'content-type': 'text/plain' }, payload: 'x' });
+    expect(textPlain.statusCode).toBe(415);
+    expect(textPlain.json()).toEqual({ error: 'unsupported_media_type' });
+    const broken = await env.app.inject({ method: 'POST', url: '/api/auth/login', headers: { 'content-type': 'application/json' }, payload: '{"identifier":' });
+    expect(broken.statusCode).toBe(400);
+    expect(broken.json()).toEqual({ error: 'bad_request' });
+    const missing = await env.app.inject({ method: 'GET', url: '/api/nothing-here' });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toEqual({ error: 'not_found' });
+  });
+
+  it('drops a __proto__ key and goes on, instead of refusing the whole body (decision C9, M1a T12)', async () => {
+    const response = await env.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"__proto__":{"admin":true},"identifier":"nobody@engaz.test","password":"wrong-password-1","device":{"kind":"web"}}',
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: 'invalid_credentials' });
+  });
+
+  it('says ready only while the database answers', async () => {
+    expect((await env.app.inject({ method: 'GET', url: '/api/ready' })).json()).toEqual({ ok: true });
+    const { db, pool } = createDb('postgres://engaz:nothing@127.0.0.1:1/engaz');
+    const offline = buildApp({ db, cfg: testConfig });
+    try {
+      const response = await offline.inject({ method: 'GET', url: '/api/ready' });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({ error: 'db_unavailable' });
+    } finally {
+      await offline.close();
+      await pool.end();
+    }
+  });
+
+  it('keeps query parameters and row values out of a logged error (M1a final review: secrets in logs)', () => {
+    const cause = Object.assign(new Error('duplicate key value violates unique constraint'), { code: '23505', detail: 'Key (email)=(owner@x.test) already exists.' });
+    const error = Object.assign(new Error('Failed query: select * from engaz_login_lookup($1)\nparams: owner@x.test'), { cause });
+    const logged = JSON.stringify(errorForLog(error));
+    expect(logged).not.toContain('owner@x.test');
+    expect(logged).toContain('engaz_login_lookup');
+    expect(logged).toContain('23505');
+  });
+});
+```
+
+`apps/api/test/tenancy.test.ts`:
+```ts
+import { eq } from 'drizzle-orm';
+import { devices } from '@engaz/db';
+import { newId, STALE_DEVICE_DAYS } from '@engaz/domain';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { isSilent } from '../src/devices';
+import { loginAs, seedTestCompany, startTestEnv, type TestEnv } from './helpers';
+
+let env: TestEnv;
+
+beforeAll(async () => {
+  env = await startTestEnv();
+});
+
+afterAll(async () => {
+  await env.stop();
+});
+
+describe('tenancy of the device routes (M1b triage T4-m2, T5-m1, T5-m3)', () => {
+  it('answers 401 when the refresh token of one company names a device of another', async () => {
+    const one = await seedTestCompany(env.db, newId());
+    const two = await seedTestCompany(env.db, newId());
+    const keeperOne = await loginAs(env.app, one, 'storekeeper');
+    const keeperTwo = await loginAs(env.app, two, 'storekeeper');
+    const response = await env.app.inject({ method: 'POST', url: '/api/auth/device-status', payload: { refreshToken: keeperOne.refreshToken, deviceId: keeperTwo.deviceId } });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: 'invalid_refresh' });
+  });
+
+  it("lists only the caller's company in device health, in code order, and a never-seen device as late", async () => {
+    const one = await seedTestCompany(env.db, newId());
+    const two = await seedTestCompany(env.db, newId());
+    const accountant = await loginAs(env.app, one, 'accountant', 'desktop');
+    const keeper = await loginAs(env.app, one, 'storekeeper');
+    await loginAs(env.app, two, 'storekeeper');
+    await env.db.update(devices).set({ lastSeenAt: null }).where(eq(devices.id, keeper.deviceId));
+    const response = await env.app.inject({ method: 'GET', url: '/api/devices/health', headers: { authorization: `Bearer ${accountant.token}` } });
+    const list = (response.json() as { devices: { code: string; stale: boolean }[] }).devices;
+    expect(list.map((device) => device.code)).toEqual([accountant.code, keeper.code].sort());
+    expect(list.find((device) => device.code === keeper.code)?.stale).toBe(true);
+  });
+
+  it('calls a device silent only after more than the stale days, or when it was never seen', () => {
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const daysBefore = (days: number) => new Date(now - days * 86_400_000);
+    expect(isSilent(null, now)).toBe(true);
+    expect(isSilent(daysBefore(STALE_DEVICE_DAYS), now)).toBe(false);
+    expect(isSilent(new Date(daysBefore(STALE_DEVICE_DAYS).getTime() - 1), now)).toBe(true);
+  });
+});
+```
+
+في آخر `apps/api/test/config.test.ts`، جوه `describe('loadConfig', ...)` قبل القوس الأخير، ضيف:
+```ts
+  it('lists the CORS origins exactly, with the dev web and the desktop app by default (M1c)', () => {
+    expect(loadConfig(base).corsOrigins).toEqual(['http://localhost:8081', 'http://127.0.0.1:40031']);
+    expect(loadConfig({ ...base, CORS_ORIGINS: 'https://app.example.com, http://127.0.0.1:40031' }).corsOrigins).toEqual(['https://app.example.com', 'http://127.0.0.1:40031']);
+    expect(() => loadConfig({ ...base, CORS_ORIGINS: '*' })).toThrow('CORS_ORIGINS');
+    expect(() => loadConfig({ ...base, CORS_ORIGINS: 'https://app.example.com/path' })).toThrow('CORS_ORIGINS');
+  });
+```
+
+في `apps/api/test/helpers.ts` بدّل:
+```ts
+  syncFileKeyHex: '11'.repeat(32),
+  ingestLockTimeoutMs: 5000,
+```
+بـ:
+```ts
+  syncFileKeyHex: '11'.repeat(32),
+  ingestLockTimeoutMs: 5000,
+  corsOrigins: ['http://localhost:8081'],
+```
+
+- [ ] **Step 2: شغّلهم واتأكد إنهم فاشلين**
+
+Run: `pnpm --filter @engaz/api exec vitest run test/hardening.test.ts test/tenancy.test.ts test/config.test.ts`
+Expected: FAIL: typecheck/import أولاً (`errorForLog`، `isSilent` مش موجودين، و`corsOrigins` مش في `ApiConfig`). بعد ما الـ exports تتكتب فاضية بيبان: CORS بيرجّع `https://elsewhere.example.net`، والـ 415 بيرجّع `{ error: 'FST_ERR_CTP_INVALID_MEDIA_TYPE' }`، والـ 404 بيرجّع `{ message, error: 'Not Found', statusCode }`، والـ `__proto__` بيرجّع 400، و`/api/ready` بيرجّع 404. اختبار الـ tenancy الأول والتاني بيعدّوا من الأول (بيثبّتوا سلوك موجود).
+
+- [ ] **Step 3: اكتب الكود**
+
+`apps/api/src/errors.ts` (الملف كله):
+```ts
+export class HttpError extends Error {
+  constructor(
+    readonly statusCode: number,
+    readonly code: string,
+    /** Sent as the Retry-After header when set. */
+    readonly retryAfterSeconds?: number,
+  ) {
+    super(code);
+  }
+}
+
+/** M0 review: one stable public code per 4xx; Fastify's internal codes (FST_ERR_...) never reach a client. */
+const PUBLIC_CODES: Readonly<Record<number, string>> = {
+  400: 'bad_request',
+  401: 'unauthorized',
+  403: 'forbidden',
+  404: 'not_found',
+  405: 'method_not_allowed',
+  406: 'not_acceptable',
+  413: 'payload_too_large',
+  415: 'unsupported_media_type',
+  429: 'rate_limited',
+};
+
+export function publicErrorCode(status: number): string {
+  return PUBLIC_CODES[status] ?? 'bad_request';
+}
+
+/**
+ * M1a final review (secrets in logs): drizzle puts the query parameters in its message (an e-mail, a refresh-token
+ * hash) and Postgres puts row values in `detail`. Only the type, the message up to its parameters, the SQLSTATE and the
+ * stack frames reach a log; the cause chain the same way, three levels deep.
+ */
+export function errorForLog(error: unknown, depth = 0): Record<string, unknown> {
+  if (!(error instanceof Error)) return { type: typeof error };
+  const record = error as Error & { code?: unknown; cause?: unknown };
+  return {
+    type: error.name,
+    message: (error.message.split('\nparams:')[0] ?? '').slice(0, 500),
+    ...(typeof record.code === 'string' ? { code: record.code } : {}),
+    ...(record.cause !== undefined && depth < 3 ? { cause: errorForLog(record.cause, depth + 1) } : {}),
+    // Frames only: the first stack lines repeat the message, parameters included.
+    ...(error.stack ? { stack: error.stack.split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 5).join('\n') } : {}),
+  };
+}
+```
+
+في `apps/api/src/config.ts`:
+
+بدّل:
+```ts
+  ingestLockTimeoutMs: number;
+  /** null = /api/dev/* not registered. */
+  devRoutes: { secret: string } | null;
+}
+```
+بـ:
+```ts
+  ingestLockTimeoutMs: number;
+  /** null = /api/dev/* not registered. */
+  devRoutes: { secret: string } | null;
+  /** Browser origins that may call the API (CORS). Native apps send no Origin; the server's web is same-origin. */
+  corsOrigins: string[];
+}
+
+/** The Expo web dev server and the desktop app's own origin (apps/desktop, port 40031). */
+export const DEFAULT_CORS_ORIGINS = ['http://localhost:8081', 'http://127.0.0.1:40031'];
+
+/** M0 report (cors origin:true): exact origins only, never a wildcard, a path or another scheme. */
+function parseCorsOrigins(raw: string | undefined): string[] {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_CORS_ORIGINS;
+  const origins = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+  for (const origin of origins) {
+    let parsed: URL;
+    try {
+      parsed = new URL(origin);
+    } catch {
+      throw new Error(`CORS_ORIGINS has a value that is not an origin: ${origin}`);
+    }
+    if (parsed.origin !== origin || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) {
+      throw new Error(`CORS_ORIGINS must list exact origins such as https://example.com, not ${origin}`);
+    }
+  }
+  return origins;
+}
+```
+
+وبدّل:
+```ts
+    ingestLockTimeoutMs: positiveInt('INGEST_LOCK_TIMEOUT_MS', 5000),
+    devRoutes,
+  };
+```
+بـ:
+```ts
+    ingestLockTimeoutMs: positiveInt('INGEST_LOCK_TIMEOUT_MS', 5000),
+    devRoutes,
+    corsOrigins: parseCorsOrigins(env.CORS_ORIGINS),
+  };
+```
+
+`apps/api/src/app.ts` (الملف كله):
+```ts
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import { sql } from 'drizzle-orm';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { ZodError } from 'zod';
+import { withAppRole, type Db } from '@engaz/db';
+import type { ApiConfig } from './config';
+import { errorForLog, HttpError, publicErrorCode } from './errors';
+import { sqlState } from './ingest/db-errors';
+import { adminAssetRoutes } from './routes/admin-assets';
+import { adminCompanyRoutes } from './routes/admin-company';
+import { adminDeviceRoutes } from './routes/admin-devices';
+import { adminSettingsRoutes } from './routes/admin-settings';
+import { adminUserRoutes } from './routes/admin-users';
+import { authRoutes } from './routes/auth';
+import { devTokenRoutes } from './routes/dev-token';
+import { deviceHealthRoutes } from './routes/device-health';
+import { syncImportRoutes } from './routes/sync-import';
+import { syncUploadRoutes } from './routes/sync-upload';
+
+export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): FastifyInstance {
+  const app = Fastify({
+    // M1a final review: an Authorization header never reaches a log line, even if request logging grows later.
+    logger: deps.logger ? { redact: ['req.headers.authorization'] } : false,
+    bodyLimit: 25 * 1024 * 1024,
+    trustProxy: deps.cfg.trustProxy,
+    // Decision C9 (M1a T12): a __proto__ or constructor.prototype key is dropped and the request goes on, so a corrupt
+    // client's upload is held op by op instead of a 400 for the whole batch that the device retries forever.
+    onProtoPoisoning: 'remove',
+    onConstructorPoisoning: 'remove',
+  });
+  // Fastify parses text/plain by default; this API only speaks JSON, so answer 415.
+  app.removeContentTypeParser('text/plain');
+  // @fastify/cors allows only GET, HEAD and POST by default; the admin routes also use PUT and PATCH from the web app.
+  // Retry-After is not a CORS-safelisted header: without exposing it, the browser hides it and the web app cannot say
+  // when to try again after a 429 or 503.
+  void app.register(cors, { origin: deps.cfg.corsOrigins, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH'], exposedHeaders: ['retry-after'] });
+  void app.register(rateLimit, { global: false, errorResponseBuilder: () => new HttpError(429, 'rate_limited') });
+  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: 'not_found' }));
+  app.setErrorHandler((error, request, reply) => {
+    // 55P03 lock_not_available: ingest lock_timeout hit, transient; the device retries.
+    if (sqlState(error) === '55P03') return reply.code(503).header('retry-after', '1').send({ error: 'busy' });
+    if (error instanceof HttpError) {
+      if (error.retryAfterSeconds !== undefined) void reply.header('retry-after', String(error.retryAfterSeconds));
+      return reply.code(error.statusCode).send({ error: error.code });
+    }
+    if (error instanceof ZodError) return reply.code(400).send({ error: 'invalid_request', issues: error.issues });
+    const status = (error as { statusCode?: unknown }).statusCode;
+    if (typeof status === 'number' && status >= 400 && status < 500) return reply.code(status).send({ error: publicErrorCode(status) });
+    request.log.error({ failure: errorForLog(error) }, 'internal_error');
+    return reply.code(500).send({ error: 'internal_error' });
+  });
+  app.get('/api/health', async () => ({ ok: true }));
+  /** For the monitor (M1c-2): the API answers and reaches its database. */
+  app.get('/api/ready', async (request, reply) => {
+    try {
+      await withAppRole(deps.db, (tx) => tx.execute(sql`select 1`));
+      return { ok: true };
+    } catch (error) {
+      request.log.warn({ failure: errorForLog(error) }, 'database_unreachable');
+      return reply.code(503).send({ error: 'db_unavailable' });
+    }
+  });
+  // A plugin, so the rate-limit hook registered above is in place before these routes are added.
+  void app.register(async (scope) => {
+    authRoutes(scope, deps);
+    adminUserRoutes(scope, deps);
+    adminAssetRoutes(scope, deps);
+    adminDeviceRoutes(scope, deps);
+    adminSettingsRoutes(scope, deps);
+    adminCompanyRoutes(scope, deps);
+    deviceHealthRoutes(scope, deps);
+    if (deps.cfg.devRoutes) devTokenRoutes(scope, deps);
+    syncUploadRoutes(scope, deps);
+    syncImportRoutes(scope, deps);
+  });
+  return app;
+}
+```
+
+في `apps/api/src/devices.ts` بدّل أول 3 سطور:
+```ts
+import { and, eq, sql } from 'drizzle-orm';
+import { devices, type Tx } from '@engaz/db';
+import { deviceCodeFor, newId, type DeviceKind } from '@engaz/domain';
+```
+بـ:
+```ts
+import { and, eq, sql } from 'drizzle-orm';
+import { devices, type Tx } from '@engaz/db';
+import { deviceCodeFor, newId, STALE_DEVICE_DAYS, type DeviceKind } from '@engaz/domain';
+
+/**
+ * Spec 5.12 / decision 17 (M1b T5-m1, one rule for both screens): an active device not heard from for more than
+ * STALE_DEVICE_DAYS, or never heard from at all, shows as late.
+ */
+export function isSilent(lastSeenAt: Date | null, now: number): boolean {
+  return lastSeenAt === null || now - lastSeenAt.getTime() > STALE_DEVICE_DAYS * 86_400_000;
+}
+```
+
+في `apps/api/src/routes/admin-devices.ts` بدّل:
+```ts
+import { STALE_DEVICE_DAYS } from '@engaz/domain';
+import { writeAudit } from '../audit';
+import { requireAdmin } from '../auth/admin-guard';
+import type { ApiConfig } from '../config';
+import { loadDevice } from '../devices';
+import { HttpError } from '../errors';
+
+const idParams = z.object({ id: z.uuid() });
+const revokeBody = z.object({ wipe: z.boolean() });
+/** Spec 5.12 / decision 17: an active device silent this long shows as late on the owner's devices screen. */
+const STALE_AFTER_MS = STALE_DEVICE_DAYS * 86_400_000;
+```
+بـ:
+```ts
+import { writeAudit } from '../audit';
+import { requireAdmin } from '../auth/admin-guard';
+import type { ApiConfig } from '../config';
+import { isSilent, loadDevice } from '../devices';
+import { HttpError } from '../errors';
+
+const idParams = z.object({ id: z.uuid() });
+const revokeBody = z.object({ wipe: z.boolean() });
+```
+وبدّل:
+```ts
+        stale: row.revokedAt === null && (row.lastSeenAt === null || now - row.lastSeenAt.getTime() > STALE_AFTER_MS),
+```
+بـ:
+```ts
+        stale: row.revokedAt === null && isSilent(row.lastSeenAt, now),
+```
+
+في `apps/api/src/routes/device-health.ts` بدّل:
+```ts
+import { STALE_DEVICE_DAYS } from '@engaz/domain';
+import { requireAdmin } from '../auth/admin-guard';
+import type { ApiConfig } from '../config';
+```
+بـ:
+```ts
+import { requireAdmin } from '../auth/admin-guard';
+import type { ApiConfig } from '../config';
+import { isSilent } from '../devices';
+```
+وامسح:
+```ts
+const STALE_AFTER_MS = STALE_DEVICE_DAYS * 86_400_000;
+
+```
+وبدّل:
+```ts
+        stale: row.lastSeenAt === null || now - row.lastSeenAt.getTime() > STALE_AFTER_MS,
+```
+بـ:
+```ts
+        stale: isSilent(row.lastSeenAt, now),
+```
+
+- [ ] **Step 4: شغّل الاختبارات**
+
+Run: `pnpm --filter @engaz/api test && pnpm lint && pnpm typecheck`
+Expected: api `268 passed` (259 + 5 + 3 + 1). مفيش اختبار قديم كان بيعتمد على كود `FST_*` (اتفحص بـ `git grep FST_ apps/api/test`؛ `auth.test.ts:62` بيفحص الـ 415 بس). الـ lint والـ typecheck نضاف.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add apps/api
+git commit -m "feat(api): CORS allowlist, public error codes, proto keys dropped, redacted error logs, /api/ready, one stale rule"
+git push
+```
+
+---
+
+### Task 5: تنضيف جلسات الـ refresh كل ساعة (M13، M10)
+
+**Files:**
+- Create (مولّد): `packages/db/migrations/0011_refresh_prune.sql` (custom) و`meta/0011_snapshot.json` وسطر الـ journal
+- Create: `apps/api/src/maintenance.ts`، `apps/api/test/maintenance.test.ts`
+- Modify: `apps/api/src/server.ts`
+
+**Interfaces:**
+- Consumes: `errorForLog` (Task 4)، `withAppRole` (Task 3).
+- Produces:
+  - `engaz_prune_refresh_sessions(p_keep interval) RETURNS integer`: SECURITY DEFINER، بيمسح من كل الشركات صفوف `refresh_sessions` اللي التوكن بتاعها خلص من أكتر من `p_keep`، و`EXECUTE` لـ `engaz_app` بس. صف خلص مابيقررش حاجة: الـ refresh بيرفض التوكن المنتهي قبل أي فحص reuse (ترتيب I2 في M1a).
+  - `pruneRefreshSessions(db: Db): Promise<number>` و`startMaintenance(db, log, intervalMs?): () => void` (أول مرة بعد دقيقة وبعدين كل ساعة، والـ timers `unref`).
+  - قرار C12: مفيش إلغاء أوتوماتيك لجهاز.
+  - api: 268 → 270.
+
+- [ ] **Step 1: اكتب الاختبار الفاشل**
+
+`apps/api/test/maintenance.test.ts`:
+```ts
+import { refreshSessions } from '@engaz/db';
+import { newId } from '@engaz/domain';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pruneRefreshSessions } from '../src/maintenance';
+import { loginAs, seedTestCompany, startTestEnv, type TestEnv, type TestSession } from './helpers';
+
+let env: TestEnv;
+const DAY = 86_400_000;
+
+beforeAll(async () => {
+  env = await startTestEnv();
+});
+
+afterAll(async () => {
+  await env.stop();
+});
+
+const sessionRow = (session: TestSession, tokenHash: string, expiresAt: Date) => ({
+  id: newId(),
+  companyId: session.companyId,
+  userId: session.userId,
+  deviceId: session.deviceId,
+  tokenHash,
+  expiresAt,
+});
+
+describe('refresh session cleanup (M1a plan review M13)', () => {
+  it('deletes the rows whose token expired more than 30 days ago, in every company, and nothing else', async () => {
+    const a = await loginAs(env.app, await seedTestCompany(env.db, newId()), 'storekeeper');
+    const b = await loginAs(env.app, await seedTestCompany(env.db, newId()), 'treasurer');
+    const now = Date.now();
+    await env.db.insert(refreshSessions).values([
+      sessionRow(a, `old-a-${newId()}`, new Date(now - 31 * DAY)),
+      sessionRow(b, `old-b-${newId()}`, new Date(now - 45 * DAY)),
+      sessionRow(a, `recent-${newId()}`, new Date(now - 2 * DAY)),
+    ]);
+    const before = await env.db.select().from(refreshSessions);
+    expect(await pruneRefreshSessions(env.db)).toBe(2);
+    const after = await env.db.select().from(refreshSessions);
+    expect(after).toHaveLength(before.length - 2);
+    expect(after.some((session) => session.tokenHash.startsWith('old-'))).toBe(false);
+    expect(after.some((session) => session.tokenHash.startsWith('recent-'))).toBe(true);
+  });
+
+  it('keeps the live session: the device still refreshes after a cleanup', async () => {
+    const keeper = await loginAs(env.app, await seedTestCompany(env.db, newId()), 'storekeeper');
+    await pruneRefreshSessions(env.db);
+    const refreshed = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: keeper.refreshToken, deviceId: keeper.deviceId } });
+    expect(refreshed.statusCode).toBe(200);
+  });
+});
+```
+
+- [ ] **Step 2: شغّله واتأكد إنه فاشل**
+
+Run: `pnpm --filter @engaz/api exec vitest run test/maintenance.test.ts`
+Expected: FAIL: `Cannot find module '../src/maintenance'`.
+
+- [ ] **Step 3: اكتب الـ migration والكود**
+
+Run: `pnpm --filter @engaz/db db:generate --custom --name refresh_prune`
+Expected: `packages/db/migrations/0011_refresh_prune.sql` و`meta/0011_snapshot.json` وسطر الـ journal. بدّل محتوى الـ SQL كله بـ:
+```sql
+-- M1a plan review M13: refresh_sessions gets a row per rotation, about 35,000 a year per device. A row whose token
+-- expired more than p_keep ago decides nothing: refresh refuses an expired token before any reuse check. SECURITY
+-- DEFINER, because the API's role sees one company at a time. Returns how many rows went.
+CREATE FUNCTION engaz_prune_refresh_sessions(p_keep interval) RETURNS integer
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  removed integer;
+BEGIN
+  IF p_keep < interval '1 day' THEN
+    RAISE EXCEPTION 'keep at least one day of expired refresh sessions' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  DELETE FROM refresh_sessions WHERE expires_at < now() - p_keep;
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  RETURN removed;
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION engaz_prune_refresh_sessions(interval) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION engaz_prune_refresh_sessions(interval) TO engaz_app;
+```
+
+`apps/api/src/maintenance.ts`:
+```ts
+import { sql } from 'drizzle-orm';
+import { withAppRole, type Db } from '@engaz/db';
+import { errorForLog } from './errors';
+
+/** M1a plan review M13: an expired refresh-session row stays this long, then goes. */
+export const REFRESH_SESSION_KEEP = '30 days';
+export const MAINTENANCE_INTERVAL_MS = 3_600_000;
+const FIRST_RUN_MS = 60_000;
+
+/** Deletes the refresh_sessions rows whose token expired more than REFRESH_SESSION_KEEP ago, in every company. */
+export async function pruneRefreshSessions(db: Db): Promise<number> {
+  const result = await withAppRole(db, (tx) =>
+    tx.execute<{ removed: number }>(sql`select engaz_prune_refresh_sessions(${REFRESH_SESSION_KEEP}::interval) as removed`),
+  );
+  return Number(result.rows[0]?.removed ?? 0);
+}
+
+interface MaintenanceLog {
+  info(details: object, message: string): void;
+  error(details: object, message: string): void;
+}
+
+/**
+ * The hourly cleanup inside the API (one API process per server). The timers never keep the process alive, and a
+ * failure only logs. Decision C12 (M1a final review M10): a device whose user signed out offline is not retired here.
+ * It shows late after 7 days, and a password login on it later reuses it, so its queue still uploads as the same device.
+ */
+export function startMaintenance(db: Db, log: MaintenanceLog, intervalMs: number = MAINTENANCE_INTERVAL_MS): () => void {
+  const run = (): void => {
+    pruneRefreshSessions(db).then(
+      (removed) => log.info({ removed }, 'refresh_sessions_pruned'),
+      (error: unknown) => log.error({ failure: errorForLog(error) }, 'refresh_sessions_prune_failed'),
+    );
+  };
+  const first = setTimeout(run, FIRST_RUN_MS);
+  const every = setInterval(run, intervalMs);
+  first.unref();
+  every.unref();
+  return () => {
+    clearTimeout(first);
+    clearInterval(every);
+  };
+}
+```
+
+`apps/api/src/server.ts` (الملف كله):
+```ts
+import { createDb } from '@engaz/db';
+import { buildApp } from './app';
+import { loadConfig } from './config';
+import { startMaintenance } from './maintenance';
+
+const cfg = loadConfig();
+const { db } = createDb(cfg.databaseUrl);
+const app = buildApp({ db, cfg, logger: true });
+await app.listen({ port: cfg.port, host: cfg.host });
+startMaintenance(db, app.log);
+console.log(`api listening on http://${cfg.host}:${cfg.port}`);
+```
+
+- [ ] **Step 4: شغّل الاختبارات وطبّق على dev**
+
+Run:
+```bash
+pnpm --filter @engaz/api test && pnpm --filter @engaz/db test && pnpm typecheck
+pnpm --filter @engaz/db db:migrate
+```
+Expected: api `270 passed`، db `22 passed`، typecheck نضيف، و`migrations applied`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/db/migrations apps/api
+git commit -m "feat(api): hourly cleanup of refresh sessions expired for 30 days (M13); no automatic device retirement (C12)"
+git push
+```
+
+---
+
+### Task 6: تغيير المفتاح الرئيسي من غير ما ملف أو نسخة escrow تضيع (R-M6)
+
+**Files:**
+- Modify: `apps/api/src/config.ts`، `apps/api/src/auth/sessions.ts`، `apps/api/src/routes/auth.ts`، `apps/api/src/routes/sync-import.ts`، `apps/api/test/helpers.ts`، `apps/api/test/config.test.ts`
+- Create: `apps/api/test/key-rotation.test.ts`
+- Modify: `packages/data/src/api-client.ts`
+- Create: `apps/app/src/state/escrow.ts`، `apps/app/src/state/escrow.test.ts`
+- Modify: `apps/app/src/db/key.ts`، `apps/app/src/db/key.web.ts`، `apps/app/src/db/key.native.ts`، `apps/app/src/state/AppProvider.tsx`
+
+**Interfaces:**
+- Consumes: `deriveDeviceSyncKey`، `deriveDeviceEscrowKey` (`@engaz/sync`)؛ `KeyVault.unlockWithEscrow`.
+- Produces:
+  - `ApiConfig.previousSyncFileKeyHex: string | null` من `SYNC_FILE_KEY_PREVIOUS_HEX` (فاضي = null؛ 64 hex؛ لازم يختلف عن `SYNC_FILE_KEY_HEX`).
+  - `EscrowKeys { dbKeyEscrowHex: string; dbKeyEscrowPreviousHex?: string }` في `apps/api/src/auth/sessions.ts`؛ ردود الدخول (200، و`403 device_revoked` من غير مسح، و`403 user_disabled`) بيكون فيها `dbKeyEscrowPreviousHex` بس طول ما المفتاح القديم متسجّل.
+  - الاستيراد بيفك الملف بالمفتاح الحالي، ولو فشل والمفتاح القديم متسجّل بيجرّب القديم.
+  - `LoginResponse.dbKeyEscrowPreviousHex?: string` في `@engaz/data`.
+  - `EscrowKeys { current: string; previous?: string }`، و`escrowKeysFrom(body)`، و`openEscrowCopy(keys, unlock)` في `apps/app/src/state/escrow.ts`.
+  - `KeyVault.rewrapEscrow(key, { keyHex, deviceId }): void` (الويب بيكتب نسخة escrow جديدة؛ native مالوش حاجة).
+  - إجراء التغيير على السيرفر في M1c-2. على staging دلوقتي المفتاح بيتغيّر من غير مفتاح قديم، لأن migration `0004` بتمسح كل أجهزة M0.
+  - api: 270 → 274. app: 89 → 92.
+
+- [ ] **Step 1: اكتب الاختبارات الفاشلة**
+
+`apps/api/test/key-rotation.test.ts`:
+```ts
+import { newId } from '@engaz/domain';
+import { deriveDeviceEscrowKey, deriveDeviceSyncKey, encryptSyncFile } from '@engaz/sync';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loginAs, seedTestCompany, startTestEnv, TEST_PASSWORD, testConfig, type TestEnv } from './helpers';
+
+const PREVIOUS = '22'.repeat(32);
+let env: TestEnv;
+
+beforeAll(async () => {
+  env = await startTestEnv({ ...testConfig, previousSyncFileKeyHex: PREVIOUS });
+});
+
+afterAll(async () => {
+  await env.stop();
+});
+
+async function emptyFileSealedWith(masterHex: string): Promise<{ file: string; importerToken: string }> {
+  const company = await seedTestCompany(env.db, newId());
+  const author = await loginAs(env.app, company, 'treasurer', 'mobile');
+  const importer = await loginAs(env.app, company, 'accountant', 'desktop');
+  const payload = { v: 2 as const, companyId: company.companyId, deviceId: author.deviceId, exportedAt: new Date().toISOString(), ops: [] };
+  return { file: encryptSyncFile(payload, deriveDeviceSyncKey(masterHex, company.companyId, author.deviceId)), importerToken: importer.token };
+}
+
+describe('master key rotation (M1a re-review R-M6)', () => {
+  it('gives the escrow key of the previous master beside the current one at a password login', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const response = await env.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { identifier: company.emails.treasurer, password: TEST_PASSWORD, device: { kind: 'web' } },
+    });
+    const body = response.json() as { device: { id: string }; dbKeyEscrowHex: string; dbKeyEscrowPreviousHex?: string };
+    expect(body.dbKeyEscrowHex).toBe(deriveDeviceEscrowKey(testConfig.syncFileKeyHex, company.companyId, body.device.id));
+    expect(body.dbKeyEscrowPreviousHex).toBe(deriveDeviceEscrowKey(PREVIOUS, company.companyId, body.device.id));
+  });
+
+  it('imports a file a device sealed with its key from before the rotation', async () => {
+    const { file, importerToken } = await emptyFileSealedWith(PREVIOUS);
+    const response = await env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${importerToken}` }, payload: { file } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 0 });
+  });
+
+  it('still refuses a file sealed with any other key', async () => {
+    const { file, importerToken } = await emptyFileSealedWith('33'.repeat(32));
+    const response = await env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${importerToken}` }, payload: { file } });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: 'invalid_sync_file' });
+  });
+});
+```
+
+في آخر `apps/api/test/config.test.ts` (جوه `describe('loadConfig', ...)`) ضيف:
+```ts
+  it('takes an optional previous master key that must differ from the current one (R-M6)', () => {
+    expect(loadConfig(base).previousSyncFileKeyHex).toBeNull();
+    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: '' }).previousSyncFileKeyHex).toBeNull();
+    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'cd'.repeat(32) }).previousSyncFileKeyHex).toBe('cd'.repeat(32));
+    expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'ab'.repeat(32) })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
+    expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'xyz' })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
+  });
+```
+
+في `apps/api/test/helpers.ts` بدّل:
+```ts
+  corsOrigins: ['http://localhost:8081'],
+```
+بـ:
+```ts
+  corsOrigins: ['http://localhost:8081'],
+  previousSyncFileKeyHex: null,
+```
+
+`apps/app/src/state/escrow.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { escrowKeysFrom, openEscrowCopy } from './escrow';
+
+describe('escrow keys after a master key rotation (R-M6)', () => {
+  it('reads the keys of a login refusal body, and nothing from a body without one', () => {
+    expect(escrowKeysFrom({ error: 'user_disabled', dbKeyEscrowHex: 'aa' })).toEqual({ current: 'aa' });
+    expect(escrowKeysFrom({ error: 'user_disabled', dbKeyEscrowHex: 'aa', dbKeyEscrowPreviousHex: 'bb' })).toEqual({ current: 'aa', previous: 'bb' });
+    expect(escrowKeysFrom({ error: 'device_revoked', wipe: true })).toBeNull();
+  });
+
+  it('opens with the current key first, then the previous one, and says which', () => {
+    const copyFor = (keyHex: string) => (hex: string) => (hex === keyHex ? 'db-key' : null);
+    expect(openEscrowCopy({ current: 'aa', previous: 'bb' }, copyFor('aa'))).toEqual({ key: 'db-key', previous: false });
+    expect(openEscrowCopy({ current: 'aa', previous: 'bb' }, copyFor('bb'))).toEqual({ key: 'db-key', previous: true });
+  });
+
+  it('gives nothing when no key opens the copy', () => {
+    expect(openEscrowCopy({ current: 'aa' }, () => null)).toBeNull();
+    expect(openEscrowCopy({ current: 'aa', previous: 'bb' }, () => null)).toBeNull();
+  });
+});
+```
+
+- [ ] **Step 2: شغّلهم واتأكد إنهم فاشلين**
+
+Run:
+```bash
+pnpm --filter @engaz/api exec vitest run test/key-rotation.test.ts test/config.test.ts
+pnpm --filter @engaz/app exec vitest run src/state/escrow.test.ts
+```
+Expected: FAIL: `previousSyncFileKeyHex` مش في `ApiConfig` و`dbKeyEscrowPreviousHex` مش موجود في الرد والملف القديم بيرجّع 400؛ وفي التطبيق `Cannot find module './escrow'`.
+
+- [ ] **Step 3: اكتب كود السيرفر**
+
+في `apps/api/src/config.ts` بدّل:
+```ts
+  /** Master key (32 bytes hex). Each device's sync-file key is derived from it (packages/sync deriveDeviceSyncKey). */
+  syncFileKeyHex: string;
+```
+بـ:
+```ts
+  /** Master key (32 bytes hex). Each device's sync-file key is derived from it (packages/sync deriveDeviceSyncKey). */
+  syncFileKeyHex: string;
+  /** R-M6: the master before a rotation, while devices still hold keys from it; null otherwise. */
+  previousSyncFileKeyHex: string | null;
+```
+وبدّل:
+```ts
+  const syncFileKeyHex = required('SYNC_FILE_KEY_HEX');
+  if (!/^[0-9a-f]{64}$/i.test(syncFileKeyHex)) throw new Error('SYNC_FILE_KEY_HEX must be 64 hex characters');
+```
+بـ:
+```ts
+  const syncFileKeyHex = required('SYNC_FILE_KEY_HEX');
+  if (!/^[0-9a-f]{64}$/i.test(syncFileKeyHex)) throw new Error('SYNC_FILE_KEY_HEX must be 64 hex characters');
+  const previousRaw = env.SYNC_FILE_KEY_PREVIOUS_HEX?.trim() ?? '';
+  if (previousRaw !== '' && !/^[0-9a-f]{64}$/i.test(previousRaw)) throw new Error('SYNC_FILE_KEY_PREVIOUS_HEX must be 64 hex characters, or empty');
+  if (previousRaw !== '' && previousRaw.toLowerCase() === syncFileKeyHex.toLowerCase()) {
+    throw new Error('SYNC_FILE_KEY_PREVIOUS_HEX must differ from SYNC_FILE_KEY_HEX');
+  }
+```
+وبدّل:
+```ts
+    syncFileKeyHex,
+    ingestLockTimeoutMs: positiveInt('INGEST_LOCK_TIMEOUT_MS', 5000),
+```
+بـ:
+```ts
+    syncFileKeyHex,
+    previousSyncFileKeyHex: previousRaw === '' ? null : previousRaw,
+    ingestLockTimeoutMs: positiveInt('INGEST_LOCK_TIMEOUT_MS', 5000),
+```
+
+في `apps/api/src/auth/sessions.ts` بدّل:
+```ts
+export interface LoginResult extends SessionTokens {
+  user: PublicUser;
+  device: { id: string; code: string };
+  syncFileKeyHex: string;
+  /** A5 + C2: unwraps the escrow copy of a web device's database key. Only a password login hands it out. */
+  dbKeyEscrowHex: string;
+}
+```
+بـ:
+```ts
+/** A5 + C2: what unwraps the escrow copy of a web device's database key. Only a password login hands it out. */
+export interface EscrowKeys {
+  dbKeyEscrowHex: string;
+  /** R-M6: set while SYNC_FILE_KEY_PREVIOUS_HEX is, for a copy wrapped before the master key rotated. */
+  dbKeyEscrowPreviousHex?: string;
+}
+
+export interface LoginResult extends SessionTokens, EscrowKeys {
+  user: PublicUser;
+  device: { id: string; code: string };
+  syncFileKeyHex: string;
+}
+```
+وبدّل:
+```ts
+  // dbKeyEscrowHex only without wipe: the password is proven, so the user can still open and export the local work (C2, C3).
+  | { kind: 'device_revoked'; wipe: boolean; dbKeyEscrowHex?: string }
+  // R-M4: the account is disabled; the escrow key lets the user open and export the local work of their own device.
+  | { kind: 'user_disabled'; dbKeyEscrowHex: string }
+```
+بـ:
+```ts
+  // The escrow keys only without wipe: the password is proven, so the user can still open and export the local work (C2, C3).
+  | { kind: 'device_revoked'; wipe: boolean; escrow?: EscrowKeys }
+  // R-M4: the account is disabled; the escrow keys let the user open and export the local work of their own device.
+  | { kind: 'user_disabled'; escrow: EscrowKeys }
+```
+وبعد الدالة `retryAfterSeconds` ضيف:
+```ts
+
+function escrowKeys(cfg: ApiConfig, companyId: string, deviceId: string): EscrowKeys {
+  const current = deriveDeviceEscrowKey(cfg.syncFileKeyHex, companyId, deviceId);
+  if (cfg.previousSyncFileKeyHex === null) return { dbKeyEscrowHex: current };
+  return { dbKeyEscrowHex: current, dbKeyEscrowPreviousHex: deriveDeviceEscrowKey(cfg.previousSyncFileKeyHex, companyId, deviceId) };
+}
+```
+وبدّل:
+```ts
+      return { kind: 'user_disabled', dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, own.id) };
+```
+بـ:
+```ts
+      return { kind: 'user_disabled', escrow: escrowKeys(cfg, profile.companyId, own.id) };
+```
+وبدّل:
+```ts
+          : { kind: 'device_revoked', wipe: false, dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, existing.id) };
+```
+بـ:
+```ts
+          : { kind: 'device_revoked', wipe: false, escrow: escrowKeys(cfg, profile.companyId, existing.id) };
+```
+وبدّل:
+```ts
+        syncFileKeyHex: deriveDeviceSyncKey(cfg.syncFileKeyHex, profile.companyId, device.id),
+        dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, device.id),
+```
+بـ:
+```ts
+        syncFileKeyHex: deriveDeviceSyncKey(cfg.syncFileKeyHex, profile.companyId, device.id),
+        ...escrowKeys(cfg, profile.companyId, device.id),
+```
+
+في `apps/api/src/routes/auth.ts` بدّل:
+```ts
+      case 'device_revoked':
+        return reply
+          .code(403)
+          .send({ error: 'device_revoked', wipe: outcome.wipe, ...(outcome.dbKeyEscrowHex === undefined ? {} : { dbKeyEscrowHex: outcome.dbKeyEscrowHex }) });
+      case 'user_disabled':
+        return reply.code(403).send({ error: 'user_disabled', dbKeyEscrowHex: outcome.dbKeyEscrowHex });
+```
+بـ:
+```ts
+      case 'device_revoked':
+        return reply.code(403).send({ error: 'device_revoked', wipe: outcome.wipe, ...(outcome.escrow ?? {}) });
+      case 'user_disabled':
+        return reply.code(403).send({ error: 'user_disabled', ...outcome.escrow });
+```
+
+في `apps/api/src/routes/sync-import.ts` بدّل:
+```ts
+    let payload: SyncFilePayload;
+    try {
+      payload = decryptSyncFile(file, deriveDeviceSyncKey(deps.cfg.syncFileKeyHex, header.companyId, header.deviceId));
+    } catch (error) {
+      if (error instanceof InvalidSyncFileError) return reply.code(400).send({ error: 'invalid_sync_file' });
+      throw error;
+    }
+```
+بـ:
+```ts
+    let payload: SyncFilePayload;
+    try {
+      payload = decryptWithKnownKeys(file, header, deps.cfg);
+    } catch (error) {
+      if (error instanceof InvalidSyncFileError) return reply.code(400).send({ error: 'invalid_sync_file' });
+      throw error;
+    }
+```
+وقبل `export function syncImportRoutes` ضيف:
+```ts
+/** R-M6: a file exported before the master key rotated was sealed with the device's key from the previous master. */
+function decryptWithKnownKeys(file: string, header: SyncFileHeader, cfg: ApiConfig): SyncFilePayload {
+  try {
+    return decryptSyncFile(file, deriveDeviceSyncKey(cfg.syncFileKeyHex, header.companyId, header.deviceId));
+  } catch (error) {
+    if (!(error instanceof InvalidSyncFileError) || cfg.previousSyncFileKeyHex === null) throw error;
+    return decryptSyncFile(file, deriveDeviceSyncKey(cfg.previousSyncFileKeyHex, header.companyId, header.deviceId));
+  }
+}
+
+```
+
+في `packages/data/src/api-client.ts` بدّل:
+```ts
+  /** A5 + C2: unwraps the escrow copy of the web database key. Only a password login returns it; never stored. */
+  dbKeyEscrowHex: string;
+}
+```
+بـ:
+```ts
+  /** A5 + C2: unwraps the escrow copy of the web database key. Only a password login returns it; never stored. */
+  dbKeyEscrowHex: string;
+  /** R-M6: while the server's master key rotates, the key a copy wrapped before the rotation opens with. */
+  dbKeyEscrowPreviousHex?: string;
+}
+```
+
+- [ ] **Step 4: اكتب كود التطبيق**
+
+`apps/app/src/state/escrow.ts`:
+```ts
+/** The escrow keys a password login returns (A5, C2) and, while the server's master key rotates, the previous one (R-M6). */
+export interface EscrowKeys {
+  current: string;
+  previous?: string;
+}
+
+/** From a login refusal body (revoked without wipe, user disabled); null when it carries no escrow key. */
+export function escrowKeysFrom(body: Record<string, unknown>): EscrowKeys | null {
+  const current = body.dbKeyEscrowHex;
+  if (typeof current !== 'string') return null;
+  const previous = body.dbKeyEscrowPreviousHex;
+  return typeof previous === 'string' ? { current, previous } : { current };
+}
+
+/** Tries the current key, then the previous one, and says which opened the copy so the caller can wrap it again. */
+export function openEscrowCopy(keys: EscrowKeys, unlock: (keyHex: string) => string | null): { key: string; previous: boolean } | null {
+  const current = unlock(keys.current);
+  if (current !== null) return { key: current, previous: false };
+  if (keys.previous === undefined) return null;
+  const old = unlock(keys.previous);
+  return old === null ? null : { key: old, previous: true };
+}
+```
+
+في `apps/app/src/db/key.ts` بدّل:
+```ts
+  /** Web: the key from the escrow copy, or null when there is none or this escrow key does not open it. */
+  unlockWithEscrow(escrowKeyHex: string): string | null;
+```
+بـ:
+```ts
+  /** Web: the key from the escrow copy, or null when there is none or this escrow key does not open it. */
+  unlockWithEscrow(escrowKeyHex: string): string | null;
+  /** Web (R-M6): wraps the escrow copy again with the server's current escrow key. Native: nothing to do. */
+  rewrapEscrow(key: string, escrow: { keyHex: string; deviceId: string }): void;
+```
+
+في `apps/app/src/db/key.web.ts` بدّل:
+```ts
+  escrowDeviceId: () => read<EscrowWrappedDbKey>(ESCROW)?.deviceId ?? null,
+```
+بـ:
+```ts
+  rewrapEscrow(key, escrow) {
+    write(ESCROW, wrapDbKeyWithEscrow(key, escrow.keyHex, escrow.deviceId));
+  },
+  escrowDeviceId: () => read<EscrowWrappedDbKey>(ESCROW)?.deviceId ?? null,
+```
+
+في `apps/app/src/db/key.native.ts` بدّل:
+```ts
+  unlockWithEscrow: () => null,
+```
+بـ:
+```ts
+  unlockWithEscrow: () => null,
+  rewrapEscrow() {
+    // Native keeps no escrow copy: the key is in the OS keychain.
+  },
+```
+
+في `apps/app/src/state/AppProvider.tsx`:
+
+بعد السطر `import { errorText, syncBlockText } from './messages';` ضيف:
+```tsx
+import { escrowKeysFrom, openEscrowCopy, type EscrowKeys } from './escrow';
+```
+
+بدّل:
+```tsx
+  const pendingKey = useRef<string | null>(null);
+```
+بـ:
+```tsx
+  const pendingKey = useRef<string | null>(null);
+  /** Web: the key this session's PIN opened; a password login wraps the escrow copy again with it after a master key rotation (R-M6). */
+  const unlockedKey = useRef<string | null>(null);
+```
+
+بدّل:
+```tsx
+  /** C2: the escrow key from a password login reopens the web database that a PIN lockout closed. */
+  async function openWithEscrow(escrowKeyHex: string): Promise<AbstractPowerSyncDatabase> {
+    const key = keyVault.unlockWithEscrow(escrowKeyHex);
+    if (!key) throw new Error(t('state.escrowMismatch'));
+    pendingKey.current = key;
+    return openWith(key);
+  }
+```
+بـ:
+```tsx
+  /**
+   * C2: the escrow key from a password login reopens the web database that a PIN lockout closed. R-M6: a copy wrapped
+   * before the master key rotated opens with the previous key and is wrapped again with the current one at once.
+   */
+  async function openWithEscrow(keys: EscrowKeys, deviceId: string): Promise<AbstractPowerSyncDatabase> {
+    const opened = openEscrowCopy(keys, (hex) => keyVault.unlockWithEscrow(hex));
+    if (!opened) throw new Error(t('state.escrowMismatch'));
+    if (opened.previous) keyVault.rewrapEscrow(opened.key, { keyHex: keys.current, deviceId });
+    pendingKey.current = opened.key;
+    return openWith(opened.key);
+  }
+```
+
+بدّل:
+```tsx
+        if (!opened && typeof error.body.dbKeyEscrowHex === 'string') opened = await openWithEscrow(error.body.dbKeyEscrowHex);
+```
+بـ:
+```tsx
+        const escrow = escrowKeysFrom(error.body);
+        const escrowDevice = keyVault.escrowDeviceId();
+        if (!opened && escrow && escrowDevice) opened = await openWithEscrow(escrow, escrowDevice);
+```
+
+بدّل:
+```tsx
+    if (!opened) opened = await openWithEscrow(response.dbKeyEscrowHex);
+```
+بـ:
+```tsx
+    if (!opened) {
+      opened = await openWithEscrow({ current: response.dbKeyEscrowHex, previous: response.dbKeyEscrowPreviousHex }, response.device.id);
+    } else if (keyVault.pinUnlocksKey && unlockedKey.current && keyVault.hasEscrowCopy() && !keyVault.unlockWithEscrow(response.dbKeyEscrowHex)) {
+      // R-M6: the PIN opened this session's key, and the escrow copy no longer opens with the server's current key (the
+      // master key rotated). Wrap it again now, so a later PIN lockout still reopens the same database.
+      keyVault.rewrapEscrow(unlockedKey.current, { keyHex: response.dbKeyEscrowHex, deviceId: response.device.id });
+    }
+```
+
+بدّل:
+```tsx
+      const opened = await openWith(result.dbKeyHex);
+      await afterOpen(opened, undefined, true);
+      return;
+```
+بـ:
+```tsx
+      unlockedKey.current = result.dbKeyHex;
+      const opened = await openWith(result.dbKeyHex);
+      await afterOpen(opened, undefined, true);
+      return;
+```
+
+بدّل:
+```tsx
+    resetSession();
+    pendingKey.current = null;
+    lastLogin.current = null;
+```
+بـ:
+```tsx
+    resetSession();
+    pendingKey.current = null;
+    unlockedKey.current = null;
+    lastLogin.current = null;
+```
+
+- [ ] **Step 5: شغّل الاختبارات**
+
+Run: `pnpm test && pnpm typecheck && pnpm lint`
+Expected: api `274 passed` (270 + 3 + 1)، app `92 passed` (89 + 3)، data زي ما هو (`LoginResponse` نوع بس). الـ typecheck بيمسك أي استخدام قديم لـ `dbKeyEscrowHex` في الـ outcome (مفيش غير اللي اتغيّر فوق).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add apps/api packages/data apps/app
+git commit -m "feat: master key rotation keeps old sync files and escrow copies working (R-M6)"
+git push
+```
+
+---
+### Task 7: ملف من جهاز السيرفر مابقاش يعرفه (سيرفر رجع من نسخة قديمة) بيتحجز `device_unknown`
+
+**Files:**
+- Modify: `packages/domain/src/quarantine.ts`، `apps/api/src/ingest/types.ts`، `apps/api/src/ingest/context.ts`، `apps/api/src/ingest/vouchers.ts`، `apps/api/src/routes/sync-import.ts`، `apps/api/test/sync-import.test.ts`
+
+**Interfaces:**
+- Consumes: `loadIngestContext`، `ingestOps`، `decryptWithKnownKeys` (Task 6).
+- Produces:
+  - سبب حجز جديد `'device_unknown'` في `QUARANTINE_REASONS`، و`HoldAllReason` بقى `'device_revoked' | 'user_disabled' | 'device_unknown'`.
+  - `unknownDeviceContext(companyId: string, deviceId: string): IngestContext` في `apps/api/src/ingest/context.ts`.
+  - `POST /api/sync/import-file` لملف جهازه مش موجود على السيرفر: بدل `403 source_device_not_found` (خطة M1a، "استيراد ملف من جهاز السيرفر مابقاش يعرفه خالص ... → M1c مع خطة الـ restore") بقى `200 { applied: 0, quarantined: N }`، وكل عملية بتتحجز `device_unknown`: صف `sync_quarantine` لكل عملية بالـ payload زي ما اتبعت، وصف سند `quarantined` من غير رقم (مفيش كود جهاز نقارن بيه). ده آمن لأن الملف اتفك بالمفتاح المشتق للجهاز ده بالظبط من المفتاح الرئيسي بتاع السيرفر ده (AES-GCM بيثبت إنه ماتعدلش)، فجهاز من السيرفر ده هو اللي عمله؛ ومفيش حاجة منه بتتطبق.
+  - الرفض بالأكواد التانية (`source_device_revoked`، `source_user_missing`) زي ما هو. الجهاز اللي كان اتلغى بمسح قبل الـ restore والسيرفر مابقاش فاكره بيتحجز ملفه `device_unknown` ومايترفضش: محجوز ومش متطبق، والمحاسب بيقرر.
+
+- [ ] **Step 1: عدّل الاختبار (الاختبار الفاشل)**
+
+في `apps/api/test/sync-import.test.ts` بدّل:
+```ts
+  it('refuses a file whose device the server does not know, under a code that is not about the importer\'s own device (review I1)', async () => {
+    const ghost = await loginAs(env.app, seeded, 'treasurer', 'mobile');
+    const file = fileFrom(ghost, []);
+    await env.db.delete(refreshSessions).where(eq(refreshSessions.deviceId, ghost.deviceId));
+    await env.db.delete(devices).where(eq(devices.id, ghost.deviceId));
+    const response = await importAs(accountant, file);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: 'source_device_not_found' });
+  });
+```
+بـ:
+```ts
+  it('holds every op of a file whose device this server no longer knows (a restored server), and applies none (M1c)', async () => {
+    const ghost = await loginAs(env.app, seeded, 'treasurer', 'mobile');
+    const voucherId = newId();
+    const file = fileFrom(ghost, postedVoucherOps(voucherId, 1, ghost));
+    await env.db.delete(refreshSessions).where(eq(refreshSessions.deviceId, ghost.deviceId));
+    await env.db.delete(devices).where(eq(devices.id, ghost.deviceId));
+    const response = await importAs(accountant, file);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    const [voucher] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, voucherId));
+    expect(voucher).toMatchObject({ status: 'quarantined', quarantineReason: 'device_unknown', docNumber: null, deviceId: ghost.deviceId });
+    const held = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, voucherId));
+    expect(held.map((row) => row.reason)).toEqual(['device_unknown']);
+    expect((held[0]?.payload as { doc_number?: string }).doc_number).toBe(formatDocNumber('PV', ghost.code, 2026, 1));
+  });
+```
+
+- [ ] **Step 2: شغّله واتأكد إنه فاشل**
+
+Run: `pnpm --filter @engaz/api exec vitest run test/sync-import.test.ts -t "no longer knows"`
+Expected: FAIL: `expected 403 to be 200`.
+
+- [ ] **Step 3: اكتب الكود**
+
+في `packages/domain/src/quarantine.ts` بدّل:
+```ts
+  'device_revoked',
+  'user_disabled',
+] as const;
+```
+بـ:
+```ts
+  'device_revoked',
+  'user_disabled',
+  // M1c (restore plan): a sync file from a device this server does not know, for example after it came back from an older backup. Stored, never applied.
+  'device_unknown',
+] as const;
+```
+
+في `apps/api/src/ingest/types.ts` بدّل:
+```ts
+/** A6 + C3: why every op of an imported file is held instead of applied. */
+export type HoldAllReason = Extract<QuarantineReason, 'device_revoked' | 'user_disabled'>;
+```
+بـ:
+```ts
+/** A6 + C3, and M1c (restore plan): why every op of an imported file is held instead of applied. */
+export type HoldAllReason = Extract<QuarantineReason, 'device_revoked' | 'user_disabled' | 'device_unknown'>;
+```
+وبدّل:
+```ts
+  /** Set only for an imported file whose device was revoked without wipe or whose user is disabled. */
+  holdReason: HoldAllReason | null;
+```
+بـ:
+```ts
+  /** Set only for an imported file whose device was revoked without wipe, whose user is disabled, or that this server does not know. */
+  holdReason: HoldAllReason | null;
+```
+
+في آخر `apps/api/src/ingest/context.ts` ضيف:
+```ts
+
+/** Never a real user: an unknown device's ops are all held, so no permission check ever reads this principal. */
+const NO_USER = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * M1c (restore plan): a file whose device this server does not know, for example after the server came back from a
+ * backup older than the device. The file opened with that device's own key, so a device of this server made it.
+ * Nothing in it applies: every op is held as device_unknown for the accountant (spec 5.5: a device's data is never
+ * refused). No device code is known, so a held voucher row keeps no number; sync_quarantine keeps each op as it came.
+ */
+export function unknownDeviceContext(companyId: string, deviceId: string): IngestContext {
+  return {
+    companyId,
+    deviceId,
+    deviceCode: '',
+    principal: { userId: NO_USER, companyId, deviceId, role: 'auditor', projectIds: [], approvalLimit: '0.00' },
+    holdReason: 'device_unknown',
+  };
+}
+```
+
+في `apps/api/src/ingest/vouchers.ts` بدّل:
+```ts
+import {
+  formatDocNumber,
+  isOpenDraftState,
+```
+بـ:
+```ts
+import {
+  formatDocNumber,
+  isDeviceCode,
+  isOpenDraftState,
+```
+وبدّل:
+```ts
+  const ownNumber =
+    keepNumber &&
+    heldStatus === 'posted' &&
+```
+بـ:
+```ts
+  const ownNumber =
+    keepNumber &&
+    // A file of a device this server does not know (device_unknown) has no code to check a number against.
+    isDeviceCode(ctx.deviceCode) &&
+    heldStatus === 'posted' &&
+```
+
+في `apps/api/src/routes/sync-import.ts` بدّل:
+```ts
+import { loadIngestContext, sendDeviceRefusal, sendSourceRefusal } from '../ingest/context';
+```
+بـ:
+```ts
+import { loadIngestContext, sendDeviceRefusal, sendSourceRefusal, unknownDeviceContext } from '../ingest/context';
+```
+وبدّل:
+```ts
+    const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId, 'import');
+    if (author.kind !== 'ok') return sendSourceRefusal(reply, author);
+```
+بـ:
+```ts
+    const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId, 'import');
+    // M1c (restore plan): a device this server no longer knows. Its own key opened the file, so every op is kept, held.
+    if (author.kind === 'not_found') {
+      return ingestOps(deps.db, unknownDeviceContext(claims.company_id, header.deviceId), payload.ops, { lockTimeoutMs: deps.cfg.ingestLockTimeoutMs });
+    }
+    if (author.kind !== 'ok') return sendSourceRefusal(reply, author);
+```
+
+- [ ] **Step 4: شغّل الاختبارات**
+
+Run: `pnpm --filter @engaz/api test && pnpm --filter @engaz/domain test && pnpm typecheck`
+Expected: api `274 passed` (الاختبار اتبدّل، العدد زي ما هو)، domain `117 passed` (اختبار `schemas.test.ts:242` بيفحص إن كل سبب من القايمة، فالسبب الجديد بيعدّي)، typecheck نضيف. converge مالوش دعوة (فحص 10 بيستورد ملف جهاز اتمسح `source_device_revoked`).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/domain apps/api
+git commit -m "feat(api): a sync file from a device the server no longer knows is held as device_unknown, never refused (restore plan)"
+git push
+```
+
+---
+
+### Task 8: أدوات الإعداد: أول شركة وصاحبها على سيرفر، وبيانات الديمو من الـ admin API
+
+**Files:**
+- Create: `apps/api/scripts/bootstrap-company.ts`، `apps/api/test/bootstrap.test.ts`
+- Create: `tools/admin/package.json`، `tools/admin/tsconfig.json`، `tools/admin/vitest.config.ts`، `tools/admin/src/client.ts`، `tools/admin/src/plan.ts`، `tools/admin/src/cli.ts`، `tools/admin/src/plan.test.ts`، `tools/admin/demo-plan.example.json`
+- Modify: `.gitignore`
+
+**Interfaces:**
+- Consumes: الـ admin API بتاع M1a Task 10 (`POST /api/admin/users`، `POST /api/admin/projects`، `POST /api/admin/cash-boxes`، `PUT /api/admin/cash-boxes/:id/owner`، `GET /api/admin/devices`)، و`hashPassword` و`writeAudit`.
+- Produces:
+  - `bootstrapCompany(db: Db, raw: unknown): Promise<{ companyId: string; ownerId: string; password: string }>`: أول شركة وصاحبها (الـ seed بتاع dev ممنوع على السيرفر). بيشتغل بدور الـ API نفسه تحت RLS، وبيرفض إيميل موجود، والباسورد عشوائي 20 حرف بيظهر مرة واحدة. CLI: `node dist/bootstrap-company.mjs` جوه كونتينر الـ API (Task 14 بيبنيه) بـ `ENGAZ_COMPANY_NAME` و`ENGAZ_OWNER_EMAIL` و`ENGAZ_OWNER_NAME`.
+  - حزمة `@engaz/admin`: `openAdminClient(apiUrl, email, password, fetchImpl?)`، و`demoPlanSchema` و`runPlan(client, plan, password?)`، وCLI: `apply <plan.json>` (مشروعات ثم مستخدمين ثم خزائن، وكل باسورد جديد بيظهر مرة واحدة)، و`devices`، و`assign-box <box-id> <device-code>`. القيم من البيئة بس (`ENGAZ_API_URL`، `ENGAZ_ADMIN_EMAIL`، `ENGAZ_ADMIN_PASSWORD`). الـ CLI بيدخل كجهاز ويب لصاحب الشركة وبيعمل تسجيل خروج في الآخر، فبيظهر عنده في الأجهزة "سجّل خروج".
+  - ملفات الخطة الحقيقية (فيها إيميلات ناس) محلية بس: `tools/admin/*.local.json` في `.gitignore`.
+  - api: 274 → 277. admin: 4 جديد.
+
+- [ ] **Step 1: اكتب الاختبارات الفاشلة**
+
+`apps/api/test/bootstrap.test.ts`:
+```ts
+import { eq } from 'drizzle-orm';
+import { companies, users } from '@engaz/db';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bootstrapCompany } from '../scripts/bootstrap-company';
+import { startTestEnv, type TestEnv } from './helpers';
+
+let env: TestEnv;
+
+beforeAll(async () => {
+  env = await startTestEnv();
+});
+
+afterAll(async () => {
+  await env.stop();
+});
+
+describe('the first company on a server (M1c)', () => {
+  it('creates the company and its owner, who signs in with the password shown once', async () => {
+    const result = await bootstrapCompany(env.db, { companyName: 'شركة الديمو', ownerEmail: 'Owner@Demo.test', ownerName: 'صاحب الشركة' });
+    const [company] = await env.db.select().from(companies).where(eq(companies.id, result.companyId));
+    expect(company?.name).toBe('شركة الديمو');
+    const [owner] = await env.db.select().from(users).where(eq(users.id, result.ownerId));
+    expect(owner).toMatchObject({ companyId: result.companyId, email: 'owner@demo.test', role: 'owner', syncScope: 'full', approvalLimit: null });
+    const login = await env.app.inject({ method: 'POST', url: '/api/auth/login', payload: { identifier: 'owner@demo.test', password: result.password, device: { kind: 'web' } } });
+    expect(login.statusCode).toBe(200);
+    expect((login.json() as { user: { role: string } }).user.role).toBe('owner');
+  });
+
+  it('refuses an e-mail that already exists, in any case', async () => {
+    await bootstrapCompany(env.db, { companyName: 'Company One', ownerEmail: 'same@demo.test', ownerName: 'One' });
+    await expect(bootstrapCompany(env.db, { companyName: 'Company Two', ownerEmail: 'SAME@demo.test', ownerName: 'Two' })).rejects.toThrow('already exists');
+  });
+
+  it('refuses a name or an e-mail that does not pass the rules', async () => {
+    await expect(bootstrapCompany(env.db, { companyName: 'x', ownerEmail: 'a@demo.test', ownerName: 'n' })).rejects.toThrow();
+    await expect(bootstrapCompany(env.db, { companyName: 'Valid Co', ownerEmail: 'not-an-email', ownerName: 'n' })).rejects.toThrow();
+  });
+});
+```
+
+`tools/admin/src/plan.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import type { AdminClient } from './client';
+import { demoPlanSchema, runPlan } from './plan';
+
+function fakeClient(): AdminClient & { calls: string[] } {
+  const calls: string[] = [];
+  let next = 0;
+  const id = () => `00000000-0000-4000-8000-${String(++next).padStart(12, '0')}`;
+  return {
+    calls,
+    createProject: async (input) => (calls.push(`project ${input.code}`), { id: id() }),
+    createUser: async (input) => (calls.push(`user ${input.email} ${input.role} [${input.projectIds.join(',')}]`), { id: id() }),
+    createCashBox: async (input) => (calls.push(`box ${input.name} ${input.projectId ?? '-'}`), { id: id() }),
+    setCashBoxOwner: async () => undefined,
+    listDevices: async () => [],
+    close: async () => undefined,
+  };
+}
+
+const plan = demoPlanSchema.parse({
+  projects: [{ code: 'P1', name: 'مشروع 1' }],
+  users: [
+    { email: 'accountant@example.com', name: 'المحاسب', role: 'accountant' },
+    { email: 'engineer@example.com', name: 'المهندس', role: 'engineer', projects: ['P1'] },
+  ],
+  cashBoxes: [{ name: 'عهدة المهندس', kind: 'custody', accountCode: '1105-ENG', project: 'P1' }],
+});
+
+describe('demo plan (M1c)', () => {
+  it('creates projects, then users with their projects, then cash boxes, in that order', async () => {
+    const client = fakeClient();
+    const report = await runPlan(client, plan, () => 'generated-password-1');
+    expect(client.calls).toEqual([
+      'project P1',
+      'user accountant@example.com accountant []',
+      'user engineer@example.com engineer [00000000-0000-4000-8000-000000000001]',
+      'box عهدة المهندس 00000000-0000-4000-8000-000000000001',
+    ]);
+    expect(report.users.map((user) => user.password)).toEqual(['generated-password-1', 'generated-password-1']);
+  });
+
+  it('gives every user a different random password by default', async () => {
+    const report = await runPlan(fakeClient(), plan);
+    const [first, second] = report.users.map((user) => user.password);
+    expect(first).not.toBe(second);
+    expect(first?.length).toBe(20);
+  });
+
+  it('stops at a project code the plan does not define', async () => {
+    const broken = demoPlanSchema.parse({ users: [{ email: 'e@example.com', name: 'e', role: 'engineer', projects: ['P9'] }] });
+    await expect(runPlan(fakeClient(), broken)).rejects.toThrow('Project P9 is not in this plan');
+  });
+
+  it('refuses a plan with a bad e-mail or an unknown role', () => {
+    expect(demoPlanSchema.safeParse({ users: [{ email: 'nope', name: 'x', role: 'accountant' }] }).success).toBe(false);
+    expect(demoPlanSchema.safeParse({ users: [{ email: 'a@example.com', name: 'x', role: 'boss' }] }).success).toBe(false);
+  });
+});
+```
+
+- [ ] **Step 2: شغّلهم واتأكد إنهم فاشلين**
+
+Run: `pnpm --filter @engaz/api exec vitest run test/bootstrap.test.ts`
+Expected: FAIL: `Cannot find module '../scripts/bootstrap-company'`. (اختبارات `@engaz/admin` بتتشغّل في Step 4 بعد ما الحزمة تتعمل.)
+
+- [ ] **Step 3: اكتب الكود**
+
+`apps/api/scripts/bootstrap-company.ts`:
+```ts
+import { randomBytes } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { companies, createDb, userCredentials, users, withAppRole, withTenant, type Db } from '@engaz/db';
+import { newId, syncScopeFor } from '@engaz/domain';
+import { writeAudit } from '../src/audit';
+import { hashPassword } from '../src/auth/passwords';
+
+export const bootstrapInput = z.object({
+  companyName: z.string().trim().min(2).max(80),
+  ownerEmail: z.email().max(254),
+  ownerName: z.string().trim().min(1).max(120),
+});
+
+export interface BootstrapResult {
+  companyId: string;
+  ownerId: string;
+  /** Shown once and never stored in clear: the owner signs in with it; the other users come from the admin API. */
+  password: string;
+}
+
+/** 15 random bytes: 20 characters, inside the password policy (A1: 10 to 128). */
+export function newPassword(): string {
+  return randomBytes(15).toString('base64url');
+}
+
+/**
+ * M1c: the first company and its owner on a server, where the dev seed never runs. Everything after it (users,
+ * projects, cash boxes) goes through the admin API (tools/admin). Runs as the API's own database role, under RLS.
+ */
+export async function bootstrapCompany(db: Db, raw: unknown): Promise<BootstrapResult> {
+  const input = bootstrapInput.parse(raw);
+  const email = input.ownerEmail.toLowerCase();
+  const taken = await withAppRole(db, async (tx) => (await tx.execute(sql`select 1 from engaz_login_lookup(${email})`)).rows.length > 0);
+  if (taken) throw new Error(`A user with ${email} already exists`);
+  const companyId = newId();
+  const ownerId = newId();
+  const password = newPassword();
+  const passwordHash = await hashPassword(password);
+  await withTenant(db, companyId, async (tx) => {
+    await tx.insert(companies).values({ id: companyId, name: input.companyName });
+    await tx.insert(users).values({ id: ownerId, companyId, email, displayName: input.ownerName, role: 'owner', syncScope: syncScopeFor('owner'), approvalLimit: null });
+    await tx.insert(userCredentials).values({ userId: ownerId, companyId, passwordHash });
+    await writeAudit(tx, { companyId, userId: ownerId, deviceId: null, action: 'company.bootstrap', tableName: 'companies', rowId: companyId });
+  });
+  return { companyId, ownerId, password };
+}
+
+// CLI (inside the API container): ENGAZ_COMPANY_NAME, ENGAZ_OWNER_EMAIL and ENGAZ_OWNER_NAME in the environment.
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error('DATABASE_URL is required');
+  const { db, pool } = createDb(databaseUrl);
+  try {
+    const result = await bootstrapCompany(db, {
+      companyName: process.env.ENGAZ_COMPANY_NAME,
+      ownerEmail: process.env.ENGAZ_OWNER_EMAIL,
+      ownerName: process.env.ENGAZ_OWNER_NAME,
+    });
+    console.error('The password shows once: hand it to the owner and keep no copy.');
+    console.log(JSON.stringify({ companyId: result.companyId, ownerId: result.ownerId, email: process.env.ENGAZ_OWNER_EMAIL?.toLowerCase(), password: result.password }));
+  } finally {
+    await pool.end();
+  }
+}
+```
+
+`tools/admin/package.json`:
+```json
+{
+  "name": "@engaz/admin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "admin": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@engaz/domain": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}
+```
+
+`tools/admin/tsconfig.json`:
+```json
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["src", "vitest.config.ts"]
+}
+```
+
+`tools/admin/vitest.config.ts`:
+```ts
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({ test: { include: ['src/**/*.test.ts'] } });
+```
+
+`tools/admin/src/client.ts`:
+```ts
+import type { Role } from '@engaz/domain';
+
+export class AdminApiError extends Error {
+  override name = 'AdminApiError';
+
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(`HTTP ${status}: ${code}`);
+  }
+}
+
+export interface AdminDeviceRow {
+  id: string;
+  code: string;
+  kind: string;
+  displayName: string;
+  revokedAt: string | null;
+  lastSeenAt: string | null;
+}
+
+export interface AdminClient {
+  createProject(input: { code: string; name: string }): Promise<{ id: string }>;
+  createUser(input: { email: string; displayName: string; role: Role; password: string; projectIds: string[] }): Promise<{ id: string }>;
+  createCashBox(input: { name: string; kind: 'cash' | 'bank' | 'custody'; accountCode: string; projectId: string | null }): Promise<{ id: string }>;
+  setCashBoxOwner(cashBoxId: string, deviceId: string): Promise<void>;
+  listDevices(): Promise<AdminDeviceRow[]>;
+  /** Signs the CLI's own web device out (A7): the owner sees it as signed out, never as a live device. */
+  close(): Promise<void>;
+}
+
+/** Signs in as the owner and talks to the admin API of M1a Task 10; every rule (A9, A12, RLS) stays on the server. */
+export async function openAdminClient(apiUrl: string, email: string, password: string, fetchImpl: typeof fetch = fetch): Promise<AdminClient> {
+  async function call<T>(method: string, path: string, body: unknown, token?: string): Promise<T> {
+    const response = await fetchImpl(`${apiUrl}${path}`, {
+      method,
+      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      let code = 'http_error';
+      try {
+        const parsed = JSON.parse(text) as { error?: unknown };
+        if (typeof parsed.error === 'string') code = parsed.error;
+      } catch {
+        // Not JSON: keep the generic code.
+      }
+      throw new AdminApiError(response.status, code);
+    }
+    return (text ? JSON.parse(text) : {}) as T;
+  }
+
+  const session = await call<{ accessToken: string; refreshToken: string; device: { id: string } }>('POST', '/api/auth/login', {
+    identifier: email,
+    password,
+    device: { kind: 'web' },
+  });
+  const token = session.accessToken;
+  return {
+    createProject: (input) => call('POST', '/api/admin/projects', input, token),
+    createUser: (input) => call('POST', '/api/admin/users', input, token),
+    createCashBox: (input) => call('POST', '/api/admin/cash-boxes', input, token),
+    setCashBoxOwner: async (cashBoxId, deviceId) => {
+      await call('PUT', `/api/admin/cash-boxes/${cashBoxId}/owner`, { deviceId }, token);
+    },
+    listDevices: async () => (await call<{ devices: AdminDeviceRow[] }>('GET', '/api/admin/devices', undefined, token)).devices,
+    close: async () => {
+      await call('POST', '/api/auth/logout', { refreshToken: session.refreshToken, deviceId: session.device.id });
+    },
+  };
+}
+```
+
+`tools/admin/src/plan.ts`:
+```ts
+import { randomBytes } from 'node:crypto';
+import { ROLES } from '@engaz/domain';
+import { z } from 'zod';
+import type { AdminClient } from './client';
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+/** The demo company's data (decision C1). The real file names real people: keep it as tools/admin/*.local.json. */
+export const demoPlanSchema = z.object({
+  projects: z.array(z.object({ code: text(32), name: text(200) })).default([]),
+  users: z.array(z.object({ email: z.email().max(254), name: text(120), role: z.enum(ROLES), projects: z.array(text(32)).default([]) })).default([]),
+  cashBoxes: z.array(z.object({ name: text(120), kind: z.enum(['cash', 'bank', 'custody']), accountCode: text(32), project: text(32).optional() })).default([]),
+});
+
+export type DemoPlan = z.infer<typeof demoPlanSchema>;
+
+export interface PlanReport {
+  projects: { code: string; id: string }[];
+  users: { email: string; role: string; id: string; password: string }[];
+  cashBoxes: { name: string; id: string }[];
+}
+
+/** 15 random bytes: 20 characters, inside the password policy (A1). */
+export function newPassword(): string {
+  return randomBytes(15).toString('base64url');
+}
+
+/** Projects first (users and boxes name them by code), then users, then cash boxes. Stops at the first refusal. */
+export async function runPlan(client: AdminClient, plan: DemoPlan, password: () => string = newPassword): Promise<PlanReport> {
+  const report: PlanReport = { projects: [], users: [], cashBoxes: [] };
+  const projectIds = new Map<string, string>();
+  for (const project of plan.projects) {
+    const { id } = await client.createProject(project);
+    projectIds.set(project.code, id);
+    report.projects.push({ code: project.code, id });
+  }
+  const idOf = (code: string): string => {
+    const id = projectIds.get(code);
+    if (!id) throw new Error(`Project ${code} is not in this plan`);
+    return id;
+  };
+  for (const user of plan.users) {
+    const projectIdsOfUser = user.projects.map(idOf);
+    const secret = password();
+    const { id } = await client.createUser({ email: user.email, displayName: user.name, role: user.role, password: secret, projectIds: projectIdsOfUser });
+    report.users.push({ email: user.email, role: user.role, id, password: secret });
+  }
+  for (const box of plan.cashBoxes) {
+    const { id } = await client.createCashBox({ name: box.name, kind: box.kind, accountCode: box.accountCode, projectId: box.project ? idOf(box.project) : null });
+    report.cashBoxes.push({ name: box.name, id });
+  }
+  return report;
+}
+```
+
+`tools/admin/src/cli.ts`:
+```ts
+import { readFileSync } from 'node:fs';
+import { openAdminClient } from './client';
+import { demoPlanSchema, runPlan } from './plan';
+
+const USAGE = `Usage (ENGAZ_API_URL, ENGAZ_ADMIN_EMAIL and ENGAZ_ADMIN_PASSWORD in the environment, never on the command line):
+  pnpm --filter @engaz/admin admin apply <plan.json>                 projects, users, cash boxes; each new password shows once
+  pnpm --filter @engaz/admin admin devices                           the company's devices
+  pnpm --filter @engaz/admin admin assign-box <box-id> <device-code> the device that pays out of that box (spec 5.4)`;
+
+function env(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required\n${USAGE}`);
+  return value;
+}
+
+const [command, ...args] = process.argv.slice(2);
+if (command !== 'apply' && command !== 'devices' && command !== 'assign-box') {
+  console.error(USAGE);
+  process.exit(2);
+}
+const client = await openAdminClient(env('ENGAZ_API_URL').replace(/\/+$/, ''), env('ENGAZ_ADMIN_EMAIL'), env('ENGAZ_ADMIN_PASSWORD'));
+try {
+  if (command === 'apply') {
+    const file = args[0];
+    if (!file) throw new Error(USAGE);
+    const report = await runPlan(client, demoPlanSchema.parse(JSON.parse(readFileSync(file, 'utf8'))));
+    console.error('Each password below shows once: hand it to its user and keep no copy.');
+    console.log(JSON.stringify(report, null, 2));
+  } else if (command === 'devices') {
+    for (const device of await client.listDevices()) {
+      console.log([device.code, device.kind, device.displayName, device.revokedAt ? 'revoked' : 'active', device.lastSeenAt ?? 'never'].join('\t'));
+    }
+  } else {
+    const [boxId, code] = args;
+    if (!boxId || !code) throw new Error(USAGE);
+    const device = (await client.listDevices()).find((candidate) => candidate.code === code && candidate.revokedAt === null);
+    if (!device) throw new Error(`No active device ${code}`);
+    await client.setCashBoxOwner(boxId, device.id);
+    console.log(`cash box ${boxId} -> ${code}`);
+  }
+} finally {
+  await client.close().catch(() => undefined);
+}
+```
+
+`tools/admin/demo-plan.example.json` (مثال بأسامي وإيميلات وهمية؛ الملف الحقيقي `tools/admin/demo-plan.local.json`):
+```json
+{
+  "projects": [{ "code": "P1", "name": "مشروع تجريبي" }],
+  "users": [
+    { "email": "accountant@example.com", "name": "المحاسب", "role": "accountant" },
+    { "email": "treasurer@example.com", "name": "أمين الخزنة", "role": "treasurer" },
+    { "email": "storekeeper@example.com", "name": "أمين المخزن", "role": "storekeeper" },
+    { "email": "engineer@example.com", "name": "مهندس الموقع", "role": "engineer", "projects": ["P1"] },
+    { "email": "auditor@example.com", "name": "المراجع", "role": "auditor" }
+  ],
+  "cashBoxes": [
+    { "name": "الخزنة الرئيسية", "kind": "cash", "accountCode": "1101-MAIN" },
+    { "name": "عهدة مهندس الموقع", "kind": "custody", "accountCode": "1105-P1", "project": "P1" }
+  ]
+}
+```
+
+في `.gitignore` بعد السطر `infra/staging/.env` ضيف:
+```
+tools/admin/*.local.json
+```
+
+- [ ] **Step 4: شغّل الاختبارات**
+
+Run:
+```bash
+pnpm install
+pnpm --filter @engaz/api test && pnpm --filter @engaz/admin test && pnpm typecheck && pnpm lint
+```
+Expected: api `277 passed` (274 + 3)، admin `4 passed`، typecheck (ومعاه `@engaz/admin`) نضيف، الـ lint نضيف.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add apps/api/scripts/bootstrap-company.ts apps/api/test/bootstrap.test.ts tools/admin .gitignore pnpm-lock.yaml
+git commit -m "feat: bootstrap the first company on a server; admin CLI for the demo users, projects and cash boxes"
+git push
+```
+
+---
+
+### Task 9: باقي ملاحظات M1b: `t()` مابيقعش، والتباين، والحجب حسب نوعه، والتنبيه مع الحجب، ونص الجهاز اللي ماتسجلش
+
+**Files:**
+- Modify: `packages/i18n/src/translate.ts`، `packages/i18n/src/messages/ar.ts`، `packages/i18n/src/messages/en.ts`
+- Create: `packages/i18n/src/translate-fallback.test.ts`
+- Modify: `packages/ui/src/tokens.ts`، `packages/ui/src/color.ts`
+- Create: `packages/ui/src/status-contrast.test.ts`
+- Create: `apps/app/src/state/sync-block.ts`، `apps/app/src/state/sync-block.test.ts`
+- Modify: `apps/app/src/state/types.ts`، `apps/app/src/state/messages.ts`، `apps/app/src/state/messages.test.ts`، `apps/app/src/state/AppProvider.tsx`، `apps/app/src/shell/SyncBlockBanner.tsx`، `apps/app/src/screens/ApprovalLimitsScreen.tsx`، `apps/app/src/stale/stale.ts`، `apps/app/src/stale/StaleGate.tsx`، `apps/app/src/theme/AppTheme.tsx`
+- Create: `apps/app/src/stale/stale-paused.test.ts`
+- Modify: `packages/data/src/device.ts`
+
+**Interfaces:**
+- Consumes: `AuthFailure` (`@engaz/data`)، والمفاتيح `state.block.expired`/`unknown` و`state.blocked.revoked`/`disabled`.
+- Produces:
+  - `createTranslator` مابيرميش لمفتاح مش في القاموس (M1b m3): النص العربي لو الإنجليزي ناقصه، وإلا المفتاح نفسه.
+  - ألوان الحالة الفاتحة: ok وdone `#03694c`، وdanger `#b91c1c` (M1b m4، T8-m4)، و`blendOver(rgba, base): string` في `@engaz/ui/color`، واختبار لكل حالة على لونها فوق الصفحة وفوق الكارت الصلب في الثيمين (اتحسبت وقت كتابة الخطة: أقل قيمة 4.69).
+  - `SyncBlockKind = 'expired' | 'unknown' | 'revoked' | 'disabled'`، و`syncBlockKindOf(failure)`، و`canPasswordLogin(kind)` (دخول بالباسورد بس لـ expired وunknown)، و`SYNC_BLOCK_TEXT` في `apps/app/src/state/sync-block.ts`.
+  - `AppState.syncBlockKind: SyncBlockKind | null` جنب `syncBlock` (النص بقى بيتحسب من النوع وقت العرض، فبيتبع اللغة الحالية).
+  - شريط الحجب: الجهاز اللي اتلغى من غير مسح أو المستخدم المتوقف مابيشوفوش "دخول بالباسورد" (كان طريق مسدود، re-review)، وبيشوفوا نص `state.blocked.*` (صدّر وبعدين امسح الجهاز).
+  - `showStaleWarning(stale: boolean, syncPaused: boolean): boolean` في `apps/app/src/stale/stale.ts`: كارت وشريط الـ 7 أيام مابيظهروش طول ما المزامنة محجوبة (re-review: كانوا بيقولوا "وصّل الجهاز بالنت" والجهاز متصل).
+  - `NoLocalDeviceError` في `@engaz/data` (من `requireLocalDevice`)، ونصه في القاموس `state.noDeviceYet` (re-review: تصدير على تسطيبة جديدة كان بيطلّع إنجليزي).
+  - `setThemePref`/`setLitePref` مابيرموش أبداً (T14-m2).
+  - i18n 86 → 87، ui 12 → 15، app 92 → 97.
+
+- [ ] **Step 1: اكتب الاختبارات الفاشلة**
+
+`packages/i18n/src/translate-fallback.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import type { MessageKey } from './messages/ar';
+import { createTranslator } from './translate';
+
+describe('a key no catalog has (M1b final review m3)', () => {
+  it('shows the key instead of throwing, so a status a newer server adds never crashes an older device', () => {
+    expect(createTranslator('ar')('status.not_a_status' as MessageKey)).toBe('status.not_a_status');
+    expect(createTranslator('en')('status.not_a_status' as MessageKey)).toBe('status.not_a_status');
+  });
+});
+```
+
+`packages/ui/src/status-contrast.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { blendOver, contrastRatio } from './color';
+import { palettes } from './tokens';
+
+describe('status pills on their own tint (M1b final review m4)', () => {
+  it('blends an rgba fill over an opaque surface', () => {
+    expect(blendOver('rgba(0,0,0,.5)', '#ffffff')).toBe('#808080');
+    expect(blendOver('rgba(255,255,255,1)', '#000000')).toBe('#ffffff');
+  });
+
+  it.each(['light', 'dark'] as const)('keeps every status text readable on its tint over the page and over a solid card in %s (WCAG AA)', (scheme) => {
+    const palette = palettes[scheme];
+    for (const [tone, colors] of Object.entries(palette.status)) {
+      for (const surface of [palette.background, palette.solidBg]) {
+        expect(contrastRatio(colors.fg, blendOver(colors.bg, surface)), `${scheme} ${tone} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
+```
+
+`apps/app/src/state/sync-block.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { canPasswordLogin, SYNC_BLOCK_TEXT, syncBlockKindOf, type SyncBlockKind } from './sync-block';
+
+describe('paused sync by kind (M1b final re-review)', () => {
+  it('names the kind of every auth failure', () => {
+    expect(syncBlockKindOf({ kind: 'device_revoked', wipe: false })).toBe('revoked');
+    expect(syncBlockKindOf({ kind: 'device_unknown' })).toBe('unknown');
+    expect(syncBlockKindOf({ kind: 'signed_out', reason: 'user_disabled' })).toBe('disabled');
+    expect(syncBlockKindOf({ kind: 'signed_out', reason: 'invalid_refresh' })).toBe('expired');
+  });
+
+  it('offers the password login only where it leads somewhere', () => {
+    const kinds: (SyncBlockKind | null)[] = ['expired', 'unknown', 'revoked', 'disabled', null];
+    expect(kinds.map(canPasswordLogin)).toEqual([true, true, false, false, false]);
+  });
+
+  it('tells a revoked device and a disabled user to export, then erase the device', () => {
+    expect(SYNC_BLOCK_TEXT.revoked).toBe('state.blocked.revoked');
+    expect(SYNC_BLOCK_TEXT.disabled).toBe('state.blocked.disabled');
+  });
+});
+```
+
+في `apps/app/src/state/messages.test.ts` بدّل أول سطر:
+```ts
+import { SyncFileTooLargeError } from '@engaz/data';
+```
+بـ:
+```ts
+import { NoLocalDeviceError, SyncFileTooLargeError } from '@engaz/data';
+```
+وضيف في آخر الملف:
+```ts
+
+describe('an installation that never signed in (M1b final re-review, T13-m5)', () => {
+  it('says there is nothing to export, from the catalog, on every screen', () => {
+    expect(errorText(new NoLocalDeviceError())).toBe(t('state.noDeviceYet'));
+    expect(loginErrorText(new NoLocalDeviceError())).toBe(t('state.noDeviceYet'));
+  });
+});
+```
+
+`apps/app/src/stale/stale-paused.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { showStaleWarning } from './stale';
+
+describe('the stale warning while sync is paused (M1b final re-review)', () => {
+  it('shows only for a stale device whose sync is not paused: the paused banner already says why and what to do', () => {
+    expect([showStaleWarning(true, false), showStaleWarning(true, true), showStaleWarning(false, false), showStaleWarning(false, true)]).toEqual([true, false, false, false]);
+  });
+});
+```
+
+- [ ] **Step 2: شغّلهم واتأكد إنهم فاشلين**
+
+Run:
+```bash
+pnpm --filter @engaz/i18n exec vitest run src/translate-fallback.test.ts
+pnpm --filter @engaz/ui exec vitest run src/status-contrast.test.ts
+pnpm --filter @engaz/app exec vitest run src/state/sync-block.test.ts src/state/messages.test.ts src/stale/stale-paused.test.ts
+```
+Expected: FAIL: i18n `TypeError: Cannot read properties of undefined (reading 'replace')`؛ ui `blendOver is not a function` (وبعد ما يتكتب: `light ok on #edf0f4: expected 4.19… to be greater than or equal to 4.5`)؛ app `Cannot find module './sync-block'`، و`NoLocalDeviceError` مش متصدّر، و`showStaleWarning is not a function`.
+
+- [ ] **Step 3: اكتب الكود**
+
+في `packages/i18n/src/translate.ts` بدّل:
+```ts
+export function createTranslator(language: Language): Translate {
+  const catalog = CATALOGS[language];
+  return (key, params) => interpolate(catalog[key], params);
+}
+```
+بـ:
+```ts
+/**
+ * M1b final review m3: a key built from synced data (a status or a cash-box kind that a newer server added) must not
+ * crash an older device: the Arabic source text if only English lacks it, else the key itself.
+ */
+export function createTranslator(language: Language): Translate {
+  const catalog: Readonly<Record<string, string>> = CATALOGS[language];
+  const source: Readonly<Record<string, string>> = CATALOGS.ar;
+  return (key, params) => interpolate(catalog[key] ?? source[key] ?? key, params);
+}
+```
+
+في `packages/i18n/src/messages/ar.ts` امسح السطرين:
+```ts
+  'state.block.revoked': 'الجهاز ده اتلغى من الإدارة. شغلك المحلي محفوظ على الجهاز. صدّر ملف مزامنة وابعته للمحاسب.',
+```
+```ts
+  'state.block.disabled': 'الحساب ده اتوقف. شغلك المحلي محفوظ على الجهاز. صدّر ملف مزامنة وابعته للمحاسب.',
+```
+وقبل `} as const satisfies Record<string, string>;` ضيف:
+```ts
+  // M1c-1 Task 9
+  'state.noDeviceYet': 'الجهاز ده لسه ماسجّلش دخول على السيرفر، فمفيش شغل يتصدّر.',
+```
+
+في `packages/i18n/src/messages/en.ts` امسح السطرين:
+```ts
+  'state.block.revoked': 'This device was revoked by the administration. Your local work is kept on this device. Export a sync file and send it to the accountant.',
+```
+```ts
+  'state.block.disabled': 'This account was disabled. Your local work is kept on this device. Export a sync file and send it to the accountant.',
+```
+وقبل `};` الأخير ضيف:
+```ts
+  // M1c-1 Task 9
+  'state.noDeviceYet': 'This device has not signed in to the server yet, so there is no work to export.',
+```
+
+في `packages/ui/src/tokens.ts` (الثيم الفاتح بس) بدّل:
+```ts
+      ok: { fg: '#047857', bg: 'rgba(5,150,105,.12)' },
+```
+بـ:
+```ts
+      ok: { fg: '#03694c', bg: 'rgba(5,150,105,.12)' },
+```
+وبدّل:
+```ts
+      done: { fg: '#047857', bg: 'rgba(16,185,129,.1)' },
+      danger: { fg: '#c81e1e', bg: 'rgba(200,30,30,.1)' },
+```
+بـ:
+```ts
+      done: { fg: '#03694c', bg: 'rgba(16,185,129,.1)' },
+      danger: { fg: '#b91c1c', bg: 'rgba(200,30,30,.1)' },
+```
+
+في آخر `packages/ui/src/color.ts` ضيف:
+```ts
+
+/** The opaque color an rgba() fill shows over an opaque #rrggbb surface: how a tinted pill really looks (M1b m4). */
+export function blendOver(rgba: string, base: string): string {
+  const match = /^rgba\((\d{1,3}),(\d{1,3}),(\d{1,3}),([\d.]+)\)$/.exec(rgba.replace(/\s+/g, ''));
+  if (!match) throw new Error(`Not an rgba() color: ${rgba}`);
+  const baseMatch = /^#([0-9a-f]{6})$/i.exec(base);
+  if (!baseMatch) throw new Error(`Not a #rrggbb color: ${base}`);
+  const [, r = '0', g = '0', b = '0', a = '1'] = match;
+  const alpha = Number(a);
+  const under = parseInt(baseMatch[1] ?? '000000', 16);
+  const below = [(under >> 16) & 255, (under >> 8) & 255, under & 255];
+  const mixed = [r, g, b].map((value, index) => Math.round(Number(value) * alpha + (below[index] ?? 0) * (1 - alpha)));
+  return `#${mixed.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+```
+
+`apps/app/src/state/sync-block.ts`:
+```ts
+import type { AuthFailure } from '@engaz/data';
+import type { MessageKey } from '@engaz/i18n';
+
+/** Why sync waits while local work goes on behind the PIN (M1a local-work rule). */
+export type SyncBlockKind = 'expired' | 'unknown' | 'revoked' | 'disabled';
+
+export function syncBlockKindOf(failure: AuthFailure): SyncBlockKind {
+  switch (failure.kind) {
+    case 'device_revoked':
+      return 'revoked';
+    case 'device_unknown':
+      return 'unknown';
+    case 'signed_out':
+      return failure.reason === 'user_disabled' ? 'disabled' : 'expired';
+  }
+}
+
+/**
+ * M1b final re-review: a password login is a way on only for an expired session (it resumes as the same device) and
+ * for an unknown device (the login screen's guarded wipe registers a new one). A device the owner revoked, or a
+ * disabled user, gets the same refusal again; those see the export and how to erase the device instead.
+ */
+export function canPasswordLogin(kind: SyncBlockKind | null): boolean {
+  return kind === 'expired' || kind === 'unknown';
+}
+
+export const SYNC_BLOCK_TEXT: Readonly<Record<SyncBlockKind, MessageKey>> = {
+  expired: 'state.block.expired',
+  unknown: 'state.block.unknown',
+  revoked: 'state.blocked.revoked',
+  disabled: 'state.blocked.disabled',
+};
+```
+
+في `apps/app/src/state/types.ts` بدّل:
+```ts
+import type { TokenManager } from '@engaz/data';
+```
+بـ:
+```ts
+import type { TokenManager } from '@engaz/data';
+import type { SyncBlockKind } from './sync-block';
+```
+وبدّل:
+```ts
+  /** Why sync is paused while local work goes on behind the PIN (expired session, revoked device, disabled user, unknown device). */
+  syncBlock: string | null;
+```
+بـ:
+```ts
+  /** Why sync is paused while local work goes on behind the PIN (expired session, revoked device, disabled user, unknown device). */
+  syncBlock: string | null;
+  /** The same reason as a kind (M1b re-review): decides whether the password login is offered. */
+  syncBlockKind: SyncBlockKind | null;
+```
+
+في `apps/app/src/state/messages.ts` بدّل أول سطر:
+```ts
+import { ApiError, EXPORT_OP_LIMIT, PendingWorkError, SyncFileTooLargeError, type AuthFailure } from '@engaz/data';
+```
+بـ:
+```ts
+import { ApiError, EXPORT_OP_LIMIT, NoLocalDeviceError, PendingWorkError, SyncFileTooLargeError } from '@engaz/data';
+```
+وبدّل:
+```ts
+import { LocalWorkKeptError } from './types';
+```
+بـ:
+```ts
+import { SYNC_BLOCK_TEXT, type SyncBlockKind } from './sync-block';
+import { LocalWorkKeptError } from './types';
+```
+وبدّل:
+```ts
+  if (cause instanceof SyncFileTooLargeError) return t('syncFiles.tooManyOps', { max: formatCount(EXPORT_OP_LIMIT) });
+  return cause instanceof Error ? cause.message : String(cause);
+```
+بـ:
+```ts
+  if (cause instanceof SyncFileTooLargeError) return t('syncFiles.tooManyOps', { max: formatCount(EXPORT_OP_LIMIT) });
+  // M1b re-review: an export on an installation that never signed in (the login screen of a fresh install).
+  if (cause instanceof NoLocalDeviceError) return t('state.noDeviceYet');
+  return cause instanceof Error ? cause.message : String(cause);
+```
+وبدّل:
+```ts
+/** What the home screen says while sync waits; local work goes on (local-work rule). */
+export function syncBlockText(failure: AuthFailure): string {
+  switch (failure.kind) {
+    case 'device_revoked':
+      return t('state.block.revoked');
+    case 'device_unknown':
+      return t('state.block.unknown');
+    case 'signed_out':
+      return failure.reason === 'user_disabled' ? t('state.block.disabled') : t('state.block.expired');
+  }
+}
+```
+بـ:
+```ts
+/** What the paused-sync banner says; local work goes on (local-work rule). Made at render, so it follows the language. */
+export function syncBlockText(kind: SyncBlockKind): string {
+  return t(SYNC_BLOCK_TEXT[kind]);
+}
+```
+
+في `apps/app/src/state/AppProvider.tsx`:
+
+بعد `import { escrowKeysFrom, openEscrowCopy, type EscrowKeys } from './escrow';` ضيف:
+```tsx
+import { syncBlockKindOf, type SyncBlockKind } from './sync-block';
+```
+بدّل:
+```tsx
+  const [syncBlock, setSyncBlock] = useState<string | null>(null);
+```
+بـ:
+```tsx
+  const [blockKind, setBlockKind] = useState<SyncBlockKind | null>(null);
+```
+بدّل (في `start`):
+```tsx
+    setTokens(manager);
+    setSyncBlock(null);
+```
+بـ:
+```tsx
+    setTokens(manager);
+    setBlockKind(null);
+```
+بدّل (في `handleFailure`):
+```tsx
+    setSyncBlock(syncBlockText(failure));
+```
+بـ:
+```tsx
+    setBlockKind(syncBlockKindOf(failure));
+```
+بدّل (في `resetSession`):
+```tsx
+    setTokens(null);
+    setSyncBlock(null);
+    setUploadRefused(null);
+  }
+```
+بـ:
+```tsx
+    setTokens(null);
+    setBlockKind(null);
+    setUploadRefused(null);
+  }
+```
+بدّل (في `login`):
+```tsx
+          setSyncBlock(syncBlockText(error.code === 'device_revoked' ? { kind: 'device_revoked', wipe: false } : { kind: 'signed_out', reason: 'user_disabled' }));
+```
+بـ:
+```tsx
+          setBlockKind(error.code === 'device_revoked' ? 'revoked' : 'disabled');
+```
+وبدّل (في `value`):
+```tsx
+    syncBlock,
+    uploadRefused,
+    canResume: syncBlock !== null && db !== null,
+```
+بـ:
+```tsx
+    syncBlock: blockKind === null ? null : syncBlockText(blockKind),
+    syncBlockKind: blockKind,
+    uploadRefused,
+    canResume: blockKind !== null && db !== null,
+```
+وبدّل:
+```tsx
+    reauthenticate: () => setPhase({ name: 'login', message: syncBlock ?? undefined }),
+```
+بـ:
+```tsx
+    reauthenticate: () => setPhase({ name: 'login', message: blockKind === null ? undefined : syncBlockText(blockKind) }),
+```
+
+في `apps/app/src/shell/SyncBlockBanner.tsx` بدّل:
+```tsx
+import { createSingleFlight } from '../state/single-flight';
+```
+بـ:
+```tsx
+import { createSingleFlight } from '../state/single-flight';
+import { canPasswordLogin } from '../state/sync-block';
+```
+وبدّل:
+```tsx
+        <Clay testID="sync-block-login" label={t('action.passwordLogin')} disabled={exporting} onPress={() => void flight(async () => app.reauthenticate())} />
+```
+بـ:
+```tsx
+        {canPasswordLogin(app.syncBlockKind) ? (
+          <Clay testID="sync-block-login" label={t('action.passwordLogin')} disabled={exporting} onPress={() => void flight(async () => app.reauthenticate())} />
+        ) : null}
+```
+
+في `apps/app/src/screens/ApprovalLimitsScreen.tsx` بدّل:
+```tsx
+import { createSingleFlight } from '../state/single-flight';
+```
+بـ:
+```tsx
+import { createSingleFlight } from '../state/single-flight';
+import { canPasswordLogin } from '../state/sync-block';
+```
+وبدّل:
+```tsx
+      {app.syncBlock ? <Clay label={t('action.passwordLogin')} disabled={busy} onPress={() => void passwordLogin()} /> : null}
+```
+بـ:
+```tsx
+      {canPasswordLogin(app.syncBlockKind) ? <Clay label={t('action.passwordLogin')} disabled={busy} onPress={() => void passwordLogin()} /> : null}
+```
+
+في آخر `apps/app/src/stale/stale.ts` ضيف:
+```ts
+
+/**
+ * M1b final re-review: while sync waits for a password login or an export (the paused-sync banner says so and offers
+ * both), "connect the device to the internet" would be wrong: no stale card or banner until sync runs again.
+ */
+export function showStaleWarning(stale: boolean, syncPaused: boolean): boolean {
+  return stale && !syncPaused;
+}
+```
+
+في `apps/app/src/stale/StaleGate.tsx` بدّل:
+```tsx
+import { staleNotice } from './stale';
+```
+بـ:
+```tsx
+import { showStaleWarning, staleNotice } from './stale';
+```
+وبدّل:
+```tsx
+  const notice = staleNotice(status.lastSyncedAt ?? null, now);
+  const stale = notice !== null;
+```
+بـ:
+```tsx
+  const notice = staleNotice(status.lastSyncedAt ?? null, now);
+  const stale = notice !== null;
+  const showStale = showStaleWarning(stale, app.syncBlock !== null);
+```
+وبدّل:
+```tsx
+  const cardUp = stale && !dismissed;
+```
+بـ:
+```tsx
+  const cardUp = showStale && !dismissed;
+```
+وبدّل:
+```tsx
+      {!stale ? null : dismissed ? (
+```
+بـ:
+```tsx
+      {!showStale ? null : dismissed ? (
+```
+
+في `apps/app/src/theme/AppTheme.tsx` بدّل:
+```tsx
+      async setThemePref(pref) {
+        setTheme(pref);
+        await writePref('theme', pref);
+      },
+      async setLitePref(pref) {
+        setLite(pref);
+        await writePref('lite', pref);
+      },
+```
+بـ:
+```tsx
+      // M1b T14-m2: the choice applies now even if the device refuses to store it, and these promises never reject.
+      async setThemePref(pref) {
+        setTheme(pref);
+        await writePref('theme', pref).catch((cause: unknown) => console.warn('ENGAZ: the theme choice was not saved', cause));
+      },
+      async setLitePref(pref) {
+        setLite(pref);
+        await writePref('lite', pref).catch((cause: unknown) => console.warn('ENGAZ: the light-mode choice was not saved', cause));
+      },
+```
+
+في `packages/data/src/device.ts` بدّل:
+```ts
+export async function requireLocalDevice(db: AbstractPowerSyncDatabase): Promise<LocalDevice> {
+  const device = await getLocalDevice(db);
+  if (!device) throw new Error('This installation has no registered device yet');
+  return device;
+}
+```
+بـ:
+```ts
+/** M1b final re-review: an export on an installation that never signed in; the screens show it from the catalog. */
+export class NoLocalDeviceError extends Error {
+  override name = 'NoLocalDeviceError';
+
+  constructor() {
+    super('This installation has no registered device yet');
+  }
+}
+
+export async function requireLocalDevice(db: AbstractPowerSyncDatabase): Promise<LocalDevice> {
+  const device = await getLocalDevice(db);
+  if (!device) throw new NoLocalDeviceError();
+  return device;
+}
+```
+
+- [ ] **Step 4: شغّل الاختبارات**
+
+Run: `pnpm test && pnpm typecheck && pnpm lint`
+Expected: i18n `87 passed` (اختبار التطابق بين القاموسين بيعدّي: المفتاحين اتشالوا من الاتنين والجديد اتضاف للاتنين)، ui `15 passed` (12 + 3)، app `97 passed` (92 + 3 + 1 + 1)، data زي ما هو. `git grep -n "state.block.revoked\|state.block.disabled" -- apps packages` مابيطلّعش حاجة.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/i18n packages/ui packages/data apps/app
+git commit -m "fix(app): t() never throws, readable light status pills, the paused banner by kind, no stale card while paused, fresh-install export text"
+git push
+```
+
+---
+### Task 10: قرارات المسح في ملف صافي مختبَر (I2)، وT11-m6 وT11-m7
+
+**Files:**
+- Create: `apps/app/src/state/wipe-flow.ts`، `apps/app/src/state/wipe-flow.test.ts`
+- Modify: `apps/app/src/state/clear-for-wipe.ts`، `apps/app/src/state/AppProvider.tsx`
+
+**Interfaces:**
+- Consumes: `failsOpen`، `forgetAfterFailedWipe`، `WipeClearance` (`wipe-rules.ts`، M1b)؛ `getSession`، `wipeLocalData`، `PendingWorkError` (`@engaz/data`).
+- Produces:
+  - `decideClearance(steps: ClearanceSteps): Promise<WipeClearance | null>`: قاعدة "الشغل المحلي مابيضيعش" لكل مسح غير A6 (العدّ، التصدير الأول، الموافقة الصريحة، العدّ تاني). `clearForWipe(opened, why)` بقى بيوصّل الحاجات الحقيقية بيها بس.
+  - `clearLocalData(steps: WipeSteps, clearance: WipeClearance): Promise<void>`: المسح نفسه وكل قرارات فشله (PendingWorkError، A6، البيانات اللي ماتتقريش، "انسى البيانات" بشرط m6). بيخلص لما المفتاح يقدر يتشال، وبيرمي (بعد ما يرجّع المزامنة) لما المفتاح لازم يفضل. `runWipe` في `AppProvider` بقى بيستخدمه.
+  - T11-m6: الرجوع للمزامنة بعد مسح فشل بيحصل بس لو الجلسة لسه موجودة في الداتابيز (`getSession`).
+  - T11-m7: `afterOpen` بيفحص تاني قبل `start()` إن مفيش مسح بدأ وإن الداتابيز هي نفسها.
+  - مراجعة M1b النهائية I2: كل فرع متغطي باختبار وحدة؛ ومسارات المستخدم الكاملة (C1، والخروج بشغل معلّق) في E2E في Task 15.
+  - app: 97 → 107.
+
+- [ ] **Step 1: اكتب الاختبار الفاشل**
+
+`apps/app/src/state/wipe-flow.test.ts`:
+```ts
+import { describe, expect, it, vi } from 'vitest';
+import { clearLocalData, decideClearance, type ClearanceSteps, type WipeSteps } from './wipe-flow';
+
+class PendingWork extends Error {}
+
+function clearanceSteps(overrides: Partial<ClearanceSteps> = {}): ClearanceSteps {
+  return {
+    countPending: async () => 0,
+    askWipeLocked: async () => true,
+    askExportFirst: async () => true,
+    exportFile: async () => 3,
+    askSentThenWipe: async () => true,
+    countNow: async () => 3,
+    countChanged: (exported, now) => new Error(`changed ${exported} -> ${now}`),
+    ...overrides,
+  };
+}
+
+/** counts: the answers of countPending, one per call (the last one repeats); null: the queue could not be read. */
+function wipeSteps(failure: unknown, counts: (number | null)[] = [0], confirm = true): WipeSteps & { reconnected: number; asked: number } {
+  let call = 0;
+  const steps = {
+    reconnected: 0,
+    asked: 0,
+    wipeLocal: async () => {
+      if (failure !== undefined) throw failure;
+    },
+    isPendingWork: (cause: unknown) => cause instanceof PendingWork,
+    countPending: async () => counts[Math.min(call++, counts.length - 1)] ?? null,
+    confirmForget: async () => {
+      steps.asked += 1;
+      return confirm;
+    },
+    reconnect: async () => {
+      steps.reconnected += 1;
+    },
+  };
+  return steps;
+}
+
+describe('clearance before a wipe (final review I2: the local-work rule)', () => {
+  it('goes ahead without a question when nothing waits', async () => {
+    const askExportFirst = vi.fn(async () => true);
+    expect(await decideClearance(clearanceSteps({ askExportFirst }))).toEqual({ discardPending: false });
+    expect(askExportFirst).not.toHaveBeenCalled();
+  });
+
+  it('exports first, asks a second time, counts again, and lets only the exported ops go', async () => {
+    expect(await decideClearance(clearanceSteps({ countPending: async () => 3 }))).toEqual({ discardPending: true, expectedPending: 3 });
+  });
+
+  it('keeps everything when the user does not export, or does not confirm after the export', async () => {
+    const exportFile = vi.fn(async () => 3);
+    expect(await decideClearance(clearanceSteps({ countPending: async () => 3, askExportFirst: async () => false, exportFile }))).toBeNull();
+    expect(exportFile).not.toHaveBeenCalled();
+    expect(await decideClearance(clearanceSteps({ countPending: async () => 3, askSentThenWipe: async () => false }))).toBeNull();
+  });
+
+  it('stops when an op was written between the export and the second yes', async () => {
+    await expect(decideClearance(clearanceSteps({ countPending: async () => 3, countNow: async () => 4 }))).rejects.toThrow('changed 3 -> 4');
+  });
+
+  it('asks before losing data nobody can read, and keeps it on a no', async () => {
+    expect(await decideClearance(clearanceSteps({ countPending: async () => null }))).toEqual({ discardPending: false, unreadable: true });
+    expect(await decideClearance(clearanceSteps({ countPending: async () => null, askWipeLocked: async () => false }))).toBeNull();
+  });
+});
+
+describe('a wipe that fails (final review M1, review m6, T11-m6)', () => {
+  it('lets the key go after a clean wipe, with no reconnect', async () => {
+    const steps = wipeSteps(undefined);
+    await clearLocalData(steps, { discardPending: false });
+    expect(steps.reconnected).toBe(0);
+  });
+
+  it('keeps the key and reconnects when an op was written after the count', async () => {
+    const steps = wipeSteps(new PendingWork('1 pending'));
+    await expect(clearLocalData(steps, { discardPending: true, expectedPending: 2 })).rejects.toThrow('1 pending');
+    expect([steps.reconnected, steps.asked]).toEqual([1, 0]);
+  });
+
+  it("goes on after any other failure only for the owner's revoke + wipe or a confirmed unreadable wipe", async () => {
+    for (const clearance of [{ discardPending: true }, { discardPending: false, unreadable: true }]) {
+      const steps = wipeSteps(new Error('disk'), [5]);
+      await clearLocalData(steps, clearance);
+      expect([steps.reconnected, steps.asked]).toEqual([0, 0]);
+    }
+  });
+
+  it('offers "forget the data" only with a queue that was read and is empty, and checks it again after the yes', async () => {
+    const forgotten = wipeSteps(new Error('disk'), [0, 0]);
+    await clearLocalData(forgotten, { discardPending: false });
+    expect([forgotten.reconnected, forgotten.asked]).toEqual([0, 1]);
+    for (const counts of [[3], [null], [0, 2]]) {
+      const kept = wipeSteps(new Error('disk'), counts);
+      await expect(clearLocalData(kept, { discardPending: false })).rejects.toThrow('disk');
+      expect(kept.reconnected).toBe(1);
+    }
+  });
+
+  it('keeps the key on a no, and after an export-then-wipe that failed with ops still queued', async () => {
+    const no = wipeSteps(new Error('disk'), [0], false);
+    await expect(clearLocalData(no, { discardPending: false })).rejects.toThrow('disk');
+    expect([no.reconnected, no.asked]).toEqual([1, 1]);
+    const exported = wipeSteps(new Error('disk'), [3]);
+    await expect(clearLocalData(exported, { discardPending: true, expectedPending: 3 })).rejects.toThrow('disk');
+    expect([exported.reconnected, exported.asked]).toEqual([1, 0]);
+  });
+});
+```
+
+- [ ] **Step 2: شغّله واتأكد إنه فاشل**
+
+Run: `pnpm --filter @engaz/app exec vitest run src/state/wipe-flow.test.ts`
+Expected: FAIL: `Cannot find module './wipe-flow'`.
+
+- [ ] **Step 3: اكتب الكود**
+
+`apps/app/src/state/wipe-flow.ts`:
+```ts
+import { failsOpen, forgetAfterFailedWipe, type WipeClearance } from './wipe-rules';
+
+/** What decideClearance needs from the app: the counts, the questions and the export (injected, final review I2). */
+export interface ClearanceSteps {
+  /** null: the database is locked (web PIN lockout) or unreadable, so nobody can count what is inside. */
+  countPending(): Promise<number | null>;
+  askWipeLocked(): Promise<boolean>;
+  askExportFirst(pending: number): Promise<boolean>;
+  /** Writes the sync file (a copy stays on the device) and returns how many ops it holds. */
+  exportFile(): Promise<number>;
+  askSentThenWipe(exported: number): Promise<boolean>;
+  countNow(): Promise<number>;
+  countChanged(exported: number, now: number): Error;
+}
+
+/**
+ * The binding rule "local work is never lost", for every wipe except the owner's revoke + wipe (A6). Nothing pending:
+ * go ahead (the wipe still refuses an op written after this count). Work pending: export first, a second and explicit
+ * yes, then count again, and only the exported ops may go. Locked or unreadable: only an explicit choice after a
+ * warning. null: keep everything.
+ */
+export async function decideClearance(steps: ClearanceSteps): Promise<WipeClearance | null> {
+  const pending = await steps.countPending();
+  if (pending === null) return (await steps.askWipeLocked()) ? { discardPending: false, unreadable: true } : null;
+  if (pending === 0) return { discardPending: false };
+  if (!(await steps.askExportFirst(pending))) return null;
+  const exported = await steps.exportFile();
+  if (!(await steps.askSentThenWipe(exported))) return null;
+  const now = await steps.countNow();
+  if (now !== exported) throw steps.countChanged(exported, now);
+  return { discardPending: true, expectedPending: exported };
+}
+
+/** What clearLocalData needs: the wipe itself and the ways back when it fails. */
+export interface WipeSteps {
+  wipeLocal(clearance: WipeClearance): Promise<void>;
+  isPendingWork(cause: unknown): boolean;
+  countPending(): Promise<number | null>;
+  confirmForget(cause: unknown): Promise<boolean>;
+  /** Sync again after a failed wipe disconnected it; a no-op when no session is left to sync with (T11-m6). */
+  reconnect(): Promise<void>;
+}
+
+/**
+ * Clears the local data. Resolves when the database key may go; throws, after reconnecting sync, when it must stay:
+ * - an op written after the count (PendingWorkError): the key stays, and the op uploads or is exported;
+ * - any other failure: only A6 or a confirmed wipe of unreadable data goes on (final review M1); otherwise, with an
+ *   upload queue that was read and is empty, an explicit "forget the data on this device" goes on (review m6).
+ */
+export async function clearLocalData(steps: WipeSteps, clearance: WipeClearance): Promise<void> {
+  try {
+    await steps.wipeLocal(clearance);
+    return;
+  } catch (cause) {
+    if (steps.isPendingWork(cause)) {
+      await steps.reconnect();
+      throw cause;
+    }
+    if (failsOpen(clearance)) return;
+    const forget = await forgetAfterFailedWipe(() => steps.countPending(), () => steps.confirmForget(cause));
+    if (forget && failsOpen(forget)) return;
+    await steps.reconnect();
+    throw cause;
+  }
+}
+```
+
+`apps/app/src/state/clear-for-wipe.ts` (الملف كله):
+```ts
+import type { AbstractPowerSyncDatabase } from '@powersync/common';
+import { ask } from '../ask';
+import { t } from '../i18n/runtime';
+import { saveSyncFile } from '../sync-files/export';
+import { decideClearance } from './wipe-flow';
+import type { WipeClearance } from './wipe-rules';
+
+/** null: the database is locked (web PIN lockout) or unreadable (the error screen), so nobody can count what is inside. */
+export async function countPending(opened: AbstractPowerSyncDatabase | null): Promise<number | null> {
+  if (!opened) return null;
+  return opened.getUploadQueueStats().then(
+    (stats) => stats.count,
+    () => null,
+  );
+}
+
+/**
+ * Every wipe except the owner's revoke + wipe (A6) comes through here. The decisions are in wipe-flow.ts
+ * (decideClearance, unit-tested); this only connects them to the real database, dialogs and export.
+ */
+export async function clearForWipe(opened: AbstractPowerSyncDatabase | null, why: string): Promise<WipeClearance | null> {
+  const open = (): AbstractPowerSyncDatabase => {
+    if (!opened) throw new Error(t('state.dbNotOpen'));
+    return opened;
+  };
+  return decideClearance({
+    countPending: () => countPending(opened),
+    askWipeLocked: () => ask(t('state.lockedTitle'), t('state.lockedBody', { why }), t('state.wipeForever')),
+    askExportFirst: (pending) => ask(t('state.unsentTitle'), t('state.unsentBody', { why, count: pending }), t('state.exportSyncFile')),
+    exportFile: async () => saveSyncFile(open()),
+    askSentThenWipe: (exported) => ask(t('state.exportedTitle', { count: exported }), t('state.exportedBody'), t('state.sentWipe')),
+    countNow: async () => (await open().getUploadQueueStats()).count,
+    countChanged: (exported, now) => new Error(t('state.countChanged', { exported, now })),
+  });
+}
+```
+
+في `apps/app/src/state/AppProvider.tsx`:
+
+بدّل:
+```tsx
+import { covers, failsOpen, forgetAfterFailedWipe, type WipeClearance } from './wipe-rules';
+```
+بـ:
+```tsx
+import { clearLocalData } from './wipe-flow';
+import { covers, type WipeClearance } from './wipe-rules';
+```
+
+بدّل:
+```tsx
+      setPhase({ name: 'blocked', message: t('state.serverChangedBlocked', { server: session.apiUrl, count: pending }) });
+      return;
+    }
+    await start(opened);
+  }
+```
+بـ:
+```tsx
+      setPhase({ name: 'blocked', message: t('state.serverChangedBlocked', { server: session.apiUrl, count: pending }) });
+      return;
+    }
+    // M1b T11-m7: the checks above awaited the database; a wipe that started meanwhile, or a newer database, owns it now.
+    if (wiping.current || dbRef.current !== opened) return;
+    await start(opened);
+  }
+```
+
+بدّل:
+```tsx
+  /** wipeLocalData disconnected sync before it failed; reconnect so queued work uploads. No-op while sync is paused (connectorRef null). */
+  function reconnect(opened: AbstractPowerSyncDatabase): void {
+    const connector = connectorRef.current;
+    if (connector) opened.connect(connector).catch(() => undefined);
+  }
+```
+بـ:
+```tsx
+  /**
+   * wipeLocalData disconnected sync before it failed; reconnect so queued work uploads. A no-op while sync is paused
+   * (connectorRef null), and (M1b T11-m6) when the clear already removed the session row: syncing then would download
+   * with the old in-memory token into a database that names no device.
+   */
+  async function reconnect(opened: AbstractPowerSyncDatabase): Promise<void> {
+    const connector = connectorRef.current;
+    if (!connector) return;
+    if (!(await getSession(opened).catch(() => null))) return;
+    opened.connect(connector).catch(() => undefined);
+  }
+```
+
+بدّل:
+```tsx
+    const current = dbRef.current;
+    if (current) {
+      try {
+        await wipeLocalData(current, clearance);
+      } catch (cause) {
+        if (cause instanceof PendingWorkError) {
+          // Local work is never lost: the wipe stops and the key stays. A late refusal leaves sync disconnected, so
+          // reconnect: the new op uploads, or the user exports it from the message this error shows.
+          reconnect(current);
+          throw cause;
+        }
+        // Final review M1: only A6, or a confirmed wipe of unreadable data, goes on and drops the key after a failure.
+        if (!failsOpen(clearance)) {
+          // Review m6 (owner, round 2): this wipe would fail the same way on every try. Only with an upload queue that
+          // was read and is empty, an explicit "forget" gives the unreadable clearance, which fails open the same way.
+          // Work queued or a queue nobody can read: no question, the key stays, and the screen shows why.
+          const forget = await forgetAfterFailedWipe(
+            () => countPending(current),
+            () => ask(t('state.forgetTitle'), t('state.forgetBody', { reason: errorText(cause) }), t('state.forgetConfirm')),
+          );
+          if (!forget || !failsOpen(forget)) {
+            // The key stays, and so does the work wipeLocalData disconnected: same reconnect as above.
+            reconnect(current);
+            throw cause;
+          }
+        }
+      }
+      setPhase({ name: 'booting' });
+      await current.close().catch(() => undefined);
+    }
+```
+بـ:
+```tsx
+    const current = dbRef.current;
+    if (current) {
+      // Final review I2: every decision after a failed wipe lives in clearLocalData (wipe-flow.ts) and is unit-tested.
+      await clearLocalData(
+        {
+          wipeLocal: (granted) => wipeLocalData(current, granted),
+          isPendingWork: (cause) => cause instanceof PendingWorkError,
+          countPending: () => countPending(current),
+          confirmForget: (cause) => ask(t('state.forgetTitle'), t('state.forgetBody', { reason: errorText(cause) }), t('state.forgetConfirm')),
+          reconnect: () => reconnect(current),
+        },
+        clearance,
+      );
+      setPhase({ name: 'booting' });
+      await current.close().catch(() => undefined);
+    }
+```
+
+- [ ] **Step 4: شغّل الاختبارات وفحص الويب القديم**
+
+Run: `pnpm --filter @engaz/app test && pnpm typecheck && pnpm lint`
+Expected: app `107 passed` (97 + 10)، وtypecheck والـ lint نضاف. السلوك على الشاشة ماتغيّرش؛ الإثبات من البداية للنهاية في Task 15 (`sign-out-export-wipe.mjs` وC1).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add apps/app/src/state
+git commit -m "refactor(app): wipe decisions in a tested pure module (I2); reconnect only with a session (T11-m6); recheck before start (T11-m7)"
+git push
+```
+
+---
+
+### Task 11: مفتاح SQLCipher (raw للداتابيز الجديدة)، و`allowBackup: false`، وkeychain الـ iOS، ومسح ملف الداتابيز القديم
+
+**Files:**
+- Create: `apps/app/src/db/key-format.ts`، `apps/app/src/db/key-format.test.ts`
+- Modify: `apps/app/src/db/key.ts`، `apps/app/src/db/key.native.ts`، `apps/app/src/db/key.web.ts`، `apps/app/src/state/AppProvider.tsx`، `apps/app/app.json`
+
+**Interfaces:**
+- Consumes: `KeyVault` (M1a/M1b، و`rewrapEscrow` من Task 6)، و`ANDROID_DATABASE_PATH`/`IOS_LIBRARY_PATH` من `@op-engineering/op-sqlite` (op-sqlite 18.2.5 بيدي المفتاح لـ `sqlite3_key_v2`، وSQLCipher بيعامل `x'<64 hex>'` كمفتاح خام، اتشاف في `cpp/OPBridge.cpp` وقت كتابة الخطة).
+- Produces:
+  - `sqlcipherKey(hex: string, format: KeyFormat): string`، و`keyFormatOf(stored: string | null): KeyFormat`، و`databaseFileUris(dir: string, name: string): string[]` في `apps/app/src/db/key-format.ts`.
+  - `KeyVault.databaseKey(key: string): Promise<string>`: native بيرجّع `x'<hex>'` لمفتاح معلّم `raw`، والـ hex زي ما هو لمفتاح من قبل M1c (قرار C3، من غير rekey)؛ الويب وElectron بيرجّعوا المفتاح زي ما هو (wa-sqlite).
+  - SecureStore بـ `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY` لكل اللي بيتكتب من M1c (قرار C13؛ مفيش iPhone عليه داتا قبل M1c).
+  - `android.allowBackup: false` في `app.json` (قرار C14).
+  - `destroy()` على native بيمسح ملف الداتابيز القديم وملفات الـ journal بتاعته (review R-M10).
+  - الإثبات على Android (الداتابيز القديمة بتفتح، والملف القديم بيتمسح، والـ manifest) في Task 16.
+  - app: 107 → 111.
+
+- [ ] **Step 1: اكتب الاختبار الفاشل**
+
+`apps/app/src/db/key-format.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { databaseFileUris, keyFormatOf, sqlcipherKey } from './key-format';
+
+const HEX = 'ab'.repeat(32);
+
+describe('SQLCipher key format (decision C3)', () => {
+  it("gives SQLCipher a raw 256-bit key for a database made from M1c on, and the hex text as before for an older one", () => {
+    expect(sqlcipherKey(HEX, 'raw')).toBe(`x'${HEX}'`);
+    expect(sqlcipherKey(HEX, 'raw')).toHaveLength(67);
+    expect(sqlcipherKey(HEX, 'passphrase')).toBe(HEX);
+  });
+
+  it('refuses anything but 64 lowercase hex characters', () => {
+    expect(() => sqlcipherKey('AB'.repeat(32), 'raw')).toThrow();
+    expect(() => sqlcipherKey('ab', 'passphrase')).toThrow();
+  });
+
+  it('reads a missing marker as the old passphrase format', () => {
+    expect(keyFormatOf('raw')).toBe('raw');
+    expect(keyFormatOf(null)).toBe('passphrase');
+    expect(keyFormatOf('anything else')).toBe('passphrase');
+  });
+
+  it('lists a database file and its journals, and nothing for a name that is not a database of this app (R-M10)', () => {
+    expect(databaseFileUris('/data/user/0/com.engaz.erp.dev/databases/', 'engaz-mx2k2s57.db')).toEqual([
+      'file:///data/user/0/com.engaz.erp.dev/databases/engaz-mx2k2s57.db',
+      'file:///data/user/0/com.engaz.erp.dev/databases/engaz-mx2k2s57.db-wal',
+      'file:///data/user/0/com.engaz.erp.dev/databases/engaz-mx2k2s57.db-shm',
+      'file:///data/user/0/com.engaz.erp.dev/databases/engaz-mx2k2s57.db-journal',
+    ]);
+    expect(databaseFileUris('file:///var/mobile/Library', 'engaz.db')[0]).toBe('file:///var/mobile/Library/engaz.db');
+    expect(databaseFileUris('/data/x', '../shared_prefs/x.xml')).toEqual([]);
+  });
+});
+```
+
+- [ ] **Step 2: شغّله واتأكد إنه فاشل**
+
+Run: `pnpm --filter @engaz/app exec vitest run src/db/key-format.test.ts`
+Expected: FAIL: `Cannot find module './key-format'`.
+
+- [ ] **Step 3: اكتب الكود**
+
+`apps/app/src/db/key-format.ts`:
+```ts
+export type KeyFormat = 'raw' | 'passphrase';
+
+const HEX_KEY = /^[0-9a-f]{64}$/;
+const DATABASE_NAME = /^engaz(-[0-9a-z]+)?\.db$/;
+
+/**
+ * Decision C3: SQLCipher takes x'<64 hex>' as the raw 256-bit key and skips its PBKDF2 (256,000 rounds on every
+ * connection open, a slow first screen on a weak site phone). The key is already 32 random bytes from the keychain, so
+ * the KDF adds nothing. Databases keyed before M1c used the hex text as a passphrase and keep it: no rekey, ever.
+ */
+export function sqlcipherKey(hex: string, format: KeyFormat): string {
+  if (!HEX_KEY.test(hex)) throw new Error('The database key must be 64 lowercase hex characters');
+  return format === 'raw' ? `x'${hex}'` : hex;
+}
+
+/** A key saved before M1c has no marker: it stays a passphrase. */
+export function keyFormatOf(stored: string | null): KeyFormat {
+  return stored === 'raw' ? 'raw' : 'passphrase';
+}
+
+/** Review R-M10: a database file of this app and its journals, as file URIs; nothing for any other name. */
+export function databaseFileUris(dir: string, name: string): string[] {
+  if (!DATABASE_NAME.test(name)) return [];
+  const base = dir.replace(/^file:\/\//, '').replace(/\/+$/, '');
+  return ['', '-wal', '-shm', '-journal'].map((suffix) => `file://${base}/${name}${suffix}`);
+}
+```
+
+في `apps/app/src/db/key.ts` بدّل:
+```ts
+  /** A new random key. Native stores it at once; web keeps it in memory until protectWithPin. */
+  createKey(): Promise<string>;
+```
+بـ:
+```ts
+  /** A new random key. Native stores it at once; web keeps it in memory until protectWithPin. */
+  createKey(): Promise<string>;
+  /** Decision C3: the form the database opens with. Native: x'<hex>' for a key made from M1c on, else the hex text. Web: the key. */
+  databaseKey(key: string): Promise<string>;
+```
+وبدّل:
+```ts
+  /** Forgets the key and switches to a new file name (A6). Web also deletes the old database file; native leaves it (unreadable without the key) until M1c (review R-M10). */
+  destroy(): Promise<void>;
+```
+بـ:
+```ts
+  /** Forgets the key and switches to a new file name (A6), and deletes the old database file (web since M1a, native since M1c, review R-M10). */
+  destroy(): Promise<void>;
+```
+
+`apps/app/src/db/key.native.ts` (الملف كله):
+```ts
+import { ANDROID_DATABASE_PATH, IOS_LIBRARY_PATH } from '@op-engineering/op-sqlite';
+import { File } from 'expo-file-system';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import type { PinKdfParams, UnwrapResult } from '@engaz/data';
+import { toHex } from '@engaz/sync';
+import type { KeyVault } from './key';
+import { databaseFileUris, keyFormatOf, sqlcipherKey } from './key-format';
+
+const KEY_NAME = 'engaz.db.key';
+const DB_NAME = 'engaz.db.name';
+/** Decision C3: 'raw' for a key made from M1c on; no marker for a key from before, which stays a passphrase. */
+const KEY_FORMAT = 'engaz.db.keyformat';
+/** Decision C13: readable only while the phone is unlocked, and never copied into a backup or onto another device. */
+const SECURE: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+
+/**
+ * Hermes has no JIT, so the pure-JS argon2id is slow there. Measured on the engaz-test emulator (Android 17, dev build,
+ * 2026-11-30): PIN_KDF (t=2, m=19456) took 14.6-15.9 s per derive; t=1 m=4096 1.5-1.8 s; t=1 m=1024 0.39-0.49 s.
+ * A 15-second unlock at every cold start is not usable, so native uses t=1 m=1024. This is safe only because the hash
+ * sits in local_auth inside the SQLCipher database, whose key is in the OS keychain: reading the hash already means
+ * reading the data. The web wrap stays at PIN_KDF, since its blob is in plain localStorage.
+ */
+const NATIVE_PIN_KDF: PinKdfParams = { t: 1, m: 1_024, p: 1 };
+
+let keyPromise: Promise<string> | undefined;
+
+async function loadOrCreate(): Promise<string> {
+  const existing = await SecureStore.getItemAsync(KEY_NAME);
+  if (existing) return existing;
+  const key = toHex(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  // The marker before the key: a raw key saved without it would be opened as a passphrase.
+  await SecureStore.setItemAsync(KEY_FORMAT, 'raw', SECURE);
+  await SecureStore.setItemAsync(KEY_NAME, key, SECURE);
+  return key;
+}
+
+/** Review R-M10: the old file has no key any more; delete it and its journals (best effort, it is unreadable anyway). */
+function deleteDatabaseFiles(name: string): void {
+  const dir: string = Platform.OS === 'ios' ? IOS_LIBRARY_PATH : ANDROID_DATABASE_PATH;
+  for (const uri of databaseFileUris(dir, name)) {
+    try {
+      const file = new File(uri);
+      if (file.exists) file.delete();
+    } catch {
+      // A leftover without its key is unreadable: nothing to do.
+    }
+  }
+}
+
+/**
+ * Native: the key lives in the OS keychain (spec 5.12) and the PIN hash inside the encrypted database. A locked PIN
+ * never touches the key (A5): an online password login unlocks the PIN, so there is no escrow copy here.
+ */
+export const keyVault: KeyVault = {
+  pinUnlocksKey: false,
+  pinKdf: NATIVE_PIN_KDF,
+  loadKey: () => SecureStore.getItemAsync(KEY_NAME),
+  createKey() {
+    // Memoized: concurrent first-launch calls share one key and never overwrite a stored one.
+    keyPromise ??= loadOrCreate().catch((cause: unknown) => {
+      keyPromise = undefined;
+      throw cause;
+    });
+    return keyPromise;
+  },
+  async databaseKey(key) {
+    return sqlcipherKey(key, keyFormatOf(await SecureStore.getItemAsync(KEY_FORMAT)));
+  },
+  async protectWithPin() {
+    // Nothing to wrap on native: setPin stores the PIN hash inside the encrypted database.
+  },
+  async unlockWithPin(): Promise<UnwrapResult> {
+    throw new Error('Native unlocks with verifyPin, not with the key vault');
+  },
+  dropPinCopy() {
+    // Native keeps no PIN copy of the key.
+  },
+  unlockWithEscrow: () => null,
+  rewrapEscrow() {
+    // Native keeps no escrow copy: the key is in the OS keychain.
+  },
+  escrowDeviceId: () => null,
+  hasProtectedKey: () => false,
+  hasEscrowCopy: () => false,
+  async destroy() {
+    keyPromise = undefined;
+    const old = (await SecureStore.getItemAsync(DB_NAME)) ?? 'engaz.db';
+    // The new file name first: a kill between the two steps then leaves the old key with a new, empty file. The other
+    // order would leave the old file with no key, and the next start would try a new key on it (the error screen).
+    await SecureStore.setItemAsync(DB_NAME, `engaz-${Date.now().toString(36)}.db`, SECURE);
+    await SecureStore.deleteItemAsync(KEY_NAME);
+    await SecureStore.deleteItemAsync(KEY_FORMAT);
+    deleteDatabaseFiles(old);
+  },
+  async dbFilename() {
+    return (await SecureStore.getItemAsync(DB_NAME)) ?? 'engaz.db';
+  },
+};
+```
+
+في `apps/app/src/db/key.web.ts` بدّل:
+```ts
+  createKey: async () => toHex(globalThis.crypto.getRandomValues(new Uint8Array(32))),
+```
+بـ:
+```ts
+  createKey: async () => toHex(globalThis.crypto.getRandomValues(new Uint8Array(32))),
+  // wa-sqlite (multiple ciphers) on the web and in Electron keeps the M1a form: the key text as given.
+  databaseKey: async (key) => key,
+```
+
+في `apps/app/src/state/AppProvider.tsx` بدّل:
+```tsx
+  async function openWith(key: string): Promise<AbstractPowerSyncDatabase> {
+    const opened = await openDb(key, await keyVault.dbFilename());
+```
+بـ:
+```tsx
+  async function openWith(key: string): Promise<AbstractPowerSyncDatabase> {
+    // Decision C3: native opens a database made from M1c on with SQLCipher's raw-key form.
+    const opened = await openDb(await keyVault.databaseKey(key), await keyVault.dbFilename());
+```
+
+في `apps/app/app.json` بدّل:
+```json
+    "android": {
+      "package": "com.engaz.erp.dev",
+```
+بـ:
+```json
+    "android": {
+      "package": "com.engaz.erp.dev",
+      "allowBackup": false,
+```
+
+- [ ] **Step 4: شغّل الاختبارات**
+
+Run: `pnpm --filter @engaz/app test && pnpm typecheck && pnpm lint && pnpm --filter @engaz/app exec expo config --type public --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const c=JSON.parse(s);if(c.android.allowBackup!==false)process.exit(1);console.log('allowBackup false')})"`
+Expected: app `111 passed` (107 + 4)، typecheck والـ lint نضاف، و`allowBackup false`. البناء على Android والفحص على الجهاز في Task 16.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add apps/app/src/db apps/app/src/state/AppProvider.tsx apps/app/app.json
+git commit -m "feat(app): raw SQLCipher key for new databases (old ones untouched), no Android backup, device-only keychain, old database files deleted"
+git push
+```
+
+---
+### Task 12: Electron بـ TypeScript ومتقوّي (M0، T20-m1/m2/m3)
+
+**Files:**
+- Delete: `apps/desktop/main.mjs`، `apps/desktop/config.mjs`، `apps/desktop/static-server.mjs`، `apps/desktop/config.test.mjs`، `apps/desktop/static-server.test.mjs`
+- Create: `apps/desktop/tsconfig.json`، `apps/desktop/vitest.config.ts`، `apps/desktop/scripts/build.ts`
+- Create: `apps/desktop/src/config.ts`، `src/static-server.ts`، `src/security.ts`، `src/endpoints.ts`، `src/messages.ts`، `src/main.ts`، ومعاهم `src/config.test.ts`، `src/static-server.test.ts`، `src/security.test.ts`، `src/endpoints.test.ts`، `src/messages.test.ts`
+- Modify: `apps/desktop/package.json`، `packages/i18n/src/messages/ar.ts`، `packages/i18n/src/messages/en.ts`، `.gitignore`
+
+**Interfaces:**
+- Consumes: `@engaz/i18n` (`createTranslator`)؛ بناء الويب `apps/app/dist`.
+- Produces (كل حاجة تحت `apps/desktop/src/`):
+  - `resolvePort(value)`، و`portWarning(value): string | null`، و`desktopOptions(env, isPackaged): DesktopOptions` (`{ hidden; userData; documents; testKeyStore; connectOrigins }`، كله مقفول في التطبيق المتسطب، والمسارات absolute بس)، و`windowOptions(options, preload, title): WindowOptions`.
+  - `createStaticServer(rootDir, { csp }): http.Server`: realpath (لينك مايطلّعش برا البناء)، و`Content-Security-Policy` و`X-Content-Type-Options: nosniff` على كل رد، و`Cache-Control` (`/_expo/static/` ثابت سنة، والباقي `no-cache`)، و500 حقيقي لملف مايتقريش، وأي مسار مش امتداد معروف (حتى لو فيه نقطة) بيرجّع التطبيق.
+  - `contentSecurityPolicy(origins)`، و`isAppUrl(url, origin)`، و`navigationGuard(origin)`، و`windowOpenHandler(openExternal)`، و`denyPermissions(session)`.
+  - `originsFor(publicUrl): string[]` (الـ API وPowerSync ونسخة WebSocket منه)، و`readEndpoints(text)`، و`DEV_CONNECT_ORIGINS`.
+  - `desktopText(key, params)`: رسالة الـ dialog بالعربي ثم الإنجليزي من القاموس (`desktop.portInUse`، `desktop.loadFailed`)، فمفيش نص عربي مكتوب في الكود.
+  - البناء: `pnpm --filter @engaz/desktop build` (esbuild) → `dist/main.cjs` و`dist/endpoints.json` (الأصول من `ENGAZ_PUBLIC_URL` وقت بناء ملف التسطيب، M1c-2). `pnpm --filter @engaz/desktop start` = build ثم `electron .`.
+  - عنوان النافذة `ENGAZ <version>` ثابت (الصفحة مابتغيّروش)، عشان المالك يشوف النسخة بعد التحديث (M1c-2).
+  - `app.dock.hide()` قبل `ready` في الوضع المستخبي (T20-m2؛ ماينفعش يتفحص أوتوماتيك، الفحص المستخبي بيتأكد إن مفيش نافذة ظاهرة بس).
+  - desktop: 17 → 33.
+
+- [ ] **Step 1: اكتب الاختبارات الفاشلة**
+
+`apps/desktop/vitest.config.ts`:
+```ts
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({ test: { include: ['src/**/*.test.ts'] } });
+```
+
+`apps/desktop/src/config.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_PORT, desktopOptions, portWarning, resolvePort, windowOptions } from './config';
+
+describe('resolvePort', () => {
+  it.each([
+    [undefined, 40031],
+    ['40031', 40031],
+    ['abc', 40031],
+    ['0', 40031],
+    ['70000', 40031],
+    ['8080', 8080],
+  ])('%s -> %s', (value, expected) => {
+    expect(resolvePort(value)).toBe(expected);
+  });
+
+  it('warns only when a port was set but cannot be used (M0 review)', () => {
+    expect([undefined, '', '8080', ' 8080 ', String(DEFAULT_PORT)].map(portWarning)).toEqual([null, null, null, null, null]);
+    expect(portWarning('abc')).toContain('ENGAZ_DESKTOP_PORT=abc');
+    expect(portWarning('70000')).toContain(String(DEFAULT_PORT));
+  });
+});
+
+describe('desktopOptions (final review T20-m3)', () => {
+  const seams = {
+    ENGAZ_DESKTOP_HIDDEN: '1',
+    ENGAZ_DESKTOP_USER_DATA: '/tmp/engaz-e2e-1',
+    ENGAZ_DESKTOP_DOCUMENTS: '/tmp/engaz-docs-1',
+    ENGAZ_DESKTOP_KEYSTORE: 'test-file',
+    ENGAZ_CONNECT_ORIGINS: 'http://localhost:3110  ws://localhost:8110',
+  };
+
+  it('turns every seam off in an installed app', () => {
+    expect(desktopOptions(seams, true)).toEqual({ hidden: false, userData: null, documents: null, testKeyStore: false, connectOrigins: null });
+  });
+
+  it('reads the seams in development, and nothing that is not set', () => {
+    expect(desktopOptions(seams, false)).toEqual({
+      hidden: true,
+      userData: '/tmp/engaz-e2e-1',
+      documents: '/tmp/engaz-docs-1',
+      testKeyStore: true,
+      connectOrigins: ['http://localhost:3110', 'ws://localhost:8110'],
+    });
+    expect(desktopOptions({}, false)).toEqual({ hidden: false, userData: null, documents: null, testKeyStore: false, connectOrigins: null });
+    expect(desktopOptions({ ENGAZ_DESKTOP_HIDDEN: 'yes', ENGAZ_DESKTOP_USER_DATA: ' /tmp/engaz-e2e-2 ' }, false)).toMatchObject({ hidden: false, userData: '/tmp/engaz-e2e-2' });
+  });
+
+  it('refuses a relative profile or backups path', () => {
+    expect(() => desktopOptions({ ENGAZ_DESKTOP_USER_DATA: 'profile' }, false)).toThrow('ENGAZ_DESKTOP_USER_DATA must be an absolute path');
+    expect(() => desktopOptions({ ENGAZ_DESKTOP_DOCUMENTS: './docs' }, false)).toThrow('ENGAZ_DESKTOP_DOCUMENTS');
+  });
+});
+
+describe('windowOptions (final review T20-m1)', () => {
+  it('shows a sandboxed, isolated window with no webview by default, throttled as usual', () => {
+    expect(windowOptions({ hidden: false }, null, 'ENGAZ 0.1.0')).toEqual({
+      width: 1440,
+      height: 900,
+      show: true,
+      title: 'ENGAZ 0.1.0',
+      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false, backgroundThrottling: true },
+    });
+  });
+
+  it('keeps a hidden window hidden and unthrottled, with the preload when given', () => {
+    const hidden = windowOptions({ hidden: true }, '/app/dist/preload.cjs', 'ENGAZ 0.1.0');
+    expect([hidden.show, hidden.webPreferences.backgroundThrottling, hidden.webPreferences.preload]).toEqual([false, false, '/app/dist/preload.cjs']);
+  });
+});
+```
+
+`apps/desktop/src/static-server.test.ts`:
+```ts
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import type http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createStaticServer } from './static-server';
+
+const CSP = "default-src 'self'";
+let server: http.Server;
+let base: string;
+let emptyDir: string;
+let webDir: string;
+let outsideDir: string;
+
+function listen(target: http.Server): Promise<string> {
+  return new Promise((resolve) => target.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(target.address() as AddressInfo).port}`)));
+}
+
+beforeAll(async () => {
+  emptyDir = mkdtempSync(path.join(tmpdir(), 'engaz-empty-'));
+  outsideDir = mkdtempSync(path.join(tmpdir(), 'engaz-outside-'));
+  webDir = mkdtempSync(path.join(tmpdir(), 'engaz-web-'));
+  writeFileSync(path.join(webDir, 'index.html'), '<html>app</html>');
+  mkdirSync(path.join(webDir, '@powersync'));
+  writeFileSync(path.join(webDir, '@powersync', 'worker.js'), 'self.ready = 1;');
+  writeFileSync(path.join(webDir, '@powersync', 'a.WASM'), 'x');
+  mkdirSync(path.join(webDir, '_expo', 'static', 'js'), { recursive: true });
+  writeFileSync(path.join(webDir, '_expo', 'static', 'js', 'entry-abc.js'), 'run();');
+  writeFileSync(path.join(outsideDir, 'secret.txt'), 'outside the build');
+  symlinkSync(path.join(outsideDir, 'secret.txt'), path.join(webDir, 'leak.txt'));
+  writeFileSync(path.join(webDir, 'locked.js'), 'locked');
+  chmodSync(path.join(webDir, 'locked.js'), 0o000);
+  server = createStaticServer(webDir, { csp: CSP });
+  base = await listen(server);
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  chmodSync(path.join(webDir, 'locked.js'), 0o600);
+  for (const dir of [emptyDir, webDir, outsideDir]) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('static server', () => {
+  it('serves files with the right content type', async () => {
+    const response = await fetch(`${base}/@powersync/worker.js`);
+    expect(response.headers.get('content-type')).toContain('text/javascript');
+    expect(await response.text()).toBe('self.ready = 1;');
+  });
+
+  it('falls back to index.html for app routes', async () => {
+    expect(await (await fetch(`${base}/vouchers/123`)).text()).toBe('<html>app</html>');
+  });
+
+  it('serves the app for a route with a dot in it (M0 review)', async () => {
+    expect(await (await fetch(`${base}/vouchers/PV.M03`)).text()).toBe('<html>app</html>');
+  });
+
+  it('blocks path traversal', async () => {
+    expect((await fetch(`${base}/..%2f..%2fetc%2fpasswd`)).status).toBe(403);
+  });
+
+  it('returns 404 for missing assets', async () => {
+    const response = await fetch(`${base}/missing.js`);
+    expect(response.status).toBe(404);
+    expect(response.headers.get('content-type')).toContain('text/plain');
+    await response.text();
+  });
+
+  it('serves wasm with the right content type', async () => {
+    const response = await fetch(`${base}/@powersync/a.WASM`);
+    expect(response.headers.get('content-type')).toBe('application/wasm');
+    await response.arrayBuffer();
+  });
+
+  it('returns 400 for malformed encoding', async () => {
+    expect((await fetch(`${base}/%E0%A4%A`)).status).toBe(400);
+  });
+
+  it('does not serve double-encoded traversal', async () => {
+    expect((await fetch(`${base}/%252e%252e%252fetc%252fpasswd`)).status).toBe(400);
+  });
+
+  it('sends the CSP and nosniff on every answer (M0 review)', async () => {
+    for (const route of ['/', '/@powersync/worker.js', '/missing.js']) {
+      const response = await fetch(`${base}${route}`);
+      expect(response.headers.get('content-security-policy')).toBe(CSP);
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      await response.arrayBuffer();
+    }
+  });
+
+  it('caches hashed bundles for good and checks everything else on each load (M0 review)', async () => {
+    const bundle = await fetch(`${base}/_expo/static/js/entry-abc.js`);
+    expect(bundle.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    await bundle.text();
+    const index = await fetch(`${base}/`);
+    expect(index.headers.get('cache-control')).toBe('no-cache');
+    await index.text();
+  });
+
+  it('never follows a link out of the build (M0 review: realpath)', async () => {
+    const response = await fetch(`${base}/leak.txt`);
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain('outside the build');
+  });
+
+  it.skipIf(process.getuid?.() === 0)('answers 500 for a file it cannot read (M0 review: the 500 branch)', async () => {
+    const response = await fetch(`${base}/locked.js`);
+    expect(response.status).toBe(500);
+    await response.text();
+  });
+});
+
+describe('static server without a build', () => {
+  it('returns 503 with a hint when index.html is missing', async () => {
+    const empty = createStaticServer(emptyDir, { csp: CSP });
+    const url = await listen(empty);
+    for (const route of ['/', '/some/route']) {
+      const response = await fetch(`${url}${route}`);
+      expect(response.status).toBe(503);
+      expect(await response.text()).toBe('web build missing: run pnpm --filter @engaz/app run export:web');
+    }
+    await new Promise((resolve) => empty.close(resolve));
+  });
+});
+```
+
+`apps/desktop/src/security.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { contentSecurityPolicy, denyPermissions, isAppUrl, navigationGuard, windowOpenHandler } from './security';
+
+const ORIGIN = 'http://127.0.0.1:40031';
+
+describe('desktop hardening (M0 review)', () => {
+  it('lets the page run wasm and talk only to the given origins', () => {
+    const csp = contentSecurityPolicy(['https://fin.example.com', 'wss://fin.example.com']);
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(csp).toContain("connect-src 'self' https://fin.example.com wss://fin.example.com");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp.replace("'wasm-unsafe-eval'", '')).not.toContain('unsafe-eval');
+  });
+
+  it("knows the app's own origin from anything else", () => {
+    expect(isAppUrl(`${ORIGIN}/vouchers`, ORIGIN)).toBe(true);
+    expect(isAppUrl('http://127.0.0.1:40032/', ORIGIN)).toBe(false);
+    expect(isAppUrl('not a url', ORIGIN)).toBe(false);
+  });
+
+  it('stops every navigation away from the app', () => {
+    let stopped = 0;
+    const event = { preventDefault: () => (stopped += 1) };
+    const guard = navigationGuard(ORIGIN);
+    for (const url of [`${ORIGIN}/settings`, 'https://example.com/', 'file:///etc/passwd']) guard(event, url);
+    expect(stopped).toBe(2);
+  });
+
+  it('opens no window inside the app, and hands only https links to the system browser', () => {
+    const opened: string[] = [];
+    const handler = windowOpenHandler((url) => opened.push(url));
+    expect(handler({ url: 'https://example.com/help' })).toEqual({ action: 'deny' });
+    expect(handler({ url: 'http://example.com/' })).toEqual({ action: 'deny' });
+    expect(handler({ url: 'javascript:alert(1)' })).toEqual({ action: 'deny' });
+    expect(opened).toEqual(['https://example.com/help']);
+  });
+
+  it('says no to every permission request and check but the harmless ones', () => {
+    let request: ((contents: unknown, permission: string, callback: (granted: boolean) => void) => void) | undefined;
+    let check: ((contents: unknown, permission: string) => boolean) | undefined;
+    denyPermissions({ setPermissionRequestHandler: (handler) => (request = handler), setPermissionCheckHandler: (handler) => (check = handler) });
+    const answers: Record<string, boolean> = {};
+    for (const permission of ['media', 'geolocation', 'notifications', 'clipboard-sanitized-write']) request?.(null, permission, (granted) => (answers[permission] = granted));
+    expect(answers).toEqual({ media: false, geolocation: false, notifications: false, 'clipboard-sanitized-write': true });
+    expect([check?.(null, 'media'), check?.(null, 'fullscreen')]).toEqual([false, true]);
+  });
+});
+```
+
+`apps/desktop/src/endpoints.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { originsFor, readEndpoints } from './endpoints';
+
+describe('the origins the web build talks to', () => {
+  it('adds the WebSocket twin of the public origin (PowerSync streams over it)', () => {
+    expect(originsFor('https://fin.example.com')).toEqual(['https://fin.example.com', 'wss://fin.example.com']);
+    expect(originsFor('http://localhost:3110/')).toEqual(['http://localhost:3110', 'ws://localhost:3110']);
+    expect(() => originsFor('ftp://example.com')).toThrow();
+  });
+
+  it('reads the list the installer build wrote, and refuses anything else', () => {
+    expect(readEndpoints('{"origins":["https://fin.example.com"]}')).toEqual(['https://fin.example.com']);
+    expect(() => readEndpoints('{"origins":"https://fin.example.com"}')).toThrow();
+  });
+});
+```
+
+`apps/desktop/src/messages.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { desktopText } from './messages';
+
+describe('desktop dialogs (M1b: Electron messages from the catalog)', () => {
+  it('says it in Arabic, then in English', () => {
+    const text = desktopText('desktop.portInUse', { port: 40031 });
+    expect(text).toBe('البورت 40031 مستخدم من برنامج تاني. اقفله وافتح إنجاز تاني.\n\nPort 40031 is used by another program. Close it and open ENGAZ again.');
+  });
+});
+```
+
+- [ ] **Step 2: شغّلهم واتأكد إنهم فاشلين**
+
+Run: `git rm -q apps/desktop/config.test.mjs apps/desktop/static-server.test.mjs && pnpm --filter @engaz/desktop exec vitest run`
+Expected: FAIL: `Cannot find module './config'` (وكل ملف تاني بنفس الطريقة).
+
+- [ ] **Step 3: اكتب الكود**
+
+```bash
+git rm -q apps/desktop/main.mjs apps/desktop/config.mjs apps/desktop/static-server.mjs
+pnpm --filter @engaz/desktop add -D esbuild@0.28.2 tsx@^4.23.15 @types/node@^26.6.11 "@engaz/i18n@workspace:*"
+```
+
+`apps/desktop/package.json` (الملف كله بعد الأمر):
+```json
+{
+  "name": "@engaz/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "description": "ENGAZ desktop: the ENGAZ web app in Electron",
+  "author": "ENGAZ",
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "start": "pnpm run build && electron .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@engaz/i18n": "workspace:*",
+    "@types/node": "^26.6.11",
+    "electron": "^45.5.0",
+    "esbuild": "0.28.2",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}
+```
+(كل الكود اللي التطبيق بيشغّله، ومنه `@engaz/i18n`، بيتجمّع في `dist/main.cjs`، فالحزمة مالهاش `dependencies` ومحدش يحتاج `node_modules` جوه ملف التسطيب.)
+
+`apps/desktop/tsconfig.json`:
+```json
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["src", "scripts", "vitest.config.ts"]
+}
+```
+
+`apps/desktop/scripts/build.ts`:
+```ts
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { build, type BuildOptions } from 'esbuild';
+import { originsFor } from '../src/endpoints';
+
+// One CommonJS bundle for Electron's main process; electron itself comes from the runtime.
+const common: BuildOptions = { bundle: true, platform: 'node', target: 'node22', format: 'cjs', external: ['electron'], sourcemap: 'linked', logLevel: 'warning' };
+mkdirSync('dist', { recursive: true });
+await build({ ...common, entryPoints: ['src/main.ts'], outfile: 'dist/main.cjs' });
+// The installed app's CSP allows exactly the origins its web build talks to (ENGAZ_PUBLIC_URL, set by the installer build).
+const publicUrl = process.env.ENGAZ_PUBLIC_URL?.trim();
+writeFileSync('dist/endpoints.json', JSON.stringify({ origins: publicUrl ? originsFor(publicUrl) : [] }));
+console.log(`desktop build: dist/main.cjs${publicUrl ? ` for ${new URL(publicUrl).origin}` : ' (development origins)'}`);
+```
+
+`apps/desktop/src/config.ts`:
+```ts
+import path from 'node:path';
+
+export const DEFAULT_PORT = 40031;
+
+/** Integer 1..65535 from an env-style value, else the fixed default. */
+export function resolvePort(value: string | undefined): number {
+  if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return DEFAULT_PORT;
+  const port = Number(value);
+  return port >= 1 && port <= 65535 ? port : DEFAULT_PORT;
+}
+
+/** M0 review: a port that was set but cannot be used no longer falls back in silence. */
+export function portWarning(value: string | undefined): string | null {
+  if (value === undefined || value.trim() === '' || String(resolvePort(value)) === value.trim()) return null;
+  return `ENGAZ_DESKTOP_PORT=${value} is not a port from 1 to 65535; using ${DEFAULT_PORT}`;
+}
+
+export interface DesktopOptions {
+  hidden: boolean;
+  userData: string | null;
+  documents: string | null;
+  testKeyStore: boolean;
+  connectOrigins: string[] | null;
+}
+
+const INSTALLED: DesktopOptions = { hidden: false, userData: null, documents: null, testKeyStore: false, connectOrigins: null };
+
+/**
+ * Test seams, off by default and never in an installed app (final review T20-m3). ENGAZ_DESKTOP_HIDDEN=1: the window
+ * never shows (checks must not open windows on the developer's screen). ENGAZ_DESKTOP_USER_DATA and
+ * ENGAZ_DESKTOP_DOCUMENTS: a separate profile and backups folder, absolute paths only. ENGAZ_DESKTOP_KEYSTORE=test-file:
+ * the database key in a plain file instead of the OS keychain, so a check never meets a keychain prompt.
+ * ENGAZ_CONNECT_ORIGINS: the API and sync origins of a test stack, separated by spaces.
+ */
+export function desktopOptions(env: Record<string, string | undefined>, isPackaged: boolean): DesktopOptions {
+  if (isPackaged) return INSTALLED;
+  const absolute = (name: string): string | null => {
+    const value = env[name]?.trim();
+    if (!value) return null;
+    if (!path.isAbsolute(value)) throw new Error(`${name} must be an absolute path, not ${value}`);
+    return value;
+  };
+  const origins = env.ENGAZ_CONNECT_ORIGINS?.trim();
+  return {
+    hidden: env.ENGAZ_DESKTOP_HIDDEN === '1',
+    userData: absolute('ENGAZ_DESKTOP_USER_DATA'),
+    documents: absolute('ENGAZ_DESKTOP_DOCUMENTS'),
+    testKeyStore: env.ENGAZ_DESKTOP_KEYSTORE === 'test-file',
+    connectOrigins: origins ? origins.split(/\s+/) : null,
+  };
+}
+
+export interface WindowOptions {
+  width: number;
+  height: number;
+  show: boolean;
+  title: string;
+  webPreferences: {
+    contextIsolation: true;
+    sandbox: true;
+    nodeIntegration: false;
+    webviewTag: false;
+    spellcheck: false;
+    backgroundThrottling: boolean;
+    preload?: string;
+  };
+}
+
+/** Final review T20-m1: the window's options in one tested place. */
+export function windowOptions(options: Pick<DesktopOptions, 'hidden'>, preload: string | null, title: string): WindowOptions {
+  return {
+    width: 1440,
+    height: 900,
+    show: !options.hidden,
+    title,
+    webPreferences: {
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: false,
+      // A hidden window must still run its timers (sync, the lamp) at full speed during checks.
+      backgroundThrottling: !options.hidden,
+      ...(preload ? { preload } : {}),
+    },
+  };
+}
+```
+
+`apps/desktop/src/static-server.ts`:
+```ts
+import { createReadStream } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+
+const MIME: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.map': 'application/json',
+  '.wasm': 'application/wasm',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.ttf': 'font/ttf',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+};
+
+export interface StaticServerOptions {
+  /** The Content-Security-Policy every answer carries (security.ts contentSecurityPolicy). */
+  csp: string;
+}
+
+/** Hashed bundles under /_expo/static/ never change; everything else is checked again on every load. */
+function cacheControl(pathname: string): string {
+  return pathname.startsWith('/_expo/static/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+}
+
+/** The real path of a file inside root, or null: a link that leads out of the build is never served (M0 review). */
+async function fileInside(root: string, candidate: string): Promise<string | null> {
+  try {
+    const real = await realpath(candidate);
+    if (real !== root && !real.startsWith(root + path.sep)) return null;
+    return (await stat(real)).isFile() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Serves a static single-page build. A path that is not a known asset type falls back to index.html. */
+export function createStaticServer(rootDir: string, options: StaticServerOptions): http.Server {
+  const rootReady = realpath(path.resolve(rootDir)).catch(() => path.resolve(rootDir));
+  const headers = { 'content-security-policy': options.csp, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+
+  const reply = (response: http.ServerResponse, status: number, text: string): void => {
+    response.writeHead(status, { ...headers, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end(text);
+  };
+
+  const sendFile = (response: http.ServerResponse, file: string, pathname: string): void => {
+    const stream = createReadStream(file);
+    // M0 review: open first, so a file that cannot be read answers 500, not a 200 with no body.
+    stream.once('error', () => {
+      if (!response.headersSent) reply(response, 500, 'read error');
+      else response.destroy();
+    });
+    stream.once('open', () => {
+      response.writeHead(200, { ...headers, 'content-type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'cache-control': cacheControl(pathname) });
+      stream.pipe(response);
+    });
+  };
+
+  return http.createServer((request, response) => {
+    void (async () => {
+      let pathname: string;
+      try {
+        pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://127.0.0.1').pathname);
+      } catch {
+        reply(response, 400, 'bad request');
+        return;
+      }
+      // A second layer of encoding or a NUL byte is never legitimate here.
+      if (pathname.includes('\0') || /%[0-9a-f]{2}/i.test(pathname)) {
+        reply(response, 400, 'bad request');
+        return;
+      }
+      const root = await rootReady;
+      const candidate = path.resolve(root, `.${pathname}`);
+      if (candidate !== root && !candidate.startsWith(root + path.sep)) {
+        reply(response, 403, 'forbidden');
+        return;
+      }
+      const file = await fileInside(root, candidate);
+      if (file) {
+        sendFile(response, file, pathname);
+        return;
+      }
+      // M0 review: only a known asset type is a missing file; any other path (a route, even with a dot) is the app.
+      if (MIME[path.extname(pathname).toLowerCase()] !== undefined) {
+        reply(response, 404, 'not found');
+        return;
+      }
+      const index = await fileInside(root, path.join(root, 'index.html'));
+      if (!index) {
+        reply(response, 503, 'web build missing: run pnpm --filter @engaz/app run export:web');
+        return;
+      }
+      sendFile(response, index, '/index.html');
+    })().catch(() => {
+      if (!response.headersSent) reply(response, 500, 'server error');
+    });
+  });
+}
+```
+
+`apps/desktop/src/security.ts`:
+```ts
+/** M0 review: the page's Content-Security-Policy. Its own files, wasm for SQLite, and only the given API and sync origins. */
+export function contentSecurityPolicy(connectOrigins: readonly string[]): string {
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    ["connect-src 'self'", ...connectOrigins].join(' '),
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+export function isAppUrl(url: string, appOrigin: string): boolean {
+  try {
+    return new URL(url).origin === appOrigin;
+  } catch {
+    return false;
+  }
+}
+
+/** will-navigate (M0 review): the window never leaves the app's own origin. */
+export function navigationGuard(appOrigin: string): (event: { preventDefault(): void }, url: string) => void {
+  return (event, url) => {
+    if (!isAppUrl(url, appOrigin)) event.preventDefault();
+  };
+}
+
+/** setWindowOpenHandler (M0 review): no new window inside the app; an https link opens in the system browser. */
+export function windowOpenHandler(openExternal: (url: string) => void): (details: { url: string }) => { action: 'deny' } {
+  return ({ url }) => {
+    if (url.startsWith('https://')) openExternal(url);
+    return { action: 'deny' };
+  };
+}
+
+/** The app needs no camera, location or notification; copying text and full screen are harmless. */
+const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set(['clipboard-sanitized-write', 'fullscreen']);
+
+interface PermissionSession {
+  setPermissionRequestHandler(handler: (contents: unknown, permission: string, callback: (granted: boolean) => void) => void): void;
+  setPermissionCheckHandler(handler: (contents: unknown, permission: string) => boolean): void;
+}
+
+/** M0 review: a permission handler; every request and check outside the harmless ones says no. */
+export function denyPermissions(session: PermissionSession): void {
+  session.setPermissionRequestHandler((_contents, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)));
+  session.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission));
+}
+```
+
+`apps/desktop/src/endpoints.ts`:
+```ts
+/** The dev API (3000) and PowerSync (8080) on this machine, as apps/app/src/config.ts defaults to them. */
+export const DEV_CONNECT_ORIGINS: readonly string[] = ['http://localhost:3000', 'http://localhost:8080', 'ws://localhost:8080'];
+
+/** The API and PowerSync share the public origin; PowerSync streams over its WebSocket twin. */
+export function originsFor(publicUrl: string): string[] {
+  const url = new URL(publicUrl);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`Not an http(s) origin: ${publicUrl}`);
+  return [url.origin, `${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}`];
+}
+
+/** dist/endpoints.json, written by scripts/build.ts. */
+export function readEndpoints(text: string): string[] {
+  const parsed = JSON.parse(text) as { origins?: unknown };
+  if (!Array.isArray(parsed.origins) || !parsed.origins.every((origin): origin is string => typeof origin === 'string')) {
+    throw new Error('endpoints.json must hold { "origins": [string] }');
+  }
+  return parsed.origins;
+}
+```
+
+`apps/desktop/src/messages.ts`:
+```ts
+import { createTranslator, type MessageKey, type MessageParams } from '@engaz/i18n';
+
+const arabic = createTranslator('ar');
+const english = createTranslator('en');
+
+/** The main process does not know the user's language, so a dialog says it in Arabic, then in English. */
+export function desktopText(key: MessageKey, params?: MessageParams): string {
+  return `${arabic(key, params)}\n\n${english(key, params)}`;
+}
+```
+
+`apps/desktop/src/main.ts`:
+```ts
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { app, BrowserWindow, dialog, session, shell } from 'electron';
+import { desktopOptions, portWarning, resolvePort, windowOptions } from './config';
+import { DEV_CONNECT_ORIGINS, readEndpoints } from './endpoints';
+import { desktopText } from './messages';
+import { contentSecurityPolicy, denyPermissions, navigationGuard, windowOpenHandler } from './security';
+import { createStaticServer } from './static-server';
+
+const OPTIONS = desktopOptions(process.env, app.isPackaged);
+// Fixed on purpose: browser storage (PowerSync's SQLite) is tied to the origin, port included.
+const PORT = resolvePort(process.env.ENGAZ_DESKTOP_PORT);
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+const WEB_DIR = app.isPackaged ? path.join(process.resourcesPath, 'web') : (process.env.ENGAZ_WEB_DIR ?? path.resolve(app.getAppPath(), '../app/dist'));
+const CONNECT = app.isPackaged ? readEndpoints(readFileSync(path.join(process.resourcesPath, 'endpoints.json'), 'utf8')) : (OPTIONS.connectOrigins ?? DEV_CONNECT_ORIGINS);
+const TITLE = `ENGAZ ${app.getVersion()}`;
+
+const warning = portWarning(process.env.ENGAZ_DESKTOP_PORT);
+if (warning) console.warn(warning);
+// Before the single-instance lock: the lock and the browser storage both live in userData.
+if (OPTIONS.userData) app.setPath('userData', OPTIONS.userData);
+if (OPTIONS.documents) app.setPath('documents', OPTIONS.documents);
+// Final review T20-m2: hide the Dock icon before ready, so a hidden check does not flash it.
+if (OPTIONS.hidden && process.platform === 'darwin') app.dock?.hide();
+
+let mainWindow: BrowserWindow | null = null;
+
+function showError(message: string): void {
+  if (OPTIONS.hidden) console.error(message);
+  else dialog.showErrorBox('ENGAZ', message);
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow || OPTIONS.hidden) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+
+  // M0 review: every web contents stays on the app's origin, opens no window and attaches no webview.
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-navigate', navigationGuard(ORIGIN));
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+    contents.setWindowOpenHandler(windowOpenHandler((url) => void shell.openExternal(url)));
+  });
+
+  void app.whenReady().then(() => {
+    denyPermissions(session.defaultSession);
+    const server = createStaticServer(WEB_DIR, { csp: contentSecurityPolicy(CONNECT) });
+    server.on('error', (error: NodeJS.ErrnoException) => {
+      showError(error.code === 'EADDRINUSE' ? desktopText('desktop.portInUse', { port: PORT }) : desktopText('desktop.loadFailed', { reason: error.message }));
+      app.exit(1);
+    });
+    server.listen(PORT, '127.0.0.1', () => {
+      mainWindow = new BrowserWindow(windowOptions(OPTIONS, null, TITLE));
+      // The page sets its own title; the window keeps the app name and version, which the owner reads after an update.
+      mainWindow.on('page-title-updated', (event) => event.preventDefault());
+      mainWindow.on('closed', () => {
+        mainWindow = null;
+      });
+      mainWindow.loadURL(ORIGIN).catch((error: Error) => showError(desktopText('desktop.loadFailed', { reason: error.message })));
+    });
+    app.on('quit', () => server.close());
+  });
+
+  app.on('window-all-closed', () => app.quit());
+}
+```
+
+في `packages/i18n/src/messages/ar.ts` بعد السطر `'state.noDeviceYet': ...` (Task 9) ضيف:
+```ts
+  // M1c-1 Task 12 (Electron dialogs: Arabic, then English)
+  'desktop.portInUse': 'البورت {port} مستخدم من برنامج تاني. اقفله وافتح إنجاز تاني.',
+  'desktop.loadFailed': 'إنجاز ماقدرش يفتح شاشاته: {reason}',
+```
+وفي `packages/i18n/src/messages/en.ts` بعد السطر `'state.noDeviceYet': ...` ضيف:
+```ts
+  // M1c-1 Task 12 (Electron dialogs: Arabic, then English)
+  'desktop.portInUse': 'Port {port} is used by another program. Close it and open ENGAZ again.',
+  'desktop.loadFailed': 'ENGAZ could not open its screens: {reason}',
+```
+
+في `.gitignore` بعد السطر `dist/` ضيف:
+```
+apps/desktop/release/
+```
+
+- [ ] **Step 4: شغّل الاختبارات والبناء وفحص مستخبي سريع**
+
+Run:
+```bash
+pnpm install
+pnpm --filter @engaz/desktop test && pnpm --filter @engaz/i18n test && pnpm typecheck && pnpm lint
+pnpm --filter @engaz/desktop build
+pnpm --filter @engaz/app export:web
+```
+Expected: desktop `33 passed` (12 + 13 + 5 + 2 + 1)، i18n `87 passed` (القاموسين متطابقين)، typecheck (ومعاه `@engaz/desktop`) والـ lint نضاف، و`apps/desktop/dist/main.cjs` و`dist/endpoints.json` (`{"origins":[]}`) اتعملوا. الفحص الكامل من غير نافذة (الأدوار الستة، وCSP من غير أي خطأ في الـ console) في Task 15.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A apps/desktop packages/i18n .gitignore pnpm-lock.yaml
+git commit -m "feat(desktop): Electron in TypeScript, hardened: navigation, window open, permissions, CSP, realpath, caching, seams off when installed"
+git push
+```
+
+---
+
+### Task 13: مفتاح الديسكتوب في `safeStorage`، ونسخة ملف المزامنة على الديسكتوب ملف حقيقي
+
+**Files:**
+- Create: `apps/desktop/src/key-store.ts`، `src/backups.ts`، `src/ipc-channels.ts`، `src/ipc.ts`، `src/preload.ts`، ومعاهم `src/key-store.test.ts`، `src/backups.test.ts`، `src/ipc.test.ts`
+- Modify: `apps/desktop/src/main.ts`، `apps/desktop/scripts/build.ts`
+- Rename: `apps/app/src/db/key.web.ts` → `apps/app/src/db/key.browser.ts`
+- Create: `apps/app/src/db/key.web.ts` (جديد)، `apps/app/src/db/key.desktop.ts`، `apps/app/src/db/desktop-bridge.ts`، `apps/app/src/db/vault-choice.ts`، `apps/app/src/db/vault-choice.test.ts`
+- Modify: `apps/app/src/sync-files/copy.web.ts`
+
+**Interfaces:**
+- Consumes: Task 12 (`isAppUrl`، `windowOptions`، `desktopOptions().testKeyStore`/`documents`)؛ `KeyVault` بـ `databaseKey` (Task 11) و`rewrapEscrow` (Task 6)؛ `PIN_KDF` (`@engaz/data`).
+- Produces:
+  - Desktop: `createKeyStore(dir, cipher): KeyStore` (`available()`، `hasKey()`، `load()`، `save(hex)`، `clear()`؛ الملف `userData/engaz-db-key.bin` متشفّر بـ `safeStorage`)، و`safeStorageCipher(safeStorage, platform)` (DPAPI على ويندوز وKeychain على ماك؛ على Linux بس لو فيه keyring حقيقي، مش `basic_text`)، و`testFileCipher` (seam للفحص بس)، و`createBackups(dir): Backups` (`save(name, content)` في `Documents/ENGAZ/backups`، أسامي ملفات المزامنة بس، ومابيكتبش فوق نسخة)، و`registerIpc(ipcMain, { appOrigin, keys, backups })` (بيرد على صفحة التطبيق بس)، و`CHANNELS`، والـ preload بيحط `window.engazDesktop` (version 1).
+  - التطبيق: `DesktopBridge` و`desktopBridge()`، و`chooseVault(bridge, browserHasCopies): 'desktop' | 'browser'`، و`createDesktopVault(bridge): KeyVault` (`pinUnlocksKey: false` زي الموبايل: المفتاح في الـ keychain والـ PIN hash جوه الداتابيز المشفّرة، فنسخة profile المتصفح مافيهاش مفتاح ولا نسخة متغلّفة بالـ PIN، A16)، و`browserVault` و`deleteWebDatabase` (اتنقلوا من `key.web.ts` لـ `key.browser.ts` زي ما هم).
+  - قاعدة الاختيار: مفتاح موجود في الـ keychain بيكسب دايماً (لو الـ keychain وقع، شاشة الخطأ، مش داتابيز جديدة فاضية)؛ profile ديسكتوب من قبل M1c عليه مفتاح متغلّف في المتصفح بيفضل عليه لحد أول مسح (الشغل المحلي مابيضيعش)؛ غير كده الـ keychain لو حقيقي، وإلا الـ browser vault.
+  - `keepSyncFileCopy` على الديسكتوب بيكتب النسخة بنفسه ويرجّع مسارها (M1b m8)، فرسالة "فيه نسخة محفوظة على الجهاز" بقت صح.
+  - على الديسكتوب: فحص المسح قبل الـ PIN (I3) شغال زي الموبايل، لأن الفتح بقى بالمفتاح المحفوظ.
+  - desktop: 33 → 43. app: 111 → 113.
+
+- [ ] **Step 1: اكتب الاختبارات الفاشلة**
+
+`apps/desktop/src/key-store.test.ts`:
+```ts
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createKeyStore, KEY_FILE, safeStorageCipher, testFileCipher, type KeyCipher } from './key-store';
+
+const HEX = 'ab'.repeat(32);
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'engaz-keys-'));
+  dirs.push(dir);
+  return dir;
+}
+
+/** Reverses the text: enough to prove the store writes only what the cipher gives it. */
+const reversing: KeyCipher = {
+  available: () => true,
+  encrypt: (text) => Buffer.from([...text].reverse().join(''), 'utf8'),
+  decrypt: (data) => [...data.toString('utf8')].reverse().join(''),
+};
+
+describe('desktop key store (spec 5.12, A16)', () => {
+  it('saves the key only through the cipher, reads it back and forgets it', async () => {
+    const dir = tempDir();
+    const store = createKeyStore(dir, reversing);
+    expect([store.hasKey(), await store.load()]).toEqual([false, null]);
+    await store.save(HEX);
+    expect(readFileSync(path.join(dir, KEY_FILE), 'utf8')).not.toContain(HEX);
+    expect([store.hasKey(), await store.load()]).toEqual([true, HEX]);
+    await store.clear();
+    expect([store.hasKey(), await store.load()]).toEqual([false, null]);
+  });
+
+  it('refuses a key that is not 64 lowercase hex, and a damaged file', async () => {
+    const dir = tempDir();
+    const store = createKeyStore(dir, testFileCipher);
+    await expect(store.save('AB'.repeat(32))).rejects.toThrow('64 lowercase hex');
+    writeFileSync(path.join(dir, KEY_FILE), 'not a key');
+    await expect(store.load()).rejects.toThrow('damaged');
+  });
+
+  it('refuses to save when the keychain is not there', async () => {
+    const store = createKeyStore(tempDir(), { ...reversing, available: () => false });
+    await expect(store.save(HEX)).rejects.toThrow('keychain');
+  });
+
+  it("never counts Linux's plain-text fallback as a keychain", () => {
+    const fake = (backend: string) => ({
+      isEncryptionAvailable: () => true,
+      getSelectedStorageBackend: () => backend,
+      encryptString: (text: string) => Buffer.from(text),
+      decryptString: (data: Buffer) => data.toString(),
+    });
+    expect(safeStorageCipher(fake('basic_text'), 'linux').available()).toBe(false);
+    expect(safeStorageCipher(fake('gnome_libsecret'), 'linux').available()).toBe(true);
+    expect(safeStorageCipher(fake('basic_text'), 'win32').available()).toBe(true);
+  });
+});
+```
+
+`apps/desktop/src/backups.test.ts`:
+```ts
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { createBackups } from './backups';
+
+const NAME = 'engaz-sync-D01-2026-11-30T10-15-00-000Z.ezsync';
+const root = mkdtempSync(path.join(tmpdir(), 'engaz-backups-'));
+const backups = createBackups(path.join(root, 'ENGAZ', 'backups'));
+
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+describe('desktop backups (M1b final review m8)', () => {
+  it('writes the copy into the backups folder and returns its path', async () => {
+    const file = await backups.save(NAME, '{"v":2}');
+    expect(file).toBe(path.join(root, 'ENGAZ', 'backups', NAME));
+    expect(readFileSync(file, 'utf8')).toBe('{"v":2}');
+  });
+
+  it('never writes over a copy, and refuses an empty file', async () => {
+    await expect(backups.save(NAME, '{"v":2,"other":true}')).rejects.toThrow();
+    await expect(backups.save('engaz-sync-D01-2026-11-30T10-16-00-000Z.ezsync', '')).rejects.toThrow('Not a sync file');
+  });
+
+  it('refuses any name that is not a sync file of this app', async () => {
+    for (const name of [`../${NAME}`, 'engaz-sync-D01.txt', 'notes.ezsync']) {
+      await expect(backups.save(name, 'x')).rejects.toThrow('Not a sync-file name');
+    }
+  });
+});
+```
+
+`apps/desktop/src/ipc.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import type { Backups } from './backups';
+import { CHANNELS } from './ipc-channels';
+import { registerIpc, type IpcEventLike } from './ipc';
+import type { KeyStore } from './key-store';
+
+const ORIGIN = 'http://127.0.0.1:40031';
+
+function setup() {
+  const sync = new Map<string, (event: IpcEventLike) => void>();
+  const invoke = new Map<string, (event: IpcEventLike, ...args: unknown[]) => Promise<unknown>>();
+  const saved: string[] = [];
+  const keys: KeyStore = {
+    available: () => true,
+    hasKey: () => true,
+    load: async () => 'ab'.repeat(32),
+    save: async (hex) => void saved.push(hex),
+    clear: async () => undefined,
+  };
+  const backups: Backups = { dir: '/docs/ENGAZ/backups', save: async (name) => `/docs/ENGAZ/backups/${name}` };
+  registerIpc({ on: (channel, listener) => sync.set(channel, listener), handle: (channel, listener) => invoke.set(channel, listener) }, { appOrigin: ORIGIN, keys, backups });
+  const ask = (channel: string, url: string): unknown => {
+    const event: IpcEventLike = { senderFrame: { url } };
+    sync.get(channel)?.(event);
+    return event.returnValue;
+  };
+  const call = (channel: string, url: string, ...args: unknown[]) => {
+    const handler = invoke.get(channel);
+    if (!handler) throw new Error(`no handler for ${channel}`);
+    return handler({ senderFrame: { url } }, ...args);
+  };
+  return { ask, call, saved };
+}
+
+describe('the preload bridge in the main process', () => {
+  it("answers the app's own page", async () => {
+    const { ask, call } = setup();
+    expect([ask(CHANNELS.keyAvailable, `${ORIGIN}/`), ask(CHANNELS.keyStored, `${ORIGIN}/`)]).toEqual([true, true]);
+    expect(await call(CHANNELS.keyLoad, `${ORIGIN}/settings`)).toBe('ab'.repeat(32));
+    expect(await call(CHANNELS.backupSave, `${ORIGIN}/`, 'engaz-sync-D01-2026-11-30T10-15-00-000Z.ezsync', '{}')).toBe('/docs/ENGAZ/backups/engaz-sync-D01-2026-11-30T10-15-00-000Z.ezsync');
+  });
+
+  it('refuses any other page', async () => {
+    const { ask, call } = setup();
+    expect(ask(CHANNELS.keyAvailable, 'https://example.com/')).toBe(false);
+    await expect(call(CHANNELS.keyLoad, 'https://example.com/')).rejects.toThrow('Refused');
+  });
+
+  it('takes text only', async () => {
+    const { call, saved } = setup();
+    await expect(call(CHANNELS.keySave, `${ORIGIN}/`, 42)).rejects.toThrow('Expected text');
+    expect(saved).toEqual([]);
+  });
+});
+```
+
+`apps/app/src/db/vault-choice.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { chooseVault } from './vault-choice';
+
+describe('desktop or browser vault (spec 5.12, A16)', () => {
+  it('uses the keychain when it is real and the profile holds no older browser-wrapped key', () => {
+    expect(chooseVault({ keyStoreAvailable: true, hasStoredKey: false }, false)).toBe('desktop');
+    expect(chooseVault(null, false)).toBe('browser');
+    expect(chooseVault({ keyStoreAvailable: false, hasStoredKey: false }, false)).toBe('browser');
+  });
+
+  it('never strands a database: a stored keychain key always wins, an older browser key stays until the next wipe', () => {
+    expect(chooseVault({ keyStoreAvailable: false, hasStoredKey: true }, false)).toBe('desktop');
+    expect(chooseVault({ keyStoreAvailable: true, hasStoredKey: false }, true)).toBe('browser');
+  });
+});
+```
+
+- [ ] **Step 2: شغّلهم واتأكد إنهم فاشلين**
+
+Run:
+```bash
+pnpm --filter @engaz/desktop exec vitest run src/key-store.test.ts src/backups.test.ts src/ipc.test.ts
+pnpm --filter @engaz/app exec vitest run src/db/vault-choice.test.ts
+```
+Expected: FAIL: `Cannot find module './key-store'` و`./backups` و`./ipc-channels`، و`./vault-choice`.
+
+- [ ] **Step 3: اكتب كود الديسكتوب**
+
+`apps/desktop/src/key-store.ts`:
+```ts
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+export interface KeyCipher {
+  available(): boolean;
+  encrypt(text: string): Buffer;
+  decrypt(data: Buffer): string;
+}
+
+export interface KeyStore {
+  available(): boolean;
+  hasKey(): boolean;
+  load(): Promise<string | null>;
+  save(hex: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
+export const KEY_FILE = 'engaz-db-key.bin';
+const HEX_KEY = /^[0-9a-f]{64}$/;
+
+/** Spec 5.12 + A16: the database key sealed by the OS keychain (Electron safeStorage), never in the web profile. */
+export function createKeyStore(dir: string, cipher: KeyCipher): KeyStore {
+  const file = path.join(dir, KEY_FILE);
+  return {
+    available: () => cipher.available(),
+    hasKey: () => existsSync(file),
+    async load() {
+      let data: Buffer;
+      try {
+        data = await readFile(file);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+      }
+      const hex = cipher.decrypt(data);
+      if (!HEX_KEY.test(hex)) throw new Error('The stored database key is damaged');
+      return hex;
+    },
+    async save(hex) {
+      if (!HEX_KEY.test(hex)) throw new Error('The database key must be 64 lowercase hex characters');
+      if (!cipher.available()) throw new Error('The OS keychain is not available on this machine');
+      await mkdir(dir, { recursive: true });
+      await writeFile(file, cipher.encrypt(hex), { mode: 0o600 });
+    },
+    async clear() {
+      await rm(file, { force: true });
+    },
+  };
+}
+
+interface SafeStorageLike {
+  isEncryptionAvailable(): boolean;
+  getSelectedStorageBackend?(): string;
+  encryptString(text: string): Buffer;
+  decryptString(data: Buffer): string;
+}
+
+/** Windows DPAPI and the macOS Keychain. On Linux only a real keyring counts, never the plain-text fallback. */
+export function safeStorageCipher(safeStorage: SafeStorageLike, platform: NodeJS.Platform): KeyCipher {
+  return {
+    available: () => safeStorage.isEncryptionAvailable() && (platform !== 'linux' || safeStorage.getSelectedStorageBackend?.() !== 'basic_text'),
+    encrypt: (text) => safeStorage.encryptString(text),
+    decrypt: (data) => safeStorage.decryptString(data),
+  };
+}
+
+/** Test seam only (ENGAZ_DESKTOP_KEYSTORE=test-file, never in an installed app): plain text, so checks meet no keychain prompt. */
+export const testFileCipher: KeyCipher = {
+  available: () => true,
+  encrypt: (text) => Buffer.from(text, 'utf8'),
+  decrypt: (data) => data.toString('utf8'),
+};
+```
+
+`apps/desktop/src/backups.ts`:
+```ts
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+/** The names apps/app/src/sync-files/names.ts gives an export; nothing else is written here. */
+const BACKUP_NAME = /^engaz-sync-[DWM]\d{2,}-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.ezsync$/;
+/** A sync file holds at most 10,000 ops (EXPORT_OP_LIMIT); 64 MiB of text is far above that. */
+export const MAX_BACKUP_CHARS = 64 * 1024 * 1024;
+
+export interface Backups {
+  readonly dir: string;
+  save(name: string, content: string): Promise<string>;
+}
+
+/**
+ * M1b final review m8: on the desktop the copy kept after an export is a file the app writes itself, in
+ * Documents/ENGAZ/backups, so "a copy stays on this device" is true. A copy is never overwritten.
+ */
+export function createBackups(dir: string): Backups {
+  return {
+    dir,
+    async save(name, content) {
+      if (!BACKUP_NAME.test(name)) throw new Error('Not a sync-file name');
+      if (content.length === 0 || content.length > MAX_BACKUP_CHARS) throw new Error('Not a sync file');
+      await mkdir(dir, { recursive: true });
+      const file = path.join(dir, name);
+      await writeFile(file, content, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+      return file;
+    },
+  };
+}
+```
+
+`apps/desktop/src/ipc-channels.ts`:
+```ts
+/** The preload bridge's channels. Kept apart from ipc.ts: the sandboxed preload bundles this file only. */
+export const CHANNELS = {
+  keyAvailable: 'engaz:key-available',
+  keyStored: 'engaz:key-stored',
+  keyLoad: 'engaz:key-load',
+  keySave: 'engaz:key-save',
+  keyClear: 'engaz:key-clear',
+  backupSave: 'engaz:backup-save',
+} as const;
+```
+
+`apps/desktop/src/ipc.ts`:
+```ts
+import type { Backups } from './backups';
+import { CHANNELS } from './ipc-channels';
+import type { KeyStore } from './key-store';
+import { isAppUrl } from './security';
+
+export interface IpcEventLike {
+  senderFrame?: { url: string } | null;
+  returnValue?: unknown;
+}
+
+export interface IpcMainLike {
+  on(channel: string, listener: (event: IpcEventLike) => void): unknown;
+  handle(channel: string, listener: (event: IpcEventLike, ...args: unknown[]) => Promise<unknown>): unknown;
+}
+
+/** Only the app's own page may ask (its frame's origin); anything else gets false or an error. */
+export function registerIpc(ipc: IpcMainLike, deps: { appOrigin: string; keys: KeyStore; backups: Backups }): void {
+  const fromApp = (event: IpcEventLike): boolean => typeof event.senderFrame?.url === 'string' && isAppUrl(event.senderFrame.url, deps.appOrigin);
+  const guarded =
+    (fn: (...args: unknown[]) => Promise<unknown>) =>
+    async (event: IpcEventLike, ...args: unknown[]): Promise<unknown> => {
+      if (!fromApp(event)) throw new Error('Refused: not the app page');
+      return fn(...args);
+    };
+  const text = (value: unknown): string => {
+    if (typeof value !== 'string') throw new Error('Expected text');
+    return value;
+  };
+  ipc.on(CHANNELS.keyAvailable, (event) => {
+    event.returnValue = fromApp(event) && deps.keys.available();
+  });
+  ipc.on(CHANNELS.keyStored, (event) => {
+    event.returnValue = fromApp(event) && deps.keys.hasKey();
+  });
+  ipc.handle(CHANNELS.keyLoad, guarded(() => deps.keys.load()));
+  ipc.handle(CHANNELS.keySave, guarded((hex) => deps.keys.save(text(hex))));
+  ipc.handle(CHANNELS.keyClear, guarded(() => deps.keys.clear()));
+  ipc.handle(CHANNELS.backupSave, guarded((name, content) => deps.backups.save(text(name), text(content))));
+}
+```
+
+`apps/desktop/src/preload.ts`:
+```ts
+import { contextBridge, ipcRenderer } from 'electron';
+import { CHANNELS } from './ipc-channels';
+
+// What the app reads as window.engazDesktop (apps/app/src/db/desktop-bridge.ts, version 1). Values and calls only, no Node.
+contextBridge.exposeInMainWorld('engazDesktop', {
+  version: 1,
+  keyStoreAvailable: ipcRenderer.sendSync(CHANNELS.keyAvailable) === true,
+  hasStoredKey: ipcRenderer.sendSync(CHANNELS.keyStored) === true,
+  loadKey: (): Promise<string | null> => ipcRenderer.invoke(CHANNELS.keyLoad),
+  saveKey: (hex: string): Promise<void> => ipcRenderer.invoke(CHANNELS.keySave, hex),
+  clearKey: (): Promise<void> => ipcRenderer.invoke(CHANNELS.keyClear),
+  saveBackup: (name: string, content: string): Promise<string> => ipcRenderer.invoke(CHANNELS.backupSave, name, content),
+});
+```
+
+في `apps/desktop/scripts/build.ts` بدّل:
+```ts
+await build({ ...common, entryPoints: ['src/main.ts'], outfile: 'dist/main.cjs' });
+```
+بـ:
+```ts
+await build({ ...common, entryPoints: ['src/main.ts'], outfile: 'dist/main.cjs' });
+// The preload runs in a sandboxed renderer: CommonJS, and nothing but electron and the channel names.
+await build({ ...common, entryPoints: ['src/preload.ts'], outfile: 'dist/preload.cjs' });
+```
+
+في `apps/desktop/src/main.ts`:
+
+بدّل:
+```ts
+import { app, BrowserWindow, dialog, session, shell } from 'electron';
+import { desktopOptions, portWarning, resolvePort, windowOptions } from './config';
+import { DEV_CONNECT_ORIGINS, readEndpoints } from './endpoints';
+```
+بـ:
+```ts
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from 'electron';
+import { createBackups } from './backups';
+import { desktopOptions, portWarning, resolvePort, windowOptions } from './config';
+import { DEV_CONNECT_ORIGINS, readEndpoints } from './endpoints';
+import { registerIpc } from './ipc';
+import { createKeyStore, safeStorageCipher, testFileCipher } from './key-store';
+```
+وبدّل:
+```ts
+  void app.whenReady().then(() => {
+    denyPermissions(session.defaultSession);
+```
+بـ:
+```ts
+  void app.whenReady().then(() => {
+    denyPermissions(session.defaultSession);
+    // Spec 5.12 + A16: the database key in the OS keychain; M1b m8: export copies the app writes and can confirm.
+    const keys = createKeyStore(app.getPath('userData'), OPTIONS.testKeyStore ? testFileCipher : safeStorageCipher(safeStorage, process.platform));
+    registerIpc(ipcMain, { appOrigin: ORIGIN, keys, backups: createBackups(path.join(app.getPath('documents'), 'ENGAZ', 'backups')) });
+```
+وبدّل:
+```ts
+      mainWindow = new BrowserWindow(windowOptions(OPTIONS, null, TITLE));
+```
+بـ:
+```ts
+      mainWindow = new BrowserWindow(windowOptions(OPTIONS, path.join(__dirname, 'preload.cjs'), TITLE));
+```
+
+- [ ] **Step 4: اكتب كود التطبيق**
+
+```bash
+git mv apps/app/src/db/key.web.ts apps/app/src/db/key.browser.ts
+```
+
+في `apps/app/src/db/key.browser.ts` بدّل:
+```ts
+async function deleteWebDatabase(name: string): Promise<void> {
+```
+بـ:
+```ts
+export async function deleteWebDatabase(name: string): Promise<void> {
+```
+وبدّل:
+```ts
+export const keyVault: KeyVault = {
+  pinUnlocksKey: true,
+```
+بـ:
+```ts
+export const browserVault: KeyVault = {
+  pinUnlocksKey: true,
+```
+
+`apps/app/src/db/desktop-bridge.ts`:
+```ts
+/** What apps/desktop/src/preload.ts puts on window.engazDesktop (version 1). */
+export interface DesktopBridge {
+  readonly version: 1;
+  /** safeStorage can seal on this machine (Windows DPAPI, macOS Keychain; never a plain-text Linux fallback). */
+  readonly keyStoreAvailable: boolean;
+  /** A key is already sealed in this profile. */
+  readonly hasStoredKey: boolean;
+  loadKey(): Promise<string | null>;
+  saveKey(hex: string): Promise<void>;
+  clearKey(): Promise<void>;
+  /** Writes a sync-file copy into Documents/ENGAZ/backups and returns its full path. */
+  saveBackup(name: string, content: string): Promise<string>;
+}
+
+/** The bridge inside the ENGAZ desktop app; null in a browser. */
+export function desktopBridge(): DesktopBridge | null {
+  const candidate = (globalThis as { engazDesktop?: Partial<DesktopBridge> }).engazDesktop;
+  return candidate !== undefined && candidate.version === 1 ? (candidate as DesktopBridge) : null;
+}
+```
+
+`apps/app/src/db/vault-choice.ts`:
+```ts
+export interface BridgeKeyState {
+  keyStoreAvailable: boolean;
+  hasStoredKey: boolean;
+}
+
+/**
+ * Which vault a window uses (spec 5.12, A16). A key already sealed in the keychain store always wins: if the keychain
+ * later fails, the error screen shows, never a new empty database. A desktop profile from before M1c whose key the
+ * browser vault wrapped keeps it until its next wipe (local work is never lost). Otherwise the keychain when it is a
+ * real one, else the browser vault.
+ */
+export function chooseVault(bridge: BridgeKeyState | null, browserHasCopies: boolean): 'desktop' | 'browser' {
+  if (!bridge) return 'browser';
+  if (bridge.hasStoredKey) return 'desktop';
+  return bridge.keyStoreAvailable && !browserHasCopies ? 'desktop' : 'browser';
+}
+```
+
+`apps/app/src/db/key.desktop.ts`:
+```ts
+import { PIN_KDF } from '@engaz/data';
+import { toHex } from '@engaz/sync';
+import type { DesktopBridge } from './desktop-bridge';
+import type { KeyVault } from './key';
+import { deleteWebDatabase } from './key.browser';
+
+const DB_NAME = 'engaz.db.name';
+
+/**
+ * The desktop app with the OS keychain (spec 5.12, A16): the key sits in safeStorage behind the preload bridge, and the
+ * PIN hash inside the encrypted database, as on the phone (pinUnlocksKey false). A copied browser profile holds neither
+ * the key nor a PIN-wrapped copy of it. The PIN parameters stay at PIN_KDF: V8 derives them in about 100 ms.
+ */
+export function createDesktopVault(bridge: DesktopBridge): KeyVault {
+  let keyPromise: Promise<string> | undefined;
+  const loadOrCreate = async (): Promise<string> => {
+    const existing = await bridge.loadKey();
+    if (existing) return existing;
+    const key = toHex(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+    await bridge.saveKey(key);
+    return key;
+  };
+  return {
+    pinUnlocksKey: false,
+    pinKdf: PIN_KDF,
+    loadKey: () => bridge.loadKey(),
+    createKey() {
+      // Memoized: concurrent first-launch calls share one key and never overwrite a stored one.
+      keyPromise ??= loadOrCreate().catch((cause: unknown) => {
+        keyPromise = undefined;
+        throw cause;
+      });
+      return keyPromise;
+    },
+    // wa-sqlite (multiple ciphers) keeps the M1a form: the key text as given.
+    databaseKey: async (key) => key,
+    async protectWithPin() {
+      // Nothing to wrap: setPin stores the PIN hash inside the encrypted database.
+    },
+    async unlockWithPin() {
+      throw new Error('The desktop unlocks with verifyPin, not with the key vault');
+    },
+    dropPinCopy() {
+      // No PIN copy of the key on the desktop.
+    },
+    unlockWithEscrow: () => null,
+    rewrapEscrow() {
+      // No escrow copy: the key is in the OS keychain.
+    },
+    escrowDeviceId: () => null,
+    hasProtectedKey: () => false,
+    hasEscrowCopy: () => false,
+    async destroy() {
+      keyPromise = undefined;
+      const old = globalThis.localStorage.getItem(DB_NAME) ?? 'engaz.db';
+      // The new file name first, as on the phone: a crash in between leaves the old key with a new, empty file.
+      globalThis.localStorage.setItem(DB_NAME, `engaz-${Date.now().toString(36)}.db`);
+      await bridge.clearKey();
+      await deleteWebDatabase(old);
+    },
+    dbFilename: async () => globalThis.localStorage.getItem(DB_NAME) ?? 'engaz.db',
+  };
+}
+```
+
+`apps/app/src/db/key.web.ts` (جديد):
+```ts
+import { desktopBridge } from './desktop-bridge';
+import type { KeyVault } from './key';
+import { browserVault } from './key.browser';
+import { createDesktopVault } from './key.desktop';
+import { chooseVault } from './vault-choice';
+
+const bridge = desktopBridge();
+
+/** Web and desktop share this bundle: the desktop app gets the keychain vault, a browser the PIN-wrapped one (A16). */
+export const keyVault: KeyVault =
+  bridge && chooseVault(bridge, browserVault.hasProtectedKey() || browserVault.hasEscrowCopy()) === 'desktop' ? createDesktopVault(bridge) : browserVault;
+```
+
+`apps/app/src/sync-files/copy.web.ts` (الملف كله):
+```ts
+import { desktopBridge } from '../db/desktop-bridge';
+import { SyncFileError } from './errors';
+
+/**
+ * Web: the browser download is the copy that survives the wipe (it lands outside the browser's site storage); the app
+ * cannot confirm it, so it returns null. Desktop (M1b final review m8): the app writes the copy itself into
+ * Documents/ENGAZ/backups and returns its path, or the export fails.
+ */
+export async function keepSyncFileCopy(name: string, content: string): Promise<string | null> {
+  const bridge = desktopBridge();
+  if (bridge) {
+    try {
+      return await bridge.saveBackup(name, content);
+    } catch {
+      throw new SyncFileError('syncFiles.copyFailed');
+    }
+  }
+  const url = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return null;
+}
+```
+
+- [ ] **Step 5: شغّل الاختبارات والبناء**
+
+Run:
+```bash
+pnpm --filter @engaz/desktop test && pnpm --filter @engaz/app test && pnpm typecheck && pnpm lint
+pnpm --filter @engaz/desktop build && ls apps/desktop/dist
+pnpm --filter @engaz/app export:web
+```
+Expected: desktop `43 passed` (33 + 4 + 3 + 3)، app `113 passed` (111 + 2)، typecheck والـ lint نضاف، و`dist/` فيه `main.cjs` و`preload.cjs` و`endpoints.json`. فحص الديسكتوب المستخبي (المفتاح في `engaz-db-key.bin`، ومفيش نسخة متغلّفة في الـ localStorage، والنسخة في `Documents/ENGAZ/backups`) في Task 15.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add -A apps/desktop apps/app/src/db apps/app/src/sync-files/copy.web.ts
+git commit -m "feat(desktop): database key in safeStorage behind a guarded preload bridge; export copies the app writes itself"
+git push
+```
+
+---
+### Task 14: stack السيرفر في الريبو: صورة API صغيرة، وdigests، وhealthchecks، وحدود، وpgBackRest، وUptime Kuma، وتجربة كاملة على Docker محلي
+
+**Files:**
+- Rename: `infra/staging/` → `infra/server/` (`git mv`، والملفات القديمة `nginx/*` و`web.htaccess` و`robots.txt` بتتنقل زي ما هي؛ M1c-2 بيحدّثهم)
+- Replace: `infra/server/docker-compose.yaml`، `infra/server/api.Dockerfile`، `infra/server/.env.example`
+- Create: `infra/server/postgres/Dockerfile`، `infra/server/postgres/pgbackrest.conf`، `infra/server/postgres/backup-loop.sh`، `infra/server/postgres/restore-drill.sh`، `infra/server/powersync/service.yaml`، `infra/server/make-env.sh`، `infra/server/smoke.sh`
+- Create: `apps/api/scripts/bundle.mjs`، `tools/ops/package.json`، `tools/ops/tsconfig.json`، `tools/ops/vitest.config.ts`، `tools/ops/test/make-env.test.ts`
+- Modify: `apps/api/package.json`، `infra/dev/docker-compose.yaml`، `infra/dev/.env.example`، `.dockerignore`، `.gitignore`
+
+**Interfaces:**
+- Consumes: `packages/db/sql/server-roles.sql` (Task 3)، و`migrate.ts` و`bootstrap-company.ts` (Task 8)، و`/api/health` و`CORS_ORIGINS` و`SYNC_FILE_KEY_PREVIOUS_HEX` (Tasks 4 و6)، وconverge (`tools/spike`) والـ seed (`apps/api/scripts/seed-dev.ts`).
+- Produces:
+  - `infra/server/docker-compose.yaml` (اسم المشروع الافتراضي `engaz-staging`، فالـ volumes بتاعة staging `engaz-staging_pg_data` و`engaz-staging_pg_storage_data` بتتاخد زي ما هي): `pg-db` (صورة `engaz-postgres:18` = Postgres 18 بالـ digest + pgBackRest، وWAL archiving)، و`pg-storage`، و`powersync` (بالـ digest، بدور `engaz_powersync`، و`service.yaml` بتاع السيرفر بـ audience `engaz-server`)، و`api` (صورة `engaz-api:${ENGAZ_RELEASE:-local}`، بدور `engaz_api`)، و`migrate` (profile `tools`، بصاحب الداتابيز)، و`backup` (باك أب كل يوم 01:30 بتوقيت القاهرة: full يوم الجمعة وdiff باقي الأيام، repo1 وrepo2 لو متعرّف)، و`uptime-kuma` (profile `monitoring`). كل البورتات على `127.0.0.1` (`ENGAZ_API_PORT` 3110، `ENGAZ_POWERSYNC_PORT` 8110، `ENGAZ_PG_PORT` 5442، `ENGAZ_KUMA_PORT` 3410)، وكل خدمة ليها `mem_limit` و`cpus` وlogs محدودة (10MB × 3، سيرفر مشترك)، وapi وpowersync وPostgres ليهم healthcheck (تقرير M0).
+  - صورة الـ API multi-stage: `node dist/server.mjs` على Node من غير devDependencies ولا tsx (تقرير M0: 1.33GB)، ومعاها `dist/migrate.mjs` و`dist/bootstrap-company.mjs` و`migrations/`، والـ native الوحيد `argon2@0.45.2`. `pnpm --filter @engaz/api bundle` بيعمل الـ bundles بـ esbuild.
+  - `infra/server/make-env.sh new|upgrade`: `.env` و`<env>.pgbackrest` بأسرار جديدة وصلاحية 600، ومابيطبعش غير أسامي المفاتيح، و`upgrade` بيحافظ على باسوردات الداتابيز (الـ volumes اتعملت بيها)، و`--previous-key-from-old` لتغيير المفتاح الرئيسي في production بعدين (R-M6).
+  - `infra/server/postgres/restore-drill.sh <project> [repo]`: تجربة استرجاع في volume مؤقت من غير ما الـ archive يتلمس؛ Postgres المسترجع بيقوم من غير شبكة، وخطوة الاسترجاع من repo2 (S3) بس هي اللي بتاخد شبكة.
+  - `infra/server/smoke.sh [local|ci]`: الـ stack كله على الجهاز (أو CI): build، migrate، roles، seed بباسورد للتشغيلة دي بس، converge (`36/36 PASS`)، باك أب، استرجاع. Task 15 بيضيف عليه فحوصات الويب والديسكتوب. مابيسيبش حاجة شغالة.
+  - `infra/dev/docker-compose.yaml` بقى مثبت بالـ digest كمان (تقرير M0: الـ tags `postgres:18` وPowerSync من غير digest).
+  - ops: 3 اختبارات جديدة.
+
+- [ ] **Step 1: اكتب الاختبار الفاشل**
+
+`tools/ops/package.json`:
+```json
+{
+  "name": "@engaz/ops",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "vitest": "^5.1.2"
+  }
+}
+```
+
+`tools/ops/tsconfig.json`:
+```json
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["test", "vitest.config.ts"]
+}
+```
+
+`tools/ops/vitest.config.ts`:
+```ts
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({ test: { include: ['test/**/*.test.ts'] } });
+```
+
+`tools/ops/test/make-env.test.ts`:
+```ts
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const SCRIPT = fileURLToPath(new URL('../../../infra/server/make-env.sh', import.meta.url));
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'engaz-env-'));
+  dirs.push(dir);
+  return dir;
+}
+
+const run = (...args: string[]): string => execFileSync('bash', [SCRIPT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+function parse(file: string): Record<string, string> {
+  const entries = readFileSync(file, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line): [string, string] => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]);
+  return Object.fromEntries(entries);
+}
+
+describe('make-env.sh (M1c)', () => {
+  it('writes every key with fresh secrets, mode 600, and prints no value', () => {
+    const file = path.join(tempDir(), 'server.env');
+    const output = run('new', file, '--backup-dir', '/backups/engaz/pgbackrest');
+    const env = parse(file);
+    expect(env.SYNC_FILE_KEY_HEX).toMatch(/^[0-9a-f]{64}$/);
+    expect(env.SYNC_FILE_KEY_PREVIOUS_HEX).toBe('');
+    expect(Buffer.from(env.PS_JWT_SECRET_B64URL ?? '', 'base64url')).toHaveLength(32);
+    expect(env.ENGAZ_API_DB_PASSWORD).toMatch(/^[0-9a-f]{48}$/);
+    expect(env.ENGAZ_POWERSYNC_DB_PASSWORD).toMatch(/^[0-9a-f]{48}$/);
+    expect(env.ENGAZ_BACKUP_DIR).toBe('/backups/engaz/pgbackrest');
+    expect(env.ENGAZ_PGBACKREST_ENV).toBe(`${file}.pgbackrest`);
+    expect(parse(`${file}.pgbackrest`).PGBACKREST_REPO1_CIPHER_PASS).toMatch(/^[0-9a-f]{64}$/);
+    for (const target of [file, `${file}.pgbackrest`]) expect(statSync(target).mode & 0o777).toBe(0o600);
+    for (const value of Object.values(env).filter((entry) => entry.length >= 24)) expect(output).not.toContain(value);
+  });
+
+  it('keeps the database passwords on an upgrade and makes every other secret new', () => {
+    const dir = tempDir();
+    const old = path.join(dir, 'old.env');
+    writeFileSync(
+      old,
+      `PG_USER=engaz\nPG_PASSWORD=old-owner-password\nPG_DB=engaz\nPG_STORAGE_USER=powersync_storage\nPG_STORAGE_PASSWORD=old-storage-password\nPG_STORAGE_DB=powersync_storage\nSYNC_FILE_KEY_HEX=${'cd'.repeat(32)}\n`,
+    );
+    const file = path.join(dir, 'server.env');
+    run('upgrade', old, file, '--backup-dir', '/backups/engaz/pgbackrest');
+    const env = parse(file);
+    expect([env.PG_PASSWORD, env.PG_STORAGE_PASSWORD]).toEqual(['old-owner-password', 'old-storage-password']);
+    expect(env.SYNC_FILE_KEY_HEX).not.toBe('cd'.repeat(32));
+    expect(env.SYNC_FILE_KEY_PREVIOUS_HEX).toBe('');
+    const rotated = path.join(dir, 'rotated.env');
+    run('upgrade', old, rotated, '--backup-dir', '/backups/engaz/pgbackrest', '--previous-key-from-old');
+    expect(parse(rotated).SYNC_FILE_KEY_PREVIOUS_HEX).toBe('cd'.repeat(32));
+  });
+
+  it('never writes over an existing file', () => {
+    const file = path.join(tempDir(), 'server.env');
+    writeFileSync(file, 'KEEP=1\n');
+    expect(() => run('new', file, '--backup-dir', '/backups/engaz/pgbackrest')).toThrow();
+    expect(readFileSync(file, 'utf8')).toBe('KEEP=1\n');
+  });
+});
+```
+
+Run: `pnpm install && pnpm --filter @engaz/ops test`
+Expected: FAIL: الـ 3 بيقعوا بـ `bash: .../infra/server/make-env.sh: No such file or directory`.
+
+- [ ] **Step 2: انقل الفولدر واكتب السكريبتات**
+
+```bash
+git mv infra/staging infra/server
+```
+
+في `.gitignore` بدّل السطر:
+```
+infra/staging/.env
+```
+بـ:
+```
+infra/server/.env
+```
+(باقي ملفات الأسرار `infra/server/*.env*` متغطية بـ `.env.*` من M0.)
+
+`infra/server/make-env.sh`:
+```bash
+#!/usr/bin/env bash
+# Writes the server stack's .env and its pgBackRest secrets file (<env>.pgbackrest) with fresh random secrets, mode 600.
+# It never prints a value, only key names. On the server it runs there, so no secret travels.
+#   make-env.sh new <env-file> --backup-dir <dir> [--cors <origins>] [--rate-limit <n>]
+#   make-env.sh upgrade <old-env> <env-file> --backup-dir <dir> [--cors <origins>] [--previous-key-from-old]
+# upgrade keeps the database passwords of <old-env> (its volumes were made with them) and makes every other secret new.
+# --previous-key-from-old keeps the old SYNC_FILE_KEY_HEX as SYNC_FILE_KEY_PREVIOUS_HEX (a rotation with devices, R-M6).
+set -euo pipefail
+umask 077
+
+usage() {
+  sed -n '2,8p' "$0" >&2
+  exit 2
+}
+hex() { openssl rand -hex "$1"; }
+b64url() { openssl rand -base64 "$1" | tr '+/' '-_' | tr -d '=\n'; }
+value_of() { grep -E "^$1=" "$2" | tail -n 1 | cut -d= -f2-; }
+
+mode=${1:-}
+[ "$mode" = new ] || [ "$mode" = upgrade ] || usage
+shift
+old=''
+if [ "$mode" = upgrade ]; then
+  old=${1:-}
+  [ -f "$old" ] || { echo "no such file: $old" >&2; exit 2; }
+  shift
+fi
+out=${1:-}
+[ -n "$out" ] || usage
+shift
+backup_dir='' cors='https://fin.ahmedhelal.dev,http://127.0.0.1:40031' rate=10 previous_from_old=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    --backup-dir) backup_dir=${2:?}; shift 2 ;;
+    --cors) cors=${2:?}; shift 2 ;;
+    --rate-limit) rate=${2:?}; shift 2 ;;
+    --previous-key-from-old) previous_from_old=1; shift ;;
+    *) usage ;;
+  esac
+done
+[ -n "$backup_dir" ] || { echo '--backup-dir is required' >&2; exit 2; }
+if [ -e "$out" ] || [ -e "$out.pgbackrest" ]; then
+  echo "$out or $out.pgbackrest exists: move it away first (never overwritten)" >&2
+  exit 2
+fi
+
+pg_user=engaz pg_password=$(hex 24) pg_db=engaz
+storage_user=powersync_storage storage_password=$(hex 24) storage_db=powersync_storage
+previous=''
+if [ "$mode" = upgrade ]; then
+  for name in PG_USER PG_PASSWORD PG_DB PG_STORAGE_USER PG_STORAGE_PASSWORD PG_STORAGE_DB; do
+    [ -n "$(value_of "$name" "$old")" ] || { echo "$old has no $name" >&2; exit 2; }
+  done
+  pg_user=$(value_of PG_USER "$old")
+  pg_password=$(value_of PG_PASSWORD "$old")
+  pg_db=$(value_of PG_DB "$old")
+  storage_user=$(value_of PG_STORAGE_USER "$old")
+  storage_password=$(value_of PG_STORAGE_PASSWORD "$old")
+  storage_db=$(value_of PG_STORAGE_DB "$old")
+  if [ "$previous_from_old" = 1 ]; then previous=$(value_of SYNC_FILE_KEY_HEX "$old"); fi
+fi
+
+cat >"$out" <<EOF
+PG_USER=$pg_user
+PG_PASSWORD=$pg_password
+PG_DB=$pg_db
+PG_STORAGE_USER=$storage_user
+PG_STORAGE_PASSWORD=$storage_password
+PG_STORAGE_DB=$storage_db
+ENGAZ_API_DB_PASSWORD=$(hex 24)
+ENGAZ_POWERSYNC_DB_PASSWORD=$(hex 24)
+PS_JWT_SECRET_B64URL=$(b64url 32)
+SYNC_FILE_KEY_HEX=$(hex 32)
+SYNC_FILE_KEY_PREVIOUS_HEX=$previous
+CORS_ORIGINS=$cors
+AUTH_RATE_LIMIT_PER_MINUTE=$rate
+ENGAZ_BACKUP_DIR=$backup_dir
+ENGAZ_PGBACKREST_ENV=$out.pgbackrest
+ENGAZ_BACKUP_PUSH_URL=
+ENGAZ_API_PORT=3110
+ENGAZ_POWERSYNC_PORT=8110
+ENGAZ_PG_PORT=5442
+ENGAZ_KUMA_PORT=3410
+EOF
+cat >"$out.pgbackrest" <<EOF
+PGBACKREST_REPO1_CIPHER_PASS=$(hex 32)
+EOF
+echo "wrote $out and $out.pgbackrest (mode 600) with these keys:"
+cut -d= -f1 "$out" "$out.pgbackrest" | paste -sd' ' -
+```
+
+`infra/server/.env.example` (الملف كله):
+```
+# ENGAZ server stack (infra/server). The real file is written by make-env.sh (mode 600) and never committed.
+# Database owner: the migrations and the dev seed only
+PG_USER=engaz
+PG_PASSWORD=generate-me
+PG_DB=engaz
+# PowerSync bucket storage
+PG_STORAGE_USER=powersync_storage
+PG_STORAGE_PASSWORD=generate-me
+PG_STORAGE_DB=powersync_storage
+# The least-privilege roles of packages/db/sql/server-roles.sql (24+ characters, URL-safe)
+ENGAZ_API_DB_PASSWORD=generate-me
+ENGAZ_POWERSYNC_DB_PASSWORD=generate-me
+# HS256 secret shared by the API and PowerSync (base64url of 32 random bytes) and the master key (64 hex)
+PS_JWT_SECRET_B64URL=generate-me
+SYNC_FILE_KEY_HEX=generate-me
+# Only while the master key rotates (R-M6); empty otherwise
+SYNC_FILE_KEY_PREVIOUS_HEX=
+# Browser origins of the web app and the desktop app
+CORS_ORIGINS=https://fin.ahmedhelal.dev,http://127.0.0.1:40031
+AUTH_RATE_LIMIT_PER_MINUTE=10
+# pgBackRest: repo1's host folder (owned by uid 999) and the file with the pgBackRest secrets (and repo2, decision C8)
+ENGAZ_BACKUP_DIR=generate-me
+ENGAZ_PGBACKREST_ENV=generate-me
+# Uptime Kuma push URL for the backup heartbeat (M1c-2); empty until the monitor exists
+ENGAZ_BACKUP_PUSH_URL=
+# Ports, on 127.0.0.1 only
+ENGAZ_API_PORT=3110
+ENGAZ_POWERSYNC_PORT=8110
+ENGAZ_PG_PORT=5442
+ENGAZ_KUMA_PORT=3410
+```
+
+`infra/server/api.Dockerfile` (الملف كله):
+```dockerfile
+# Build: the workspace with its dev dependencies, then three bundles (server, migrate, bootstrap-company).
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS build
+WORKDIR /repo
+# Node 26 images ship without corepack; install the pnpm version pinned in package.json.
+RUN npm install -g pnpm@12.23.0
+COPY . .
+RUN pnpm install --frozen-lockfile --filter "@engaz/api..." && pnpm --filter @engaz/api run bundle
+
+# Run: plain Node with the bundles, the migrations and argon2 (the only native module). No dev dependencies, no tsx
+# (M0 report: the old image was 1.33 GB).
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
+ENV NODE_ENV=production
+WORKDIR /app
+RUN npm install --omit=dev --no-audit --no-fund --no-save argon2@0.45.2 && chown -R node:node /app
+COPY --from=build --chown=node:node /repo/apps/api/dist ./dist
+COPY --from=build --chown=node:node /repo/packages/db/migrations ./migrations
+USER node
+EXPOSE 3000
+CMD ["node", "dist/server.mjs"]
+```
+
+`apps/api/scripts/bundle.mjs`:
+```js
+import { build } from 'esbuild';
+
+// The API image runs plain Node on these bundles (M0 report: no dev dependencies or tsx in the image). argon2 is native
+// and installed beside them; pg-native is an optional pg add-on that is never loaded. The banner gives the CommonJS
+// parts of the bundle (Fastify, pg) a require() inside an ES module.
+await build({
+  entryPoints: { server: 'src/server.ts', migrate: '../../packages/db/scripts/migrate.ts', 'bootstrap-company': 'scripts/bootstrap-company.ts' },
+  outdir: 'dist',
+  outExtension: { '.js': '.mjs' },
+  bundle: true,
+  platform: 'node',
+  target: 'node22',
+  format: 'esm',
+  external: ['argon2', 'pg-native'],
+  banner: { js: "import { createRequire as engazCreateRequire } from 'node:module'; const require = engazCreateRequire(import.meta.url);" },
+  sourcemap: 'linked',
+  logLevel: 'warning',
+});
+console.log('api bundles: dist/server.mjs, dist/migrate.mjs, dist/bootstrap-company.mjs');
+```
+
+```bash
+pnpm --filter @engaz/api add -D esbuild@0.28.2
+```
+وفي `apps/api/package.json` بدّل:
+```json
+    "seed:dev": "tsx --env-file=../../infra/dev/.env scripts/seed-dev.ts",
+```
+بـ:
+```json
+    "seed:dev": "tsx --env-file=../../infra/dev/.env scripts/seed-dev.ts",
+    "bundle": "node scripts/bundle.mjs",
+```
+
+`infra/server/postgres/Dockerfile`:
+```dockerfile
+# Postgres 18 with pgBackRest from the PGDG repository the official image already uses (spec 11: daily backups + WAL).
+FROM postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends pgbackrest curl ca-certificates tzdata \
+  && rm -rf /var/lib/apt/lists/* \
+  && install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
+COPY pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
+COPY --chmod=0755 backup-loop.sh /usr/local/bin/engaz-backup-loop
+```
+
+`infra/server/postgres/pgbackrest.conf`:
+```ini
+# pgBackRest for the ENGAZ stack (spec 11). repo1 is this server's backup folder (ENGAZ_BACKUP_DIR, bind-mounted).
+# repo2, the copy in another place (decision C8), exists only when PGBACKREST_REPO2_* are set in the .env.pgbackrest
+# file, with its cipher pass. Both repos are encrypted; PGBACKREST_REPO1_CIPHER_PASS lives only in that file.
+[global]
+repo1-path=/var/lib/pgbackrest
+repo1-cipher-type=aes-256-cbc
+repo1-retention-full-type=time
+repo1-retention-full=14
+repo1-bundle=y
+compress-type=zst
+start-fast=y
+archive-async=y
+archive-push-queue-max=4GiB
+spool-path=/var/spool/pgbackrest
+log-path=/var/log/pgbackrest
+log-level-console=info
+log-level-file=detail
+
+[engaz]
+pg1-path=/var/lib/postgresql/18/docker
+pg1-socket-path=/var/run/postgresql
+```
+
+`infra/server/postgres/backup-loop.sh`:
+```sh
+#!/bin/sh
+# The backup service (spec 11): every day at ENGAZ_BACKUP_AT (Cairo time, default 01:30) a full backup on Friday and a
+# differential on the other days, to repo1 and, when it is set, repo2; then a check, then the monitor's heartbeat.
+#   engaz-backup-loop          run forever
+#   engaz-backup-loop --now    one backup now, then exit (the smoke run and the restore drill use it)
+set -eu
+STANZA=engaz
+RUN_AT=${ENGAZ_BACKUP_AT:-01:30}
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+repos() { if [ -n "${PGBACKREST_REPO2_TYPE:-}" ]; then echo '1 2'; else echo 1; fi; }
+
+backup_once() {
+  type=diff
+  if [ "$(TZ=Africa/Cairo date +%u)" = 5 ]; then type=full; fi
+  for repo in $(repos); do
+    log "backup repo$repo type=$type"
+    pgbackrest --stanza="$STANZA" --repo="$repo" --type="$type" backup
+  done
+  pgbackrest --stanza="$STANZA" check
+  if [ -n "${ENGAZ_BACKUP_PUSH_URL:-}" ]; then
+    curl -fsS -m 10 "${ENGAZ_BACKUP_PUSH_URL}?status=up&msg=backup-ok" >/dev/null || log 'the monitor did not take the heartbeat'
+  fi
+  log 'backup done'
+}
+
+until pg_isready -q -h /var/run/postgresql; do sleep 5; done
+# Idempotent: creates the stanza the first time, checks it afterwards. Until it exists, archive_command keeps the WAL.
+pgbackrest --stanza="$STANZA" stanza-create
+if [ "${1:-}" = --now ]; then
+  backup_once
+  exit 0
+fi
+while true; do
+  now=$(date +%s)
+  next=$(TZ=Africa/Cairo date -d "today $RUN_AT" +%s)
+  if [ "$next" -le "$now" ]; then next=$(TZ=Africa/Cairo date -d "tomorrow $RUN_AT" +%s); fi
+  log "next backup at $(TZ=Africa/Cairo date -d "@$next" '+%Y-%m-%d %H:%M') Cairo time"
+  sleep $((next - now))
+  # A failed run is logged; the monitor alerts when its heartbeat stops.
+  backup_once || log 'backup FAILED'
+done
+```
+
+`infra/server/postgres/restore-drill.sh`:
+```bash
+#!/usr/bin/env bash
+# Restore drill (spec 11: one every month). Restores the newest backup of repo N into a throwaway volume, starts
+# Postgres on it with no network and with archiving off, and compares its row counts with the live database. The live
+# stack is only read; repo1 is mounted read-only, and repo2 (S3, decision C8) is read over the network by the restore
+# step only.
+#   bash infra/server/postgres/restore-drill.sh <compose-project> [repo]
+set -euo pipefail
+PROJECT=${1:?usage: restore-drill.sh <compose-project> [repo]}
+REPO=${2:-1}
+LIVE="$PROJECT-pg-db-1"
+DRILL="$PROJECT-restore-drill"
+IMAGE=$(docker inspect -f '{{.Config.Image}}' "$LIVE")
+REPO_DIR=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/pgbackrest"}}{{.Source}}{{end}}{{end}}' "$LIVE")
+PG_USER=$(docker exec "$LIVE" printenv POSTGRES_USER)
+PG_DB=$(docker exec "$LIVE" printenv POSTGRES_DB)
+SECRETS=$(mktemp)
+cleanup() {
+  docker rm -f "$DRILL" >/dev/null 2>&1 || true
+  docker volume rm -f "$DRILL" >/dev/null 2>&1 || true
+  rm -f "$SECRETS"
+}
+trap cleanup EXIT
+
+# The cipher pass (and repo2's settings) exactly as the live container has them; never printed.
+docker exec "$LIVE" sh -c 'env | grep "^PGBACKREST_"' >"$SECRETS"
+RESTORE_NETWORK=none
+if [ "$REPO" != 1 ]; then RESTORE_NETWORK=bridge; fi
+docker volume create "$DRILL" >/dev/null
+docker run --rm --network "$RESTORE_NETWORK" --user postgres --env-file "$SECRETS" \
+  -v "$DRILL:/var/lib/postgresql" -v "$REPO_DIR:/var/lib/pgbackrest:ro" "$IMAGE" \
+  sh -c "install -d -m 0700 /var/lib/postgresql/18/docker && pgbackrest --stanza=engaz --repo=$REPO --pg1-path=/var/lib/postgresql/18/docker --archive-mode=off restore"
+docker run -d --name "$DRILL" --network none --user postgres --env-file "$SECRETS" -e PGDATA=/var/lib/postgresql/18/docker \
+  -v "$DRILL:/var/lib/postgresql" -v "$REPO_DIR:/var/lib/pgbackrest:ro" "$IMAGE" postgres -c archive_mode=off >/dev/null
+
+recovered() { [ "$(docker exec "$DRILL" psql -U "$PG_USER" -d "$PG_DB" -tAc 'select pg_is_in_recovery()' 2>/dev/null || true)" = f ]; }
+for _ in $(seq 1 90); do
+  if recovered; then break; fi
+  sleep 2
+done
+recovered || { echo 'FAIL restore drill: the restored database did not finish recovery'; docker logs --tail 40 "$DRILL"; exit 1; }
+
+count() { docker exec "$1" psql -U "$PG_USER" -d "$PG_DB" -tAc "select count(*) from $2"; }
+for table in companies users devices payment_vouchers journal_entries audit_log drizzle.__drizzle_migrations; do
+  live=$(count "$LIVE" "$table")
+  restored=$(count "$DRILL" "$table")
+  echo "$table live=$live restored=$restored"
+  [ "$restored" -le "$live" ] || { echo "FAIL restore drill: $table has more rows restored than live"; exit 1; }
+done
+[ "$(count "$DRILL" companies)" -gt 0 ] || { echo 'FAIL restore drill: no company was restored'; exit 1; }
+[ "$(count "$DRILL" drizzle.__drizzle_migrations)" = "$(count "$LIVE" drizzle.__drizzle_migrations)" ] || { echo 'FAIL restore drill: the restored schema is not the live one'; exit 1; }
+echo "PASS restore drill repo$REPO"
+```
+
+`infra/server/powersync/service.yaml`:
+```yaml
+# yaml-language-server: $schema=https://unpkg.com/@powersync/service-schema@latest/json-schema/powersync-config.json
+# PowerSync on a server (M1c). Same as infra/dev/powersync/service.yaml except the audience, which is fixed here and
+# in the compose file's JWT_AUDIENCE for the API (M0 review: the dev audience was hard-coded for every environment).
+
+telemetry:
+  disable_telemetry_sharing: true
+
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_DATA_SOURCE_URI
+      sslmode: disable
+
+storage:
+  type: postgresql
+  uri: !env PS_STORAGE_SOURCE_URI
+  sslmode: disable
+
+port: !env PS_PORT
+
+sync_config:
+  path: sync-config.yaml
+
+client_auth:
+  audience: ["engaz-server"]
+  jwks:
+    keys:
+      - kty: oct
+        alg: HS256
+        k: !env PS_JWT_SECRET_B64URL
+        kid: dev-key-1
+```
+
+`infra/server/docker-compose.yaml` (الملف كله):
+```yaml
+# The ENGAZ stack on a server (M1c). The same file runs the staging instance on the server (project engaz-staging),
+# the smoke run on a developer machine and in CI (smoke.sh, project engaz-smoke) and, later, production (another .env
+# and project name). Every port is on 127.0.0.1: nginx on the host reaches the API and PowerSync. Images are pinned.
+name: engaz-staging
+
+x-pgbackrest: &pgbackrest
+  env_file:
+    - path: ${ENGAZ_PGBACKREST_ENV:?ENGAZ_PGBACKREST_ENV must be set in the .env}
+      required: true
+
+# A shared server: no container log grows without bound.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  pg-db:
+    build: ./postgres
+    image: engaz-postgres:18
+    restart: unless-stopped
+    <<: [*pgbackrest, *logging]
+    environment:
+      POSTGRES_USER: ${PG_USER:?PG_USER must be set in the .env}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD must be set in the .env}
+      POSTGRES_DB: ${PG_DB:?PG_DB must be set in the .env}
+      PGBACKREST_PG1_USER: ${PG_USER:?PG_USER must be set in the .env}
+      # Read by packages/db/sql/server-roles.sql through psql's \getenv, never from a command line.
+      ENGAZ_API_DB_PASSWORD: ${ENGAZ_API_DB_PASSWORD:?ENGAZ_API_DB_PASSWORD must be set in the .env}
+      ENGAZ_POWERSYNC_DB_PASSWORD: ${ENGAZ_POWERSYNC_DB_PASSWORD:?ENGAZ_POWERSYNC_DB_PASSWORD must be set in the .env}
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=engaz archive-push %p
+      - -c
+      - archive_timeout=900
+    ports:
+      - "127.0.0.1:${ENGAZ_PG_PORT:-5442}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - pg_socket:/var/run/postgresql
+      - pg_spool:/var/spool/pgbackrest
+      - ${ENGAZ_BACKUP_DIR:?ENGAZ_BACKUP_DIR must be set in the .env}:/var/lib/pgbackrest
+      - ../../packages/db/sql/server-roles.sql:/engaz/server-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 1g
+    cpus: 1.5
+
+  pg-storage:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      POSTGRES_USER: ${PG_STORAGE_USER:?PG_STORAGE_USER must be set in the .env}
+      POSTGRES_PASSWORD: ${PG_STORAGE_PASSWORD:?PG_STORAGE_PASSWORD must be set in the .env}
+      POSTGRES_DB: ${PG_STORAGE_DB:?PG_STORAGE_DB must be set in the .env}
+    volumes:
+      - pg_storage_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+    cpus: 0.5
+
+  powersync:
+    image: journeyapps/powersync-service:1.29.1@sha256:4c6c2c4312e7339206dfbc5cc385ae2a6e29e2908fa0b2a2d669f07f3c959635
+    restart: unless-stopped
+    <<: *logging
+    command: ["start", "-r", "unified"]
+    depends_on:
+      pg-db:
+        condition: service_healthy
+      pg-storage:
+        condition: service_healthy
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      NODE_OPTIONS: --max-old-space-size=1000
+      # M1c: the replication role (REPLICATION BYPASSRLS, read-only), never the database owner.
+      PS_DATA_SOURCE_URI: postgres://engaz_powersync:${ENGAZ_POWERSYNC_DB_PASSWORD:?ENGAZ_POWERSYNC_DB_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
+      PS_STORAGE_SOURCE_URI: postgres://${PG_STORAGE_USER:?PG_STORAGE_USER must be set in the .env}:${PG_STORAGE_PASSWORD:?PG_STORAGE_PASSWORD must be set in the .env}@pg-storage:5432/${PG_STORAGE_DB:?PG_STORAGE_DB must be set in the .env}
+      PS_PORT: "8080"
+      PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL:?PS_JWT_SECRET_B64URL must be set in the .env}
+    volumes:
+      - ./powersync/service.yaml:/config/service.yaml:ro
+      - ../dev/powersync/sync-config.yaml:/config/sync-config.yaml:ro
+    ports:
+      - "127.0.0.1:${ENGAZ_POWERSYNC_PORT:-8110}:8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/probes/liveness').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    mem_limit: 1200m
+    cpus: 1.0
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/server/api.Dockerfile
+    image: engaz-api:${ENGAZ_RELEASE:-local}
+    restart: unless-stopped
+    <<: *logging
+    depends_on:
+      pg-db:
+        condition: service_healthy
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: "3000"
+      # nginx on the host reaches the container from the Docker bridge (a private address); M1c-2 sets the real client IP there.
+      TRUST_PROXY: uniquelocal
+      # M1c: engaz_api owns nothing and never bypasses RLS (packages/db/sql/server-roles.sql).
+      DATABASE_URL: postgres://engaz_api:${ENGAZ_API_DB_PASSWORD:?ENGAZ_API_DB_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
+      PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL:?PS_JWT_SECRET_B64URL must be set in the .env}
+      # Must match client_auth.audience in ./powersync/service.yaml.
+      JWT_AUDIENCE: engaz-server
+      SYNC_FILE_KEY_HEX: ${SYNC_FILE_KEY_HEX:?SYNC_FILE_KEY_HEX must be set in the .env}
+      SYNC_FILE_KEY_PREVIOUS_HEX: ${SYNC_FILE_KEY_PREVIOUS_HEX:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set in the .env}
+      AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-10}
+    ports:
+      - "127.0.0.1:${ENGAZ_API_PORT:-3110}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    mem_limit: 512m
+    cpus: 1.0
+
+  # One-shot, as the database owner: docker compose ... run --rm migrate
+  migrate:
+    image: engaz-api:${ENGAZ_RELEASE:-local}
+    profiles: ["tools"]
+    depends_on:
+      pg-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${PG_USER:?PG_USER must be set in the .env}:${PG_PASSWORD:?PG_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
+    command: ["node", "dist/migrate.mjs"]
+
+  backup:
+    image: engaz-postgres:18
+    restart: unless-stopped
+    <<: [*pgbackrest, *logging]
+    user: postgres
+    depends_on:
+      pg-db:
+        condition: service_healthy
+    environment:
+      PGBACKREST_PG1_USER: ${PG_USER:?PG_USER must be set in the .env}
+      ENGAZ_BACKUP_PUSH_URL: ${ENGAZ_BACKUP_PUSH_URL:-}
+      ENGAZ_BACKUP_AT: ${ENGAZ_BACKUP_AT:-01:30}
+    entrypoint: ["engaz-backup-loop"]
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - pg_socket:/var/run/postgresql
+      - ${ENGAZ_BACKUP_DIR:?ENGAZ_BACKUP_DIR must be set in the .env}:/var/lib/pgbackrest
+    mem_limit: 256m
+    cpus: 0.5
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    <<: *logging
+    ports:
+      - "127.0.0.1:${ENGAZ_KUMA_PORT:-3410}:3001"
+    volumes:
+      - kuma_data:/app/data
+    mem_limit: 256m
+    cpus: 0.5
+
+volumes:
+  pg_data:
+  pg_storage_data:
+  pg_socket:
+  pg_spool:
+  kuma_data:
+```
+
+`infra/server/smoke.sh`:
+```bash
+#!/usr/bin/env bash
+# The production-like stack on this machine, never on the server (M1c): build the images, migrate, create the roles,
+# seed the dev company with a password made for this run (never printed), run converge against the containers, take
+# one backup and run a restore drill. Usage, from anywhere in the repo:
+#   bash infra/server/smoke.sh [local|ci]
+# Leaves nothing running: the stack and its volumes go at the end, and the logs stay in $OUT.
+set -euo pipefail
+MODE=${1:-local}
+ROOT=$(git rev-parse --show-toplevel)
+OUT=${ENGAZ_SMOKE_OUT:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/engaz-smoke}
+PROJECT=engaz-smoke
+ENV_FILE="$OUT/server.env"
+cd "$ROOT"
+rm -rf "$OUT"
+mkdir -p "$OUT/pgbackrest"
+compose() { docker compose -p "$PROJECT" -f infra/server/docker-compose.yaml --env-file "$ENV_FILE" "$@"; }
+WEB_PID=''
+cleanup() {
+  status=$?
+  if [ -n "$WEB_PID" ]; then kill "$WEB_PID" 2>/dev/null || true; fi
+  compose --profile tools --profile monitoring logs --no-color >"$OUT/stack.log" 2>&1 || true
+  compose --profile tools --profile monitoring down -v --remove-orphans >/dev/null 2>&1 || true
+  if [ "$status" -eq 0 ]; then echo "PASS smoke ($MODE)"; else echo "FAIL smoke ($MODE): logs in $OUT"; fi
+}
+trap cleanup EXIT
+
+# 1. Secrets for this run only. The backup repo must belong to the container's postgres user (uid 999) on Linux.
+bash infra/server/make-env.sh new "$ENV_FILE" --backup-dir "$OUT/pgbackrest" --cors "http://localhost:8081,http://127.0.0.1:40031" --rate-limit 1000 >/dev/null
+if [ "$(uname -s)" = Linux ]; then sudo chown 999:999 "$OUT/pgbackrest"; fi
+set -a
+. "$ENV_FILE"
+set +a
+
+# 2. Images, the database, its roles, then the rest.
+compose build
+compose up -d --wait pg-db pg-storage
+compose run --rm migrate
+compose exec -T pg-db psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -f /engaz/server-roles.sql >/dev/null
+compose up -d --wait powersync api backup
+
+# 3. The dev company with this run's password, then converge against the API and PowerSync containers.
+OWNER_URL="postgres://$PG_USER:$PG_PASSWORD@127.0.0.1:$ENGAZ_PG_PORT/$PG_DB"
+DEV_SEED_PASSWORD=$(openssl rand -hex 16)
+export DEV_SEED_PASSWORD
+DATABASE_URL="$OWNER_URL" pnpm --filter @engaz/api exec tsx scripts/seed-dev.ts
+if ! SPIKE_API_URL="http://127.0.0.1:$ENGAZ_API_PORT" POWERSYNC_URL="http://127.0.0.1:$ENGAZ_POWERSYNC_PORT" DATABASE_URL="$OWNER_URL" \
+  pnpm --filter @engaz/spike exec tsx src/converge.ts >"$OUT/converge.log" 2>&1; then
+  tail -n 60 "$OUT/converge.log"
+  exit 1
+fi
+grep -E '^36/36 PASS$' "$OUT/converge.log"
+
+# 4. (Task 15) the web and desktop checks.
+
+# 5. One backup to repo1, then a restore drill into a throwaway volume.
+compose exec -T backup engaz-backup-loop --now >"$OUT/backup.log" 2>&1 || { tail -n 40 "$OUT/backup.log"; exit 1; }
+bash infra/server/postgres/restore-drill.sh "$PROJECT" 1
+```
+
+```bash
+chmod +x infra/server/make-env.sh infra/server/smoke.sh infra/server/postgres/backup-loop.sh infra/server/postgres/restore-drill.sh
+```
+
+في `infra/dev/docker-compose.yaml` بدّل الحتتين:
+```yaml
+  pg-db:
+    image: postgres:18
+```
+بـ:
+```yaml
+  pg-db:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+```
+و:
+```yaml
+  pg-storage:
+    image: postgres:18
+```
+بـ:
+```yaml
+  pg-storage:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+```
+و:
+```yaml
+    image: journeyapps/powersync-service:${POWERSYNC_TAG}
+```
+بـ:
+```yaml
+    image: journeyapps/powersync-service:1.29.1@sha256:4c6c2c4312e7339206dfbc5cc385ae2a6e29e2908fa0b2a2d669f07f3c959635
+```
+وفي `infra/dev/.env.example` امسح السطر `POWERSYNC_TAG=1.29.1`.
+
+`.dockerignore` (الملف كله):
+```
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+**/dist
+**/*.pem
+**/*.key
+**/*.p12
+.git
+.turbo
+.superpowers
+apps/app/ios
+apps/app/android
+apps/desktop/release
+docs
+e2e
+*.mp4
+SERVER.md
+```
+
+- [ ] **Step 3: شغّل الاختبارات والفحص الكامل على Docker محلي**
+
+Run:
+```bash
+pnpm install
+pnpm --filter @engaz/ops test && pnpm lint && pnpm typecheck
+CHECK=$(mktemp -d)
+bash infra/server/make-env.sh new "$CHECK/server.env" --backup-dir "$CHECK/pgbackrest" >/dev/null
+docker compose -p engaz-check -f infra/server/docker-compose.yaml --env-file "$CHECK/server.env" --profile tools --profile monitoring config -q && echo compose-ok
+rm -rf "$CHECK"
+pnpm stack:down && pnpm stack:up   # the dev stack on its new digests; same images as before (the digests are the ones it ran)
+bash infra/server/smoke.sh local
+```
+Expected:
+- ops `3 passed`؛ الـ lint والـ typecheck نضاف (ومعاهم `@engaz/ops`)؛ `compose-ok`.
+- الـ dev stack بيرجع healthy على نفس الصور.
+- `smoke.sh local` (حوالي 10 دقايق أول مرة بسبب البناء): صورة `engaz-api:local` أصغر من 300MB (`docker image ls engaz-api:local`)، والـ migrations `0000..0011`، وسكريبت الأدوار عدّى، و`36/36 PASS` من converge قصاد الـ API وPowerSync جوه الكونتينرات (يعني PowerSync شغال بـ `engaz_powersync` والـ API بـ `engaz_api`)، وسطر `backup done`، و`PASS restore drill repo1` بأعداد صفوف (companies ≥ 1)، وفي الآخر `PASS smoke (local)`. بعدها `docker ps --filter name=engaz-smoke -q` فاضي و`docker volume ls -q --filter name=engaz-smoke` فاضي.
+- لو converge فشل في فحص بيقرا داتا PowerSync (مثلاً 0 صفوف): ده معناه إن دور `engaz_powersync` ناقصه صلاحية. شوف `$OUT/stack.log` (سطور powersync)؛ الصلاحيات المطلوبة في توثيق PowerSync لـ Postgres هي اللي في `server-roles.sql` بالظبط، فأي سطر زيادة لازم يتسجل في التقرير.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add -A infra .dockerignore .gitignore apps/api/package.json apps/api/scripts/bundle.mjs tools/ops pnpm-lock.yaml
+git commit -m "feat(infra): server stack with least-privilege roles, digests, limits, healthchecks, pgBackRest, Uptime Kuma, and a local smoke run"
+git push
+```
+
+---
+### Task 15: فحوصات التسليم في الريبو: الويب والديسكتوب، وC1 باسمه، والخروج بشغل معلّق
+
+**Files:**
+- Modify: `pnpm-workspace.yaml`، `.gitignore`، `infra/server/smoke.sh`
+- Create: `e2e/package.json`، `e2e/serve-web.mjs`، `e2e/lib/env.mjs`، `e2e/lib/check.mjs`، `e2e/lib/stack.mjs`، `e2e/lib/roles.mjs`، `e2e/web/six-roles.mjs`، `e2e/web/c1-paused-sync.mjs`، `e2e/web/sign-out-export-wipe.mjs`، `e2e/desktop/six-roles.mjs`
+
+**Interfaces:**
+- Consumes: `smoke.sh` (Task 14)؛ الـ testIDs (`home-<role>`، `sync-block`، `sync-block-login`، `sync-lamp`)؛ `ENGAZ_DESKTOP_*` (Tasks 12 و13)؛ سكريبتات M1b اللي اتشغّلت فعلاً (`m1b-exit-web.mjs`، `m1b-exit-electron.mjs`، و`final-c1/c1-check.mjs` في الـ scratchpad) اتنقلت هنا من غير أي قيمة سيرفر.
+- Produces:
+  - حزمة `@engaz/e2e` (Playwright 1.65.1) وفيها: `six-roles.mjs` على الويب (شرط M1b: الأدوار الستة بالعربي RTL ثم الإنجليزي LTR، والمهندس بعرض موبايل كمان، وملفين لفحص الاستيراد على Android في `$E2E_OUT`)، و`c1-paused-sync.mjs` (C1 بالاسم، مراجعة M1b النهائية)، و`sign-out-export-wipe.mjs` (قاعدة الشغل المحلي من الأول للآخر: خروج بسند معلّق → تصدير → موافقة → مسح، والملف المستورد بيرحّل السند على السيرفر بنفس الجهاز)، و`desktop/six-roles.mjs` (Electron مستخبي: الأدوار الستة، والمفتاح في مخزن الديسكتوب ومفيش نسخة متغلّفة في الـ profile، ومفيش خطأ CSP، ونسخة التصدير في `Documents/ENGAZ/backups`).
+  - الإعدادات من البيئة بس: `E2E_WEB_URL` (`http://localhost:8081`)، `E2E_API_URL` (`http://localhost:3000`)، `E2E_COMPOSE_PROJECT` (`engaz-dev`)، `E2E_OUT` (`e2e/out`، متجاهل في git)، `DEV_SEED_PASSWORD`، `PG_USER`/`PG_DB`، `E2E_ELECTRON_ARGS`.
+  - `smoke.sh` بيشغّلهم كلهم على stack السيرفر (الويب على `:8081` من `e2e/serve-web.mjs`، والديسكتوب تحت `xvfb-run` في CI).
+
+- [ ] **Step 1: اكتب الحزمة والمكتبة**
+
+في `pnpm-workspace.yaml` بدّل:
+```yaml
+  - "tools/*"
+```
+بـ:
+```yaml
+  - "tools/*"
+  - "e2e"
+```
+وفي `.gitignore` بعد `apps/desktop/release/` ضيف:
+```
+e2e/out/
+```
+
+`e2e/package.json`:
+```json
+{
+  "name": "@engaz/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}
+```
+
+`e2e/lib/env.mjs`:
+```js
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/** Every setting comes from the environment; nothing here is a secret or a server address. */
+export const WEB_URL = process.env.E2E_WEB_URL ?? 'http://localhost:8081';
+export const API_URL = process.env.E2E_API_URL ?? 'http://localhost:3000';
+export const COMPOSE_PROJECT = process.env.E2E_COMPOSE_PROJECT ?? 'engaz-dev';
+export const OUT = process.env.E2E_OUT ?? fileURLToPath(new URL('../out/', import.meta.url));
+export const PIN = '482917';
+mkdirSync(OUT, { recursive: true });
+
+/** The dev seed password, from the environment only and never printed (M1b review I6). */
+export function password() {
+  const value = process.env.DEV_SEED_PASSWORD;
+  if (!value) throw new Error('DEV_SEED_PASSWORD is required (set -a; . infra/dev/.env; set +a)');
+  return value;
+}
+```
+
+`e2e/lib/check.mjs`:
+```js
+export function check(condition, message) {
+  if (!condition) throw new Error(`FAIL: ${message}`);
+  console.log(`PASS ${message}`);
+}
+```
+
+`e2e/lib/stack.mjs`:
+```js
+import { execFileSync } from 'node:child_process';
+import { API_URL, COMPOSE_PROJECT } from './env.mjs';
+
+export const PG_CONTAINER = `${COMPOSE_PROJECT}-pg-db-1`;
+export const SYNC_CONTAINER = `${COMPOSE_PROJECT}-powersync-1`;
+
+/** Read-only SQL through the stack's own psql (PG_USER and PG_DB from the sourced .env; nothing is printed). */
+export function sql(query) {
+  const user = process.env.PG_USER;
+  const db = process.env.PG_DB;
+  if (!user || !db) throw new Error('PG_USER and PG_DB are required (source the stack .env)');
+  return execFileSync('docker', ['exec', PG_CONTAINER, 'psql', '-U', user, '-d', db, '-tAc', query], { encoding: 'utf8' }).trim();
+}
+
+export function docker(...args) {
+  execFileSync('docker', args, { stdio: 'ignore' });
+}
+
+export async function waitHealthy(container, timeoutMs) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const health = execFileSync('docker', ['inspect', '-f', '{{.State.Health.Status}}', container], { encoding: 'utf8' }).trim();
+    if (health === 'healthy') return;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error(`FAIL: ${container} did not come back healthy`);
+}
+
+export async function apiJson(method, path, token, body) {
+  const response = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!response.ok) throw new Error(`${method} ${path} -> ${response.status}`);
+  return response.status === 204 ? null : response.json();
+}
+
+export const isLogin = (response) => response.url().endsWith('/api/auth/login') && response.request().method() === 'POST';
+
+/** Only ids and the status leave a login response; tokens and keys are never printed. */
+export async function readLogin(pending) {
+  const response = await pending;
+  const body = await response.json();
+  return { status: response.status(), deviceId: body.device?.id ?? null, deviceCode: body.device?.code ?? null, userId: body.user?.id ?? null };
+}
+```
+
+`e2e/lib/roles.mjs`:
+```js
+import { PIN } from './env.mjs';
+
+export const ROLES = [
+  { email: 'owner@engaz.test', role: 'owner', ar: 'نظرة عامة', en: 'Overview' },
+  { email: 'accountant@engaz.test', role: 'accountant', ar: 'مهام النهارده', en: "Today's tasks" },
+  { email: 'treasurer@engaz.test', role: 'treasurer', ar: 'الخزائن والبنوك', en: 'Cash and banks' },
+  { email: 'storekeeper@engaz.test', role: 'storekeeper', ar: 'المخازن', en: 'Stores' },
+  { email: 'engineer1@engaz.test', role: 'engineer', ar: 'عهدتي', en: 'My custody' },
+  { email: 'auditor@engaz.test', role: 'auditor', ar: 'فهرس التقارير', en: 'Reports index' },
+];
+
+/** Sign in, set the PIN, pass the owner's A10 screen if it shows, and wait for the role's home. Labels are exact (M1b review C2). */
+export async function signIn(page, { email, role }, password) {
+  await page.getByLabel('الإيميل أو الموبايل', { exact: true }).fill(email, { timeout: 180_000 });
+  await page.getByLabel('الباسورد', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'دخول', exact: true }).click();
+  await page.getByLabel('PIN', { exact: true }).fill(PIN);
+  await page.getByRole('button', { name: 'حفظ الـ PIN', exact: true }).click();
+  const limits = page.getByLabel('حد اعتماد المحاسب', { exact: true });
+  const home = page.getByTestId(`home-${role}`);
+  await Promise.race([limits.waitFor({ timeout: 90_000 }), home.waitFor({ timeout: 90_000 })]);
+  if (await limits.isVisible()) {
+    for (const [label, value] of [['حد اعتماد المحاسب', '100000'], ['حد اعتماد أمين الخزنة', '20000'], ['حد اعتماد أمين المخزن', '0'], ['حد اعتماد مهندس الموقع', '5000']]) {
+      await page.getByLabel(label, { exact: true }).fill(value);
+    }
+    await page.getByRole('button', { name: 'حفظ الحدود', exact: true }).click();
+  }
+  await home.waitFor({ timeout: 90_000 });
+}
+
+/** Signed in, then the Arabic home, settings, English, and the English home. */
+export async function checkRole(page, entry, { desktop }, password) {
+  const { role, ar, en } = entry;
+  await signIn(page, entry, password);
+  await page.getByRole('heading', { name: ar, exact: true }).waitFor({ timeout: 30_000 });
+  if ((await page.evaluate(() => document.documentElement.dir)) !== 'rtl') throw new Error(`${role}: Arabic is not right-to-left`);
+  if (desktop) await page.getByRole('button', { name: 'الإعدادات', exact: true }).click();
+  else await page.getByRole('tab', { name: 'حسابي', exact: true }).click();
+  await page.getByRole('button', { name: 'English', exact: true }).click();
+  if (desktop) await page.getByRole('button', { name: 'Home', exact: true }).click();
+  else await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await page.getByRole('heading', { name: en, exact: true }).waitFor({ timeout: 30_000 });
+  if ((await page.evaluate(() => document.documentElement.dir)) !== 'ltr') throw new Error(`${role}: English is not left-to-right`);
+}
+```
+
+`e2e/serve-web.mjs`:
+```js
+// The web export served on localhost with the single-page fallback, for the E2E checks only (on the server the web
+// root is served by the hosting panel's web server). Both loopback addresses, so "localhost" works either way.
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+
+const [root = 'apps/app/dist', port = '8081'] = process.argv.slice(2);
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+  '.ttf': 'font/ttf',
+};
+const base = path.resolve(root);
+
+async function handle(request, response) {
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+  } catch {
+    response.writeHead(400).end();
+    return;
+  }
+  let file = path.resolve(base, `.${pathname}`);
+  if (file !== base && !file.startsWith(base + path.sep)) {
+    response.writeHead(403).end();
+    return;
+  }
+  const isFile = await stat(file).then((entry) => entry.isFile(), () => false);
+  if (!isFile) file = path.join(base, 'index.html');
+  response.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+  createReadStream(file).pipe(response);
+}
+
+for (const host of ['127.0.0.1', '::1']) {
+  http
+    .createServer((request, response) => void handle(request, response))
+    .on('error', (error) => console.warn(`not listening on ${host}: ${error.message}`))
+    .listen(Number(port), host);
+}
+console.log(`serving ${base} on http://localhost:${port}`);
+```
+
+- [ ] **Step 2: اكتب فحوصات الويب**
+
+`e2e/web/six-roles.mjs`:
+```js
+// M1b delivery criterion 2 on the web, now in the repo (M1b final review, recommendation 1): every role signs in and
+// sees its home in Arabic (RTL), then in English (LTR), at desktop width, and the engineer also at phone width. Then two
+// files for the Android import check: a real export of a web device, and a file that is not a sync file.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { OUT, password, WEB_URL } from '../lib/env.mjs';
+import { checkRole, ROLES, signIn } from '../lib/roles.mjs';
+
+const PASSWORD = password();
+const browser = await chromium.launch({ headless: true });
+try {
+  const runs = [...ROLES.map((entry) => ({ entry, viewport: { width: 1280, height: 800 } })), { entry: ROLES[4], viewport: { width: 390, height: 844 } }];
+  for (const { entry, viewport } of runs) {
+    const context = await browser.newContext({ viewport });
+    const page = await context.newPage();
+    await page.goto(WEB_URL);
+    const desktop = viewport.width >= 900;
+    await checkRole(page, entry, { desktop }, PASSWORD);
+    console.log(`PASS web ${desktop ? 'desktop-width' : 'phone-width'} ${entry.role}: ${entry.ar} / ${entry.en}`);
+    await context.close();
+  }
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+  const page = await context.newPage();
+  await page.goto(WEB_URL);
+  await signIn(page, ROLES[4], PASSWORD);
+  await page.getByRole('button', { name: 'ملفات المزامنة', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'تصدير ملف مزامنة', exact: true }).click();
+  await (await download).saveAs(join(OUT, 'import-ok.ezsync'));
+  writeFileSync(join(OUT, 'import-bad.ezsync'), 'not a sync file\n');
+  console.log('PASS web export: two files for the Android import check');
+  await context.close();
+} finally {
+  await browser.close();
+}
+```
+
+`e2e/web/c1-paused-sync.mjs`:
+```js
+// M1b final review C1, by name (M1b carry-forward): the session ends, or the user is disabled and enabled again, while
+// the device is out of reach -> the paused-sync banner on every screen and layout -> local work and an export while
+// paused -> a password login from the banner -> the SAME device uploads its queued vouchers -> the lamp says synced.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { check } from '../lib/check.mjs';
+import { OUT, password, PIN, WEB_URL } from '../lib/env.mjs';
+import { apiJson, docker, isLogin, readLogin, sql, SYNC_CONTAINER, waitHealthy } from '../lib/stack.mjs';
+
+const USER = 'accountant@engaz.test';
+const PASSWORD = password();
+const SHOTS = join(OUT, 'shots');
+mkdirSync(SHOTS, { recursive: true });
+const EXPIRED = 'الجلسة خلصت. شغلك المحلي محفوظ على الجهاز. سجّل دخول بالباسورد عشان المزامنة ترجع.';
+const PAUSED = 'المزامنة واقفة';
+const SYNCED = 'متزامن';
+
+const lampLabel = (page) => page.getByTestId('sync-lamp').getAttribute('aria-label');
+
+async function waitLamp(page, predicate, timeoutMs) {
+  const end = Date.now() + timeoutMs;
+  const seen = [];
+  while (Date.now() < end) {
+    const label = (await lampLabel(page).catch(() => null)) ?? '';
+    if (seen.at(-1) !== label) seen.push(label);
+    if (predicate(label)) return seen;
+    await page.waitForTimeout(250);
+  }
+  throw new Error(`FAIL: the lamp went ${JSON.stringify(seen)}`);
+}
+
+const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** Posts a voucher on the open vouchers screen; returns its number once the screen says it posted. */
+async function postVoucher(page, amount, previous) {
+  await page.getByLabel('المبلغ', { exact: true }).fill(amount, { timeout: 30_000 });
+  await page.getByRole('button', { name: 'ترحيل سند صرف', exact: true }).click();
+  const note = page.getByText(/^اترحّل: PV-/);
+  const end = Date.now() + 30_000;
+  while (Date.now() < end) {
+    const text = (await note.textContent({ timeout: 1000 }).catch(() => null))?.replace('اترحّل: ', '').trim();
+    if (text && text !== previous) return text;
+    await page.waitForTimeout(250);
+  }
+  throw new Error('FAIL: the voucher did not post');
+}
+
+const browser = await chromium.launch({ headless: true });
+const errors = [];
+let owner = null;
+let disabledUser = null;
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`console: ${message.text().slice(0, 160)}`);
+  });
+
+  // 1. A new web device for the accountant, synced.
+  await page.goto(WEB_URL);
+  await page.getByLabel('الإيميل أو الموبايل', { exact: true }).fill(USER, { timeout: 180_000 });
+  await page.getByLabel('الباسورد', { exact: true }).fill(PASSWORD);
+  const firstLogin = page.waitForResponse(isLogin);
+  await page.getByRole('button', { name: 'دخول', exact: true }).click();
+  const first = await readLogin(firstLogin);
+  check(first.status === 200 && first.deviceId !== null, `signed in as ${USER} on new web device ${first.deviceCode}`);
+  await page.getByLabel('PIN', { exact: true }).fill(PIN);
+  await page.getByRole('button', { name: 'حفظ الـ PIN', exact: true }).click();
+  await page.getByTestId('home-accountant').waitFor({ timeout: 90_000 });
+  await waitLamp(page, (label) => label === SYNCED, 120_000);
+  check((await page.getByTestId('sync-block').count()) === 0, 'no paused-sync banner while sync runs');
+
+  // 2. A cash box owned by this device, so a voucher can wait in the upload queue while sync is paused.
+  owner = await apiJson('POST', '/api/auth/login', null, { identifier: 'owner@engaz.test', password: PASSWORD, device: { kind: 'web' } });
+  const boxName = `cash C1 ${first.deviceCode}`;
+  const box = await apiJson('POST', '/api/admin/cash-boxes', owner.accessToken, { name: boxName, kind: 'cash', accountCode: `1101-${first.deviceCode}` });
+  await apiJson('PUT', `/api/admin/cash-boxes/${box.id}/owner`, owner.accessToken, { deviceId: first.deviceId });
+  await page.getByRole('button', { name: 'سندات الصرف', exact: true }).click();
+  await page.getByRole('heading', { name: 'سندات الصرف', exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByRole('button', { name: boxName, exact: true }).waitFor({ timeout: 90_000 });
+  check(true, `cash box "${boxName}" synced to the device`);
+
+  // 3. Out of reach: the sync service stops and the page's upload route is cut; a voucher posted now waits in the queue.
+  await page.route('**/api/sync/upload', (route) => route.abort());
+  docker('stop', SYNC_CONTAINER);
+  await waitLamp(page, (label) => label !== '' && label !== SYNCED, 90_000);
+  const firstVoucher = await postVoucher(page, '1234.50', null);
+  check(/^PV-[A-Z0-9]+-\d{4}-\d{6}$/.test(firstVoucher), `voucher ${firstVoucher} posted on the device while it cannot reach the server`);
+  check(sql(`select count(*) from payment_vouchers where doc_number = '${firstVoucher}'`) === '0', `${firstVoucher} is not on the server`);
+
+  // 4. M1b review R1, while the device is away: the owner disables the accountant, then enables them again.
+  disabledUser = first.userId;
+  await apiJson('PATCH', `/api/admin/users/${first.userId}`, owner.accessToken, { disabled: true });
+  await apiJson('PATCH', `/api/admin/users/${first.userId}`, owner.accessToken, { disabled: false });
+  disabledUser = null;
+  check(sql(`select count(*) from refresh_sessions where device_id = '${first.deviceId}' and revoked_at is null`) === '0', 'disabled and enabled again: the device has no live refresh session');
+  docker('start', SYNC_CONTAINER);
+  await waitHealthy(SYNC_CONTAINER, 120_000);
+
+  // 5. Next start: the PIN opens local work, the refresh gets a quiet invalid_refresh, and sync pauses.
+  await page.reload();
+  await page.getByLabel('PIN', { exact: true }).fill(PIN, { timeout: 120_000 });
+  await page.getByRole('button', { name: 'فتح', exact: true }).click();
+  const banner = page.getByTestId('sync-block');
+  await banner.waitFor({ timeout: 90_000 });
+  await waitLamp(page, (label) => label === PAUSED, 30_000);
+  check(await page.getByRole('heading', { name: 'سندات الصرف', exact: true }).isVisible(), 'desktop: the banner shows on the open screen (vouchers), and the lamp says paused');
+  check(await banner.getByText(EXPIRED, { exact: true }).isVisible(), 'desktop: the banner gives the reason from the catalog (state.block.expired)');
+  const loginButton = page.getByRole('button', { name: 'دخول بالباسورد', exact: true });
+  const exportButton = banner.getByRole('button', { name: 'تصدير ملف المزامنة', exact: true });
+  check((await loginButton.isVisible()) && (await exportButton.isVisible()), 'desktop: the banner offers "دخول بالباسورد" and "تصدير ملف المزامنة"');
+  const bannerBox = await banner.boundingBox();
+  const lampBox = await page.getByTestId('sync-lamp').boundingBox();
+  const navBoxes = await Promise.all(['الرئيسية', 'سندات الصرف', 'ملفات المزامنة', 'الإعدادات'].map((name) => page.getByRole('button', { name, exact: true }).first().boundingBox()));
+  check(bannerBox.y >= lampBox.y + lampBox.height && navBoxes.every((nav) => nav !== null && !overlaps(bannerBox, nav)), 'desktop: the banner sits in the content, below the top bar and clear of the sidebar');
+  await page.screenshot({ path: join(SHOTS, 'c1-desktop-vouchers-banner.png') });
+  await page.getByRole('button', { name: 'الرئيسية', exact: true }).first().click();
+  await page.getByTestId('home-accountant').waitFor({ timeout: 30_000 });
+  check(await banner.isVisible(), 'desktop: the sidebar still navigates, and the banner stays on the home screen');
+
+  // 6. Local work goes on while sync waits: a second voucher posts and joins the upload queue.
+  await page.getByRole('button', { name: 'سندات الصرف', exact: true }).first().click();
+  await page.getByRole('heading', { name: 'سندات الصرف', exact: true }).waitFor({ timeout: 30_000 });
+  const secondVoucher = await postVoucher(page, '250.00', firstVoucher);
+  check(secondVoucher !== firstVoucher, `local work goes on while paused: voucher ${secondVoucher} posted behind the banner`);
+  await page.waitForTimeout(4000);
+  check((await lampLabel(page)) === PAUSED, 'the lamp stays paused while both vouchers wait');
+
+  // 7. Export from the banner: the sync-file export, single-flight, with its note.
+  const download = page.waitForEvent('download', { timeout: 60_000 });
+  await exportButton.click();
+  const file = await download;
+  const note = page.getByText(/^اتصدّر ملف فيه \d+ عملية$/);
+  await note.waitFor({ timeout: 30_000 });
+  const exported = Number((await note.textContent()).match(/\d+/)[0]);
+  check(exported >= 2 && file.suggestedFilename().endsWith('.ezsync'), `the banner's export wrote ${file.suggestedFilename()} with the ${exported} waiting ops`);
+
+  // 8. Phone width: header and bottom tabs; the banner is in the content and the tabs still work.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('tab', { name: 'الرئيسية', exact: true }).waitFor({ timeout: 30_000 });
+  const tabBoxes = await page.getByRole('tab').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    }),
+  );
+  const phoneBanner = await banner.boundingBox();
+  const phoneLamp = await page.getByTestId('sync-lamp').boundingBox();
+  check(phoneBanner !== null && tabBoxes.length === 4 && tabBoxes.every((tab) => !overlaps(phoneBanner, tab)) && phoneBanner.y >= phoneLamp.y + phoneLamp.height, 'phone: the banner sits in the content, below the header and clear of the four tabs');
+  check(phoneBanner.x >= 16 && phoneBanner.x + phoneBanner.width <= 390 - 16 + 0.5, 'phone: the banner keeps the page padding');
+  await page.screenshot({ path: join(SHOTS, 'c1-phone-vouchers-banner.png') });
+  await page.getByRole('tab', { name: 'الرئيسية', exact: true }).click();
+  await page.getByTestId('home-accountant').waitFor({ timeout: 30_000 });
+  check((await banner.isVisible()) && (await loginButton.isVisible()), 'phone: the tabs still navigate, and the banner with its buttons stays on the home screen');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: 'الرئيسية', exact: true }).first().waitFor({ timeout: 30_000 });
+
+  // 9. Password login from the banner: the same device, the banner goes, the queue uploads, the lamp says synced.
+  await page.unroute('**/api/sync/upload');
+  await loginButton.click();
+  await page.getByLabel('الباسورد', { exact: true }).waitFor({ timeout: 30_000 });
+  check(await page.getByText(EXPIRED, { exact: true }).isVisible(), 'the password screen repeats why sync waits');
+  await page.getByLabel('الإيميل أو الموبايل', { exact: true }).fill(USER);
+  await page.getByLabel('الباسورد', { exact: true }).fill(PASSWORD);
+  const secondLogin = page.waitForResponse(isLogin);
+  await page.getByRole('button', { name: 'دخول', exact: true }).click();
+  const second = await readLogin(secondLogin);
+  check(second.status === 200 && second.deviceId === first.deviceId, `the password login resumed as the same device (${second.deviceCode})`);
+  await page.getByTestId('home-accountant').waitFor({ timeout: 90_000 });
+  check((await page.getByTestId('sync-block').count()) === 0, 'the banner is gone after the password login');
+  // The lamp may read "synced" before its first queue read (pending starts at 0, T17-m1), so the server decides.
+  const expected = `${firstVoucher} posted true, ${secondVoucher} posted true`;
+  let rows = '';
+  const end = Date.now() + 180_000;
+  while (Date.now() < end) {
+    rows = sql(
+      `select coalesce(string_agg(doc_number || ' ' || status || ' ' || (device_id = '${first.deviceId}'), ', ' order by doc_number), '') from payment_vouchers where doc_number in ('${firstVoucher}', '${secondVoucher}')`,
+    );
+    if (rows === expected) break;
+    await page.waitForTimeout(500);
+  }
+  check(rows === expected, `both queued vouchers reached the server as posted, from the same device (${rows})`);
+  const settled = await waitLamp(page, (label) => label === SYNCED, 60_000);
+  check(!settled.includes(PAUSED), `the lamp left the paused state and settled on synced: ${settled.join(' -> ')}`);
+  check(sql(`select count(*) from devices where user_id = '${first.userId}' and created_at > (select created_at from devices where id = '${first.deviceId}')`) === '0', 'no device was registered for the accountant after this one');
+  await page.screenshot({ path: join(SHOTS, 'c1-desktop-after-login.png') });
+  await context.close();
+} finally {
+  try {
+    docker('start', SYNC_CONTAINER);
+  } catch {
+    console.log('WARN could not start the sync container');
+  }
+  if (owner && disabledUser) await apiJson('PATCH', `/api/admin/users/${disabledUser}`, owner.accessToken, { disabled: false }).catch(() => undefined);
+  // The owner's script device is retired (A7 sign-out), so no live owner session is left behind.
+  if (owner) await apiJson('POST', '/api/auth/logout', null, { refreshToken: owner.refreshToken, deviceId: owner.device.id }).catch(() => undefined);
+  await browser.close();
+}
+console.log(errors.length === 0 ? 'PASS no page errors' : `INFO console/page errors (${errors.length}, the stopped sync service and the cut route are expected):\n${[...new Set(errors)].join('\n')}`);
+```
+
+`e2e/web/sign-out-export-wipe.mjs`:
+```js
+// The local-work rule end to end (M1a A7, M1b final review I2): the accountant signs out with a voucher that never
+// reached the server -> export first -> an explicit yes -> wipe. The exported file still holds the voucher, and the
+// owner's import posts it on the server as the accountant's device (a signed-out device's file applies, A7 round 2).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { check } from '../lib/check.mjs';
+import { OUT, password, PIN, WEB_URL } from '../lib/env.mjs';
+import { apiJson, isLogin, readLogin, sql } from '../lib/stack.mjs';
+
+const USER = 'accountant@engaz.test';
+const PASSWORD = password();
+const browser = await chromium.launch({ headless: true });
+let owner = null;
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+  const page = await context.newPage();
+  const dialogs = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message());
+    void dialog.accept();
+  });
+
+  await page.goto(WEB_URL);
+  await page.getByLabel('الإيميل أو الموبايل', { exact: true }).fill(USER, { timeout: 180_000 });
+  await page.getByLabel('الباسورد', { exact: true }).fill(PASSWORD);
+  const login = page.waitForResponse(isLogin);
+  await page.getByRole('button', { name: 'دخول', exact: true }).click();
+  const device = await readLogin(login);
+  check(device.status === 200 && device.deviceId !== null, `signed in as ${USER} on new web device ${device.deviceCode}`);
+  await page.getByLabel('PIN', { exact: true }).fill(PIN);
+  await page.getByRole('button', { name: 'حفظ الـ PIN', exact: true }).click();
+  await page.getByTestId('home-accountant').waitFor({ timeout: 90_000 });
+
+  owner = await apiJson('POST', '/api/auth/login', null, { identifier: 'owner@engaz.test', password: PASSWORD, device: { kind: 'web' } });
+  const boxName = `cash SO ${device.deviceCode}`;
+  const box = await apiJson('POST', '/api/admin/cash-boxes', owner.accessToken, { name: boxName, kind: 'cash', accountCode: `1101-${device.deviceCode}` });
+  await apiJson('PUT', `/api/admin/cash-boxes/${box.id}/owner`, owner.accessToken, { deviceId: device.deviceId });
+  await page.getByRole('button', { name: 'سندات الصرف', exact: true }).click();
+  await page.getByRole('button', { name: boxName, exact: true }).waitFor({ timeout: 90_000 });
+
+  // The voucher stays in the upload queue: this page cannot upload.
+  await page.route('**/api/sync/upload', (route) => route.abort());
+  await page.getByLabel('المبلغ', { exact: true }).fill('777.25');
+  await page.getByRole('button', { name: 'ترحيل سند صرف', exact: true }).click();
+  const posted = page.getByText(/^اترحّل: PV-/);
+  await posted.waitFor({ timeout: 30_000 });
+  const number = (await posted.textContent()).replace('اترحّل: ', '').trim();
+  check(sql(`select count(*) from payment_vouchers where doc_number = '${number}'`) === '0', `voucher ${number} posted on the device only`);
+
+  await page.getByRole('button', { name: 'الإعدادات', exact: true }).click();
+  const download = page.waitForEvent('download', { timeout: 60_000 });
+  await page.getByRole('button', { name: 'تسجيل خروج', exact: true }).click();
+  const file = await download;
+  const saved = join(OUT, file.suggestedFilename());
+  await file.saveAs(saved);
+  await page.getByText('اتسجّل الخروج', { exact: true }).waitFor({ timeout: 60_000 });
+  check(dialogs.length === 2 && dialogs[0].startsWith('فيه شغل ماترفعش') && dialogs[1].startsWith('اتصدّر ملف فيه'), 'sign-out asked to export first, then for an explicit yes after the export');
+  check(sql(`select count(*) from payment_vouchers where doc_number = '${number}'`) === '0', 'the wipe sent nothing: the voucher lives only in the exported file');
+
+  const result = await apiJson('POST', '/api/sync/import-file', owner.accessToken, { file: readFileSync(saved, 'utf8') });
+  check(result.applied >= 1, `the owner imported the exported file: ${JSON.stringify(result)}`);
+  const row = sql(`select status || ' ' || (device_id = '${device.deviceId}') from payment_vouchers where doc_number = '${number}'`);
+  check(row === 'posted true', `${number} reached the server as posted, from the accountant's device`);
+  await context.close();
+} finally {
+  if (owner) await apiJson('POST', '/api/auth/logout', null, { refreshToken: owner.refreshToken, deviceId: owner.device.id }).catch(() => undefined);
+  await browser.close();
+}
+```
+
+- [ ] **Step 3: اكتب فحص الديسكتوب**
+
+`e2e/desktop/six-roles.mjs`:
+```js
+// M1b delivery criterion 2 on the desktop, in the repo: every role in Arabic then English inside Electron with no window
+// on the screen (ENGAZ_DESKTOP_HIDDEN), each as a new device (its own profile). M1c on top: the database key is in the
+// desktop key store and never wrapped in the web profile (A16), the page meets no Content-Security-Policy error, and the
+// engineer's export leaves its copy in Documents/ENGAZ/backups (M1b final review m8).
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright';
+import { check } from '../lib/check.mjs';
+import { password } from '../lib/env.mjs';
+import { checkRole, ROLES } from '../lib/roles.mjs';
+
+const DESKTOP = fileURLToPath(new URL('../../apps/desktop/', import.meta.url));
+const electronBinary = createRequire(join(DESKTOP, 'package.json'))('electron');
+const EXTRA_ARGS = (process.env.E2E_ELECTRON_ARGS ?? '').split(' ').filter(Boolean);
+const PASSWORD = password();
+if (!existsSync(join(DESKTOP, 'dist', 'main.cjs'))) throw new Error('Build the desktop app first: pnpm --filter @engaz/desktop build');
+
+async function poll(read, timeoutMs) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const value = read();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return undefined;
+}
+
+for (const entry of ROLES) {
+  const root = mkdtempSync(join(tmpdir(), 'engaz-e2e-'));
+  const userData = join(root, 'profile');
+  const documents = join(root, 'documents');
+  const app = await electron.launch({
+    executablePath: electronBinary,
+    args: [...EXTRA_ARGS, DESKTOP],
+    env: { ...process.env, ENGAZ_DESKTOP_HIDDEN: '1', ENGAZ_DESKTOP_USER_DATA: userData, ENGAZ_DESKTOP_DOCUMENTS: documents, ENGAZ_DESKTOP_KEYSTORE: 'test-file' },
+  });
+  try {
+    const page = await app.firstWindow();
+    const cspErrors = [];
+    page.on('console', (message) => {
+      if (message.text().includes('Content Security Policy')) cspErrors.push(message.text().slice(0, 200));
+    });
+    const visible = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((window) => window.isVisible()));
+    check(!visible, `desktop ${entry.role}: no window on the screen`);
+    await checkRole(page, entry, { desktop: true }, PASSWORD);
+    console.log(`PASS desktop ${entry.role}: ${entry.ar} / ${entry.en}`);
+    check(existsSync(join(userData, 'engaz-db-key.bin')), `desktop ${entry.role}: the database key is in the desktop key store`);
+    const wrapped = await page.evaluate(() => localStorage.getItem('engaz.db.key.wrapped') !== null || localStorage.getItem('engaz.db.key.escrow') !== null);
+    check(!wrapped, `desktop ${entry.role}: no wrapped key in the web profile`);
+    if (entry.role === 'engineer') {
+      // checkRole left the app in English.
+      await page.getByRole('button', { name: 'Sync files', exact: true }).click();
+      await page.getByRole('button', { name: 'Export a sync file', exact: true }).click();
+      const backups = join(documents, 'ENGAZ', 'backups');
+      const copy = await poll(() => (existsSync(backups) ? readdirSync(backups).find((name) => name.endsWith('.ezsync')) : undefined), 60_000);
+      check(copy !== undefined, `desktop engineer: the export left its copy in Documents/ENGAZ/backups (${copy})`);
+    }
+    check(cspErrors.length === 0, `desktop ${entry.role}: no Content-Security-Policy error${cspErrors.length ? `: ${cspErrors.join(' | ')}` : ''}`);
+  } finally {
+    await app.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+```
+
+- [ ] **Step 4: وصّلهم بـ `smoke.sh`**
+
+في `infra/server/smoke.sh` بدّل:
+```bash
+# 4. (Task 15) the web and desktop checks.
+```
+بـ:
+```bash
+# 4. The web and desktop checks against this stack: a web build that talks to it, served on :8081 (CORS allows it).
+EXPO_PUBLIC_API_URL="http://localhost:$ENGAZ_API_PORT" EXPO_PUBLIC_POWERSYNC_URL="http://localhost:$ENGAZ_POWERSYNC_PORT" \
+  pnpm --filter @engaz/app export:web >"$OUT/export-web.log" 2>&1 || { tail -n 40 "$OUT/export-web.log"; exit 1; }
+pnpm --filter @engaz/desktop build >"$OUT/desktop-build.log" 2>&1
+node e2e/serve-web.mjs apps/app/dist 8081 >"$OUT/serve-web.log" 2>&1 &
+WEB_PID=$!
+export E2E_WEB_URL=http://localhost:8081 E2E_API_URL="http://localhost:$ENGAZ_API_PORT" E2E_COMPOSE_PROJECT="$PROJECT" E2E_OUT="$OUT/e2e"
+export ENGAZ_CONNECT_ORIGINS="http://localhost:$ENGAZ_API_PORT http://localhost:$ENGAZ_POWERSYNC_PORT ws://localhost:$ENGAZ_POWERSYNC_PORT"
+node e2e/web/six-roles.mjs
+node e2e/web/c1-paused-sync.mjs
+node e2e/web/sign-out-export-wipe.mjs
+if [ "$MODE" = ci ]; then xvfb-run -a node e2e/desktop/six-roles.mjs; else node e2e/desktop/six-roles.mjs; fi
+```
+
+- [ ] **Step 5: شغّل كله**
+
+Run:
+```bash
+pnpm install
+pnpm --filter @engaz/e2e exec playwright install chromium
+pnpm lint
+bash infra/server/smoke.sh local
+```
+Expected (كل حاجة headless، ومفيش نافذة على الشاشة؛ الـ Dock ممكن يبان لحظة على ماك، T20-m2):
+- converge `36/36 PASS`.
+- الويب: 7 سطور `PASS web ...` و`PASS web export`.
+- C1: كل سطور `PASS` (نفس فحوصات تشغيلة M1b)، و`PASS no page errors` أو `INFO` فيها بس الأخطاء المتوقعة (خدمة المزامنة الواقفة، والمسار المقطوع، و401 الـ refresh).
+- الخروج بشغل معلّق: 5 سطور `PASS`، آخرها `PV-W..-2026-...... reached the server as posted, from the accountant's device`.
+- الديسكتوب: لكل دور `no window on the screen`، و`PASS desktop <role>`، و`the database key is in the desktop key store`، و`no wrapped key in the web profile`، و`no Content-Security-Policy error`، وللمهندس `the export left its copy in Documents/ENGAZ/backups`.
+- `backup done`، و`PASS restore drill repo1`، و`PASS smoke (local)`. بعدها مفيش Electron ولا Chromium شغال (`pgrep -f 'apps/desktop|chrome-headless' ` فاضي) ومفيش حاجة على 8081.
+- لو الديسكتوب طلّع خطأ CSP: صلّح `contentSecurityPolicy` في `apps/desktop/src/security.ts` بأقل إضافة تخلي الخطأ يختفي، وضيف الحالة لـ `security.test.ts`، ووثّق السبب في الكود.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add pnpm-workspace.yaml .gitignore pnpm-lock.yaml e2e infra/server/smoke.sh
+git commit -m "test(e2e): M1b exit checks in the repo: six roles on web and desktop, C1 by name, sign-out keeps local work"
+git push
+```
+
+---
+### Task 16: Android على emulator صريح: الأدوار الستة، والاستيراد، وC1، والداتابيز القديمة بتفتح، والملف القديم بيتمسح
+
+**Files:**
+- Modify: `apps/app/app/vouchers.tsx` (testIDs بس)
+- Create: `e2e/android/lib.sh`، `e2e/android/start-emulator.sh`، `e2e/android/build-apk.sh`، `e2e/android/run.sh`، `e2e/android/owner.mjs`
+- Create: `e2e/android/flows/signin.yaml`، `role.yaml`، `pick.yaml`، `import.yaml`، `import-gate.yaml`، `home.yaml`، `sign-out-empty.yaml`، `legacy-first-start.yaml`، `legacy-open.yaml`، `c1-wait-box.yaml`، `c1-post.yaml`، `c1-resume.yaml`
+
+**Interfaces:**
+- Consumes: `import-ok.ezsync` و`import-bad.ezsync` من `e2e/web/six-roles.mjs` (Task 15)، و`apiJson` و`password()` من `e2e/lib`، والـ testIDs بتاعة M1b وTask 9 (`sync-block`، `sync-block-login`)، وTask 11 (raw key، `allowBackup`، مسح الملف القديم).
+- Produces:
+  - `testID="voucher-amount"` و`testID="voucher-post"` على شاشة السندات.
+  - `e2e/android/start-emulator.sh`: `engaz-test` headless على `ENGAZ_EMULATOR_PORT` (الافتراضي `5556`)، بيرفض `5554` وبيرفض أي جهاز تاني على البورت.
+  - `e2e/android/build-apk.sh debug` (الشجرة الحالية، الـ JavaScript من Metro) و`build-apk.sh legacy <ref>` (commit قديم كـ release، الـ JavaScript جوه الـ APK، في git worktree مؤقت)؛ prebuild + Gradle، ومش `expo run:android` (بيعمل reverse على كل جهاز موصّل).
+  - `e2e/android/run.sh`: كل أمر `adb` بـ `-s "$ENGAZ_ANDROID_SERIAL"`، والباسورد من البيئة، وكل log Maestro بيعدّي على `redact`. السطور: `PASS mobile legacy-database-opens`، `PASS mobile no-backup`، الأدوار الستة، `import`، `import-gate`، `PASS mobile old-database-file-deleted`، و`PASS mobile C1 ...` (C1 على Android، M1b re-review).
+  - الإثبات اليدوي على iPhone للحاجات دي في M1c-2 (TestFlight)؛ مفيش iOS simulator (بيفتح نافذة).
+
+- [ ] **Step 1: الـ testIDs (الكود الوحيد اللي بيتغيّر في التطبيق)**
+
+في `apps/app/app/vouchers.tsx` بدّل:
+```tsx
+          <Field label={t('vouchers.amount')} keyboardType="decimal-pad" ltr value={amount} onChangeText={setAmount} />
+```
+بـ:
+```tsx
+          <Field testID="voucher-amount" label={t('vouchers.amount')} keyboardType="decimal-pad" ltr value={amount} onChangeText={setAmount} />
+```
+وبدّل:
+```tsx
+          <Clay variant="primary" label={t('vouchers.post')} busy={busy} disabled={words === null || target === null} onPress={() => void post()} />
+```
+بـ:
+```tsx
+          <Clay testID="voucher-post" variant="primary" label={t('vouchers.post')} busy={busy} disabled={words === null || target === null} onPress={() => void post()} />
+```
+
+- [ ] **Step 2: اكتب السكريبتات**
+
+`e2e/android/lib.sh`:
+```bash
+# Shared by the Android E2E scripts. Never a physical phone, never another project's emulator: every adb command names
+# ENGAZ_ANDROID_SERIAL, which must be the headless engaz-test emulator on an explicit port (never 5554).
+APP_ID=com.engaz.erp.dev
+: "${ENGAZ_EMULATOR_PORT:=5556}"
+ENGAZ_ANDROID_SERIAL="emulator-$ENGAZ_EMULATOR_PORT"
+if [ "$ENGAZ_EMULATOR_PORT" = 5554 ]; then
+  echo "FAIL: port 5554 may be another project's emulator; set ENGAZ_EMULATOR_PORT to a free even port (default 5556)" >&2
+  exit 1
+fi
+adb_() { adb -s "$ENGAZ_ANDROID_SERIAL" "$@"; }
+is_engaz_test() { [ "$(adb_ emu avd name 2>/dev/null | head -n 1 | tr -d '\r')" = engaz-test ]; }
+# Fixed-string replacement (awk index, no regex); the secret comes from the environment, never from the command line.
+redact() { awk 'BEGIN { secret = ENVIRON["DEV_SEED_PASSWORD"] } { if (secret != "") while ((i = index($0, secret)) > 0) $0 = substr($0, 1, i - 1) "***" substr($0, i + length(secret)); print }'; }
+wait_until() { # seconds, failure message, then the command to poll
+  local deadline=$((SECONDS + $1)) message=$2
+  shift 2
+  until "$@"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "FAIL: $message" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+}
+```
+
+`e2e/android/start-emulator.sh`:
+```bash
+#!/usr/bin/env bash
+# Boots the engaz-test AVD headless (-no-window) on ENGAZ_EMULATOR_PORT (default 5556). A port another device holds is
+# refused, so another project's emulator is never touched.
+set -euo pipefail
+ROOT=$(git rev-parse --show-toplevel)
+. "$ROOT/e2e/android/lib.sh"
+OUT=${E2E_OUT:-$ROOT/e2e/out}
+mkdir -p "$OUT"
+if adb devices | tr -d '\r' | grep -q "^$ENGAZ_ANDROID_SERIAL[[:space:]]"; then
+  is_engaz_test || { echo "FAIL: $ENGAZ_ANDROID_SERIAL is another device; pick another ENGAZ_EMULATOR_PORT" >&2; exit 1; }
+  echo "engaz-test already runs as $ENGAZ_ANDROID_SERIAL"
+  exit 0
+fi
+emulator -avd engaz-test -port "$ENGAZ_EMULATOR_PORT" -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >"$OUT/emulator.log" 2>&1 &
+booted() { [ "$(adb_ shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+wait_until 300 "the emulator did not boot in 5 minutes (see $OUT/emulator.log)" booted
+is_engaz_test || { echo "FAIL: $ENGAZ_ANDROID_SERIAL booted but is not engaz-test" >&2; exit 1; }
+echo "engaz-test booted as $ENGAZ_ANDROID_SERIAL"
+```
+
+`e2e/android/build-apk.sh`:
+```bash
+#!/usr/bin/env bash
+# Builds an APK of the dev app (com.engaz.erp.dev) with prebuild + Gradle. Never `expo run:android`: its launch step
+# reverses ports on every attached device. Touches no device.
+#   build-apk.sh debug              the current tree, JavaScript from Metro          -> $E2E_OUT/engaz-debug.apk
+#   build-apk.sh legacy <git-ref>   that commit as a release build, JavaScript inside -> $E2E_OUT/engaz-legacy.apk
+set -euo pipefail
+ROOT=$(git rev-parse --show-toplevel)
+OUT=${E2E_OUT:-$ROOT/e2e/out}
+mkdir -p "$OUT"
+kind=${1:-}
+
+build_in() { # app dir, gradle task, apk inside the app dir, output file
+  # --clean: the native project always comes fresh from app.json (allowBackup, plugins), never from an older prebuild.
+  if ! (cd "$1" && CI=1 npx expo prebuild --platform android --clean --no-install && cd android && ./gradlew --quiet "$2") >"$OUT/gradle-$kind.log" 2>&1; then
+    tail -n 40 "$OUT/gradle-$kind.log"
+    exit 1
+  fi
+  cp "$1/$3" "$4"
+}
+
+case $kind in
+  debug)
+    build_in "$ROOT/apps/app" assembleDebug android/app/build/outputs/apk/debug/app-debug.apk "$OUT/engaz-debug.apk"
+    ;;
+  legacy)
+    ref=${2:?usage: build-apk.sh legacy <git-ref>}
+    tree=$(mktemp -d "${TMPDIR:-/tmp}/engaz-legacy-XXXXXX")
+    git -C "$ROOT" worktree add --detach "$tree" "$ref" >/dev/null
+    trap 'git -C "$ROOT" worktree remove --force "$tree" >/dev/null 2>&1 || true' EXIT
+    (cd "$tree" && pnpm install --frozen-lockfile) >"$OUT/legacy-install.log" 2>&1 || { tail -n 40 "$OUT/legacy-install.log"; exit 1; }
+    build_in "$tree/apps/app" assembleRelease android/app/build/outputs/apk/release/app-release.apk "$OUT/engaz-legacy.apk"
+    ;;
+  *)
+    echo 'usage: build-apk.sh debug | legacy <git-ref>' >&2
+    exit 2
+    ;;
+esac
+echo "built $OUT/engaz-$kind.apk"
+```
+
+`e2e/android/owner.mjs`:
+```js
+// The owner's side of the Android C1 check, through the admin API; the password comes from the environment only.
+//   node e2e/android/owner.mjs box <deviceId> <name> <accountCode>     a cash box that device pays out of (spec 5.4)
+//   node e2e/android/owner.mjs disable-enable <userId>                  the user's refresh sessions end quietly (R1)
+import { password } from '../lib/env.mjs';
+import { apiJson } from '../lib/stack.mjs';
+
+const [command, ...args] = process.argv.slice(2);
+const owner = await apiJson('POST', '/api/auth/login', null, { identifier: 'owner@engaz.test', password: password(), device: { kind: 'web' } });
+try {
+  if (command === 'box') {
+    const [deviceId, name, accountCode] = args;
+    const box = await apiJson('POST', '/api/admin/cash-boxes', owner.accessToken, { name, kind: 'cash', accountCode });
+    await apiJson('PUT', `/api/admin/cash-boxes/${box.id}/owner`, owner.accessToken, { deviceId });
+    console.log(`cash box "${name}" -> ${deviceId}`);
+  } else if (command === 'disable-enable') {
+    const [userId] = args;
+    await apiJson('PATCH', `/api/admin/users/${userId}`, owner.accessToken, { disabled: true });
+    await apiJson('PATCH', `/api/admin/users/${userId}`, owner.accessToken, { disabled: false });
+    console.log(`user ${userId} disabled, then enabled again`);
+  } else {
+    throw new Error('usage: owner.mjs box <deviceId> <name> <accountCode> | disable-enable <userId>');
+  }
+} finally {
+  await apiJson('POST', '/api/auth/logout', null, { refreshToken: owner.refreshToken, deviceId: owner.device.id }).catch(() => undefined);
+}
+```
+
+`e2e/android/run.sh`:
+```bash
+#!/usr/bin/env bash
+# The Android checks on the headless engaz-test emulator (M1b exit, plus M1c): a database from before M1c still opens
+# (decision C3), the manifest allows no backup (C14), the six roles in Arabic then English, sync-file import and its
+# gate, a wipe deletes the old database file (R-M10), and C1 by name. Needs, from the repo root after
+# `set -a; . infra/dev/.env; set +a`: the dev stack (pnpm stack:up), the dev API on :3000, e2e/out/import-*.ezsync
+# (e2e/web/six-roles.mjs), start-emulator.sh, and both APKs from build-apk.sh. Starts Metro itself and stops it.
+set -euo pipefail
+ROOT=$(git rev-parse --show-toplevel)
+. "$ROOT/e2e/android/lib.sh"
+: "${DEV_SEED_PASSWORD:?DEV_SEED_PASSWORD is required (set -a; . infra/dev/.env; set +a)}"
+: "${PG_USER:?PG_USER is required (set -a; . infra/dev/.env; set +a)}"
+OUT=${E2E_OUT:-$ROOT/e2e/out}
+FLOWS="$ROOT/e2e/android/flows"
+cd "$ROOT"
+is_engaz_test || { echo "FAIL: $ENGAZ_ANDROID_SERIAL is not the engaz-test emulator (run start-emulator.sh)" >&2; exit 1; }
+for file in engaz-debug.apk engaz-legacy.apk import-ok.ezsync import-bad.ezsync; do
+  test -s "$OUT/$file" || { echo "missing $OUT/$file" >&2; exit 1; }
+done
+curl -fs http://localhost:3000/api/health >/dev/null || { echo 'FAIL: the dev API is not up on :3000' >&2; exit 1; }
+
+cleanup() {
+  lsof -ti tcp:8081 -sTCP:LISTEN | xargs kill 2>/dev/null || true
+  for port in 3000 8080 8081; do adb_ reverse --remove "tcp:$port" 2>/dev/null || true; done
+  adb_ shell rm -f /sdcard/Download/import-ok.ezsync /sdcard/Download/import-bad.ezsync 2>/dev/null || true
+}
+trap cleanup EXIT
+
+sql() { docker exec engaz-dev-pg-db-1 psql -U "$PG_USER" -d "$PG_DB" -tAc "$1"; }
+reverse() { for port in "$@"; do adb_ reverse "tcp:$port" "tcp:$port" >/dev/null; done; }
+flow() { # name, then the maestro test arguments
+  local name=$1
+  shift
+  local log="$OUT/maestro-$name.log"
+  if maestro --device "$ENGAZ_ANDROID_SERIAL" test -e PASSWORD="$DEV_SEED_PASSWORD" "$@" 2>&1 | redact >"$log"; then
+    echo "PASS mobile $name"
+  else
+    echo "FAIL mobile $name (log with the password masked: $log)"
+    tail -n 40 "$log"
+    exit 1
+  fi
+}
+role() { flow "$1" -e EMAIL="$1" -e TITLE_AR="$2" -e TITLE_EN="$3" "$FLOWS/role.yaml"; }
+
+# 1. Decision C3: the app from before M1c (release build, its own JavaScript) makes its database with the passphrase
+#    form; the M1c build over it (same package and debug key) must open that database, so its login screen shows.
+adb_ uninstall "$APP_ID" >/dev/null 2>&1 || true
+adb_ install "$OUT/engaz-legacy.apk" >/dev/null
+flow legacy-first-start "$FLOWS/legacy-first-start.yaml"
+adb_ install -r "$OUT/engaz-debug.apk" >/dev/null
+(cd apps/app && EXPO_PUBLIC_DEV_HOST=localhost CI=1 npx expo start --port 8081 >"$OUT/metro.log" 2>&1 &)
+metro_up() { curl -fs http://localhost:8081/status | grep -q running; }
+wait_until 240 "Metro did not start (see $OUT/metro.log)" metro_up
+reverse 3000 8080 8081
+flow legacy-open "$FLOWS/legacy-open.yaml"
+echo 'PASS mobile legacy-database-opens'
+
+# 2. Decision C14: the manifest of this build allows no backup.
+if adb_ shell dumpsys package "$APP_ID" | tr -d '\r' | grep -E '^ +(pkgFlags|flags)=' | grep -q ALLOW_BACKUP; then
+  echo 'FAIL mobile no-backup: the package still allows backup'
+  exit 1
+fi
+echo 'PASS mobile no-backup'
+
+# 3. The M1b exit: six roles in Arabic, then English.
+role owner@engaz.test "نظرة عامة" "Overview"
+role accountant@engaz.test "مهام النهارده" "Today's tasks"
+role treasurer@engaz.test "الخزائن والبنوك" "Cash and banks"
+role storekeeper@engaz.test "المخازن" "Stores"
+role engineer1@engaz.test "عهدتي" "My custody"
+role auditor@engaz.test "فهرس التقارير" "Reports index"
+
+# 4. Decision D15: import on the phone, and the gate for a role without sync.import.
+for file in import-ok.ezsync import-bad.ezsync; do adb_ push "$OUT/$file" "/sdcard/Download/$file" >/dev/null; done
+adb_ shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1 || true
+flow import -e EMAIL=accountant@engaz.test -e TITLE_AR="مهام النهارده" "$FLOWS/import.yaml"
+flow import-gate -e EMAIL=engineer1@engaz.test -e TITLE_AR="عهدتي" "$FLOWS/import-gate.yaml"
+
+# 5. Review R-M10: a sign-out with nothing pending wipes, and the old database file goes with its key.
+flow sign-out-empty -e EMAIL=auditor@engaz.test -e TITLE_AR="فهرس التقارير" "$FLOWS/sign-out-empty.yaml"
+files=$(adb_ shell run-as "$APP_ID" ls databases | tr -d '\r')
+if echo "$files" | grep -qx 'engaz.db' || ! echo "$files" | grep -qE '^engaz-[0-9a-z]+\.db$'; then
+  echo "FAIL mobile old-database-file-deleted: databases/ holds $(echo "$files" | paste -sd' ' -)"
+  exit 1
+fi
+echo 'PASS mobile old-database-file-deleted'
+
+# 6. C1 by name on Android (M1b re-review): paused sync, password login from the banner, the same device uploads.
+flow c1-signin -e EMAIL=accountant@engaz.test -e TITLE_AR="مهام النهارده" "$FLOWS/home.yaml"
+read -r device_id device_code user_id < <(sql "select id || ' ' || code || ' ' || user_id from devices where user_id = (select id from users where email = 'accountant@engaz.test') order by created_at desc limit 1")
+node e2e/android/owner.mjs box "$device_id" "cash C1 $device_code" "1101-$device_code"
+flow c1-wait-box -e BOX="cash C1 $device_code" "$FLOWS/c1-wait-box.yaml"
+for port in 3000 8080; do adb_ reverse --remove "tcp:$port"; done
+flow c1-post "$FLOWS/c1-post.yaml"
+[ "$(sql "select count(*) from payment_vouchers where device_id = '$device_id'")" = 0 ] || { echo 'FAIL mobile C1: the voucher reached the server while the phone was cut off'; exit 1; }
+node e2e/android/owner.mjs disable-enable "$user_id"
+[ "$(sql "select count(*) from refresh_sessions where device_id = '$device_id' and revoked_at is null")" = 0 ] || { echo 'FAIL mobile C1: a live refresh session is left'; exit 1; }
+reverse 3000 8080
+flow c1-resume -e EMAIL=accountant@engaz.test -e TITLE_AR="مهام النهارده" "$FLOWS/c1-resume.yaml"
+posted() { [ "$(sql "select string_agg(status, ',') from payment_vouchers where device_id = '$device_id'")" = posted ]; }
+wait_until 180 'mobile C1: the queued voucher did not reach the server as posted' posted
+[ "$(sql "select count(*) from devices where user_id = '$user_id' and created_at > (select created_at from devices where id = '$device_id')")" = 0 ] || { echo 'FAIL mobile C1: a new device was registered'; exit 1; }
+echo "PASS mobile C1: the paused banner, a password login from it, and $device_code uploaded its queued voucher as the same device"
+```
+
+- [ ] **Step 3: اكتب الـ flows**
+
+`e2e/android/flows/signin.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+# Shared sign-in: EMAIL and PASSWORD come from the caller (maestro -e).
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "login-identifier"
+    timeout: 120000
+- tapOn:
+    id: "login-identifier"
+- inputText: ${EMAIL}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: "دخول"
+- extendedWaitUntil:
+    visible:
+      id: "pin"
+    timeout: 60000
+- tapOn:
+    id: "pin"
+- inputText: "482917"
+- hideKeyboard
+- tapOn: "حفظ الـ PIN"
+- runFlow:
+    when:
+      visible:
+        id: "limit-accountant"
+    commands:
+      - tapOn:
+          id: "limit-accountant"
+      - inputText: "100000"
+      - tapOn:
+          id: "limit-treasurer"
+      - inputText: "20000"
+      - tapOn:
+          id: "limit-storekeeper"
+      - inputText: "0"
+      - tapOn:
+          id: "limit-engineer"
+      - inputText: "5000"
+      - hideKeyboard
+      - tapOn: "حفظ الحدود"
+```
+
+`e2e/android/flows/home.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+- runFlow: signin.yaml
+- extendedWaitUntil:
+    visible: ${TITLE_AR}
+    timeout: 90000
+```
+
+`e2e/android/flows/role.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+- runFlow: home.yaml
+- tapOn: "حسابي"
+- scrollUntilVisible:
+    element: "English"
+    direction: DOWN
+- tapOn: "English"
+- extendedWaitUntil:
+    visible: "Enter your PIN"
+    timeout: 120000
+- tapOn:
+    id: "pin"
+- inputText: "482917"
+- hideKeyboard
+- tapOn: "Open"
+- extendedWaitUntil:
+    visible: ${TITLE_EN}
+    timeout: 90000
+```
+
+`e2e/android/flows/pick.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+# The system document picker opens on Recent or on the last folder; Downloads holds the files run.sh pushed.
+- runFlow:
+    when:
+      notVisible: ${FILE}
+    commands:
+      - tapOn: "Show roots"
+      - tapOn: "Downloads"
+- tapOn: ${FILE}
+```
+
+`e2e/android/flows/import.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+- runFlow: home.yaml
+- tapOn: "ملفات المزامنة"
+- extendedWaitUntil:
+    visible: "اختار ملف واستورده"
+    timeout: 30000
+# A real export of a web device: the server takes it and the screen gives the honest count.
+- tapOn: "اختار ملف واستورده"
+- runFlow:
+    file: pick.yaml
+    env:
+      FILE: "import-ok.ezsync"
+- extendedWaitUntil:
+    visible: 'الملف مافيهوش عمليات.|السيرفر استلم .*'
+    timeout: 120000
+# A file that is not a sync file: one clear message.
+- tapOn: "اختار ملف واستورده"
+- runFlow:
+    file: pick.yaml
+    env:
+      FILE: "import-bad.ezsync"
+- extendedWaitUntil:
+    visible: 'الملف ده مش ملف مزامنة سليم.*'
+    timeout: 60000
+```
+
+`e2e/android/flows/import-gate.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+# A13: a role without sync.import sees the export only.
+- runFlow: home.yaml
+- tapOn: "ملفات المزامنة"
+- extendedWaitUntil:
+    visible: "تصدير ملف مزامنة"
+    timeout: 30000
+- assertNotVisible: "اختار ملف واستورده"
+```
+
+`e2e/android/flows/sign-out-empty.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+# Nothing pending: the sign-out wipes at once (no question), and the old database file goes with its key (R-M10).
+- runFlow: home.yaml
+- tapOn: "حسابي"
+- scrollUntilVisible:
+    element: "تسجيل خروج"
+    direction: DOWN
+- tapOn: "تسجيل خروج"
+- extendedWaitUntil:
+    visible: "اتسجّل الخروج"
+    timeout: 60000
+```
+
+`e2e/android/flows/legacy-first-start.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+# The app from before M1c (a release build with its own JavaScript) opens: it has made its database by now.
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "login-identifier"
+    timeout: 120000
+```
+
+`e2e/android/flows/legacy-open.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+# The M1c build over it, same data: the old passphrase-keyed database opens, so the login screen shows (not the error screen).
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: "login-identifier"
+    timeout: 180000
+```
+
+`e2e/android/flows/c1-wait-box.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+- tapOn: "سندات الصرف"
+- extendedWaitUntil:
+    visible: ${BOX}
+    timeout: 120000
+```
+
+`e2e/android/flows/c1-post.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+# The phone cannot reach the API or PowerSync now (run.sh removed those port forwards): the voucher waits in the queue.
+- tapOn:
+    id: "voucher-amount"
+- inputText: "1234.50"
+- hideKeyboard
+- tapOn:
+    id: "voucher-post"
+- extendedWaitUntil:
+    visible: "اترحّل: PV-.*"
+    timeout: 60000
+```
+
+`e2e/android/flows/c1-resume.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+# C1 by name: the session ended while the phone was away. The PIN opens local work, sync pauses with the banner, the
+# password login comes from the banner, and the same device goes on.
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: "pin"
+    timeout: 120000
+- tapOn:
+    id: "pin"
+- inputText: "482917"
+- hideKeyboard
+- tapOn: "فتح"
+- extendedWaitUntil:
+    visible:
+      id: "sync-block"
+    timeout: 120000
+- assertVisible: "الجلسة خلصت. شغلك المحلي محفوظ على الجهاز. سجّل دخول بالباسورد عشان المزامنة ترجع."
+- tapOn:
+    id: "sync-block-login"
+- extendedWaitUntil:
+    visible:
+      id: "login-password"
+    timeout: 60000
+- tapOn:
+    id: "login-identifier"
+- eraseText
+- inputText: ${EMAIL}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: "دخول"
+- extendedWaitUntil:
+    visible: ${TITLE_AR}
+    timeout: 120000
+- extendedWaitUntil:
+    notVisible:
+      id: "sync-block"
+    timeout: 120000
+```
+
+```bash
+chmod +x e2e/android/start-emulator.sh e2e/android/build-apk.sh e2e/android/run.sh
+```
+
+- [ ] **Step 4: شغّل الفحص على الـ emulator (headless، بورت صريح)**
+
+Run (من جذر الريبو؛ الباسورد في البيئة بس، M1b review I6):
+```bash
+set -a; . infra/dev/.env; set +a
+mkdir -p e2e/out
+pnpm stack:up && pnpm --filter @engaz/db db:migrate && pnpm --filter @engaz/api seed:dev
+pnpm --filter @engaz/api dev > e2e/out/api.log 2>&1 &   # 127.0.0.1:3000, stopped at the end
+(cd apps/app && BROWSER=none CI=1 npx expo start --web --port 8081 > ../../e2e/out/expo-web.log 2>&1 &)
+node e2e/web/six-roles.mjs                               # e2e/out/import-ok.ezsync and import-bad.ezsync
+lsof -ti tcp:8081 -sTCP:LISTEN | xargs kill               # run.sh starts its own Metro for the phone
+bash e2e/android/build-apk.sh legacy f0c78e0
+bash e2e/android/build-apk.sh debug
+ENGAZ_EMULATOR_PORT=5556 bash e2e/android/start-emulator.sh
+ENGAZ_EMULATOR_PORT=5556 bash e2e/android/run.sh
+adb -s emulator-5556 emu kill
+lsof -ti tcp:3000 -sTCP:LISTEN | xargs kill
+```
+Expected:
+- `built .../engaz-legacy.apk` و`built .../engaz-debug.apk` (أول بناء حوالي 5 دقايق لكل واحد).
+- `engaz-test booted as emulator-5556` (لو فيه emulator لمشروع تاني على `emulator-5554`، ماحدش بيبعتله أي أمر).
+- من `run.sh`: `PASS mobile legacy-first-start`، `PASS mobile legacy-open`، `PASS mobile legacy-database-opens`، `PASS mobile no-backup`، 6 سطور `PASS mobile <email>`، `PASS mobile import`، `PASS mobile import-gate`، `PASS mobile sign-out-empty`، `PASS mobile old-database-file-deleted`، `PASS mobile c1-signin`، `PASS mobile c1-wait-box`، `PASS mobile c1-post`، `PASS mobile c1-resume`، و`PASS mobile C1: ...`.
+- بعدها: `adb devices` مافيهوش `emulator-5556`، ومفيش `adb reverse` على السيريال ده، ومفيش حاجة سامعة على 3000 ولا 8081، و`grep -cF -- "$DEV_SEED_PASSWORD" e2e/out/maestro-*.log` بيطبع `:0` لكل ملف (الأمر فيه اسم المتغير بس).
+- لو `pick.yaml` فشل (نسخة تانية من منتقي الملفات بأسامي تانية): شوف العناصر بـ `maestro --device emulator-5556 hierarchy` والمنتقي مفتوح، وظبّط `pick.yaml` بس.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add apps/app/app/vouchers.tsx e2e/android
+git commit -m "test(android): six roles, import, C1, an old database still opens and its file goes after a wipe, on an explicit headless emulator"
+git push
+```
+
+---
+### Task 17: الـ CI على GitHub Actions (فحوصات، وstack السيرفر، وconverge، وE2E، وSIGKILL، وباك أب)
+
+**Files:**
+- Create: `.github/workflows/ci.yml`
+
+**Interfaces:**
+- Consumes: `pnpm lint` (Task 2)، و`turbo run test`، و`packages/data/test/crash.test.ts` (SIGKILL حقيقي من M1a Task 18)، و`infra/server/smoke.sh ci` (Tasks 14 و15).
+- Produces:
+  - workflow `ci` على `push` لأي فرع و`workflow_dispatch` بس (قرار C6)، `permissions: contents: read`، من غير أي secret، ومن غير `pull_request`.
+  - job `checks`: lint، typecheck، كل الاختبارات (بحد اتنين حزم في نفس الوقت، M1b T4 flake)، وبعدين اختبار SIGKILL 5 مرات زيادة (المعيار 5).
+  - job `stack`: `smoke.sh ci` (صور السيرفر، والأدوار، وconverge `36/36`، وفحوصات الويب، وC1، والخروج بشغل معلّق، والديسكتوب تحت `xvfb-run`، وباك أب، واسترجاع)، والـ logs كـ artifact لو فشل (أسرار التشغيلة دي عشوائية ومابتتكررش، فمفيش سر حقيقي في الـ logs).
+  - الـ jobs بتتخطى لحد ما المالك يحط متغير الريبو `ENGAZ_LINUX_RUNNER` (Step 4، نقطة توقف).
+
+- [ ] **Step 1: اكتب الـ workflow**
+
+`.github/workflows/ci.yml`:
+```yaml
+name: ci
+
+# Decision C6: a push to any branch of this repository, or by hand. No pull_request trigger (a fork's pull request runs
+# nothing), no secret anywhere, a read-only token. The Linux runner label comes from the repository variable
+# ENGAZ_LINUX_RUNNER (GitHub's standard Linux x64 label: its name is on the repo's public-scan list, so no file holds it).
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    if: vars.ENGAZ_LINUX_RUNNER != ''
+    runs-on: ${{ vars.ENGAZ_LINUX_RUNNER }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      # M1b triage (T4 flake): at most two packages start their Testcontainers at the same time on a shared runner.
+      - run: pnpm exec turbo run test --concurrency=2
+      - name: SIGKILL in the middle of finalize, five more runs (spec 5.14 criterion 5)
+        run: for run in 1 2 3 4 5; do pnpm --filter @engaz/data exec vitest run test/crash.test.ts; done
+
+  stack:
+    if: vars.ENGAZ_LINUX_RUNNER != ''
+    runs-on: ${{ vars.ENGAZ_LINUX_RUNNER }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Chromium for Playwright, a virtual display and user namespaces for Electron's sandbox
+        run: |
+          pnpm --filter @engaz/e2e exec playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Server stack, converge, web and desktop E2E, backup and restore drill
+        run: bash infra/server/smoke.sh ci
+        env:
+          ENGAZ_SMOKE_OUT: ${{ runner.temp }}/engaz-smoke
+      - name: Keep the logs of a failed run (this run's secrets are random and used once)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stack-logs
+          path: ${{ runner.temp }}/engaz-smoke
+          retention-days: 7
+```
+
+- [ ] **Step 2: شغّل نفس أوامر الـ checks محلي**
+
+Run:
+```bash
+pnpm install --frozen-lockfile
+pnpm lint && pnpm typecheck
+pnpm exec turbo run test --concurrency=2 --force
+for run in 1 2 3 4 5; do pnpm --filter @engaz/data exec vitest run test/crash.test.ts; done
+```
+Expected: الـ lint والـ typecheck نضاف؛ turbo: 11 task `successful` (domain 117، i18n 87، ui 15، db 22، sync 12، api 277، data 117، desktop 43، app 113، admin 4، ops 3 = 810)؛ والـ crash test بيعدّي 5 مرات. (`smoke.sh` اتشغّل في Task 15 بالأوامر نفسها اللي الـ job التاني بيشغّلها.)
+
+- [ ] **Step 3: فحص الريبو public وCommit**
+
+Run:
+```bash
+WORDS=.superpowers/public-scan-words.txt
+test -s "$WORDS" || { echo "missing $WORDS: ask the controller for it"; exit 1; }
+git grep -niE "$(paste -sd'|' "$WORDS")" -- . ':!pnpm-lock.yaml'
+git grep -hoE '([0-9]{1,3}\.){3}[0-9]{1,3}' -- docs .github infra e2e | sort -u
+git status --short
+```
+Expected: الأول فاضي، والتاني مابيطلّعش غير `127.0.0.1` (والـ `0.0.0.0` لو موجود)، والتالت فيه `.github/workflows/ci.yml` بس.
+
+```bash
+git add .github/workflows/ci.yml
+git commit -m "ci: lint, typecheck, tests, SIGKILL x5, and the server stack with converge, E2E, backup and restore, on push"
+git push
+```
+Expected: GitHub بيشغّل الـ workflow والـ jobs التنين بيتخطوا (`skipped`) لأن المتغير لسه مش موجود؛ مفيش run أحمر.
+
+- [ ] **Step 4: [نقطة توقف للمالك] متغير الريبو `ENGAZ_LINUX_RUNNER` وأول CI أخضر**
+
+> **قف هنا واسأل أحمد قبل ما تنفّذ.** الخطوة دي بتغيّر إعدادات الريبو على GitHub (برا الريبو).
+
+- **قبل (الباك أب):** `REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner); gh variable list --repo "$REPO"` واحفظ الناتج في تقرير الـ task (المتوقع مفيش `ENGAZ_LINUX_RUNNER`).
+- **التنفيذ (أحمد بنفسه، أو الـ agent بعد موافقته ما عدا كتابة القيمة):** القيمة هي اسم الـ runner الـ Linux x64 القياسي بتاع GitHub للريبوهات الـ public، أول اسم في جدول "Standard GitHub-hosted runners for public repositories" في `https://docs.github.com/en/actions/reference/runners/github-hosted-runners` (اللي آخره `-latest`). `gh variable set` من غير `--body` بيسأل عن القيمة، فأحمد بيلصقها في الـ prompt ومابتتكتبش في أي ملف ولا في الـ shell history:
+  ```bash
+  REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+  gh variable set ENGAZ_LINUX_RUNNER --repo "$REPO"
+  gh workflow run ci.yml --repo "$REPO" --ref m1c1-repo-ci-hardening
+  run_id=""
+  for try in $(seq 1 30); do
+    run_id=$(gh run list --repo "$REPO" --workflow ci.yml --branch m1c1-repo-ci-hardening --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+    [ -n "$run_id" ] && break
+    sleep 2
+  done
+  gh run watch "$run_id" --repo "$REPO" --exit-status
+  ```
+- **التحقق:** `gh variable get ENGAZ_LINUX_RUNNER --repo "$REPO"` بيطبع الاسم، و`gh run watch` بيخلص بـ exit 0 والـ job التنين `success` (`checks` حوالي 15 دقيقة، و`stack` حوالي 35 دقيقة). سجّل رابط الـ run في تقرير الـ task.
+- **الرجوع:** `gh variable delete ENGAZ_LINUX_RUNNER --repo "$REPO"` بيرجّع الـ jobs لحالة `skipped` من غير أي أثر تاني.
+- لو `stack` فشل على GitHub بس (وعدّى محلي): `gh run download "$run_id" --repo "$REPO" -n stack-logs -D "$TMPDIR/stack-logs"`، والسبب الغالب Electron تحت xvfb (لو الـ sandbox اتقفل: `E2E_ELECTRON_ARGS: --no-sandbox` في `env` بتاع خطوة الـ smoke، مع سطر تعليق بالسبب).
+
+---
+
+## شروط تسليم M1c-1
+
+مشتقة من صف M1c في خريطة الطريق ("الـ CI أخضر ...") ومن مهام M1 رقم 1 و10، ومن كل مؤجل اتعلّم M1c في مراجعات M1a وM1b. الجزء اللي على السيرفر والحسابات (staging بباك أب وعليه M1a وM1b، وملف التسطيب، وEAS) شروطه في M1c-2.
+
+1. **الاختبارات:** `pnpm test` أخضر، 11 task و810 اختبار: domain 117، i18n 87، ui 15، db 22، sync 12، api 277، data 117، desktop 43، app 113، admin 4، ops 3. و`pnpm lint` من غير ولا تحذير، و`pnpm typecheck` نضيف.
+2. **الأدوات (مهمة 1، تقرير M0):** `nodeLinker: isolated` صريح ومفيش `.npmrc`، و`engines`، ومفيش تبعيات native من القالب مش مستخدمة، و`noUncheckedIndexedAccess` في التطبيق، وESLint للريبو كله.
+3. **Postgres:** `engaz_app` مثبّت (NOLOGIN NOBYPASSRLS ومابيملكش حاجة)، و`engaz_api` مابيملكش ولا جدول وتحت RLS دايماً، و`engaz_powersync` (REPLICATION BYPASSRLS، قراية بس)، واختبارات T4 كلها (`roles.test.ts`، و`migrations.test.ts`)، و`withAppRole` بينضّف الشركة.
+4. **الـ API:** CORS بقايمة، وأكواد خطأ عامة، و`__proto__` بيتشال (C9)، وlogs من غير parameters ولا قيم صفوف، و`/api/ready`، وتنضيف جلسات الـ refresh كل ساعة، والمفتاح القديم للاستيراد والـ escrow (R-M6)، وملف جهاز السيرفر مابقاش يعرفه بيتحجز `device_unknown`، وأداة أول شركة وأداة بيانات الديمو.
+5. **التطبيق:** raw key للداتابيز الجديدة والقديمة بتفتح زي ما هي (C3)، و`allowBackup: false` (C14)، وkeychain للجهاز ده بس (C13)، والملف القديم بيتمسح (R-M10)، و`t()` مابيقعش، وألوان الحالة مقروءة، وشريط الحجب حسب نوعه، ومفيش تنبيه 7 أيام مع الحجب، وقرارات المسح في ملف مختبَر (I2).
+6. **الديسكتوب:** TypeScript، وCSP وتنقل ونوافذ وصلاحيات متقفلة، وrealpath وCache-Control، والـ seams مقفولة في التطبيق المتسطب، والمفتاح في `safeStorage`، ونسخة التصدير ملف حقيقي.
+7. **stack السيرفر:** `bash infra/server/smoke.sh local` بيطلّع `36/36 PASS` من converge قصاد الكونتينرات بالأدوار الجديدة، و`backup done`، و`PASS restore drill repo1`، و`PASS smoke (local)`، ومابيسيبش حاجة شغالة.
+8. **فحوصات التسليم في الريبو:** الويب (الأدوار الستة بالعربي والإنجليزي ومعاهم عرض موبايل، وC1 باسمه، والخروج بشغل معلّق والملف بيرحّل السند بنفس الجهاز)، والديسكتوب المستخبي (الأدوار الستة، والمفتاح في مخزن الديسكتوب، ومفيش CSP error، والنسخة في `Documents/ENGAZ/backups`)، وAndroid على `emulator-5556` (الأدوار الستة، والاستيراد وبوابته، وC1، والداتابيز القديمة بتفتح، ومفيش backup، والملف القديم بيتمسح). من غير أي نافذة، ومن غير موبايل أحمد، ومن غير لمس `emulator-5554`.
+9. **الـ CI:** run أخضر على GitHub للـ job التنين بعد متغير `ENGAZ_LINUX_RUNNER` (Task 17 Step 4).
+10. **الريبو public:** فحص الكلمات وفحص الـ IPs نضاف في كل commit، ومفيش قيمة سيرفر ولا سر.
+
+## المؤجلات لـ M1c: اتعمل فيها إيه
+
+| البند | المصدر | اتقفل في |
+|---|---|---|
+| تثبيت `engaz_app` NOLOGIN NOBYPASSRLS واختبار إنه مابيملكش حاجة | M1a final review T4 | Task 3 |
+| اختبارات T4: تسريب الإعداد في الـ pool، وUPDATE/DELETE لشركة تانية، وDELETE/TRUNCATE على `audit_log`، و`engaz_refresh_lookup`، وقيدين A10 | M1a T4، جدول مؤجلات M1b | Task 3 |
+| دور الدخول بتاع الـ API مايملكش جداول، ودور PowerSync بـ BYPASSRLS، و`GRANT engaz_app` | M1a T4، plan review M12، تعليق `0003_rls.sql` | Task 3 (`server-roles.sql`)، Task 14 (الـ compose)، M1c-2 (النشر) |
+| `users.approval_limit >= 0`، و`withAppRole` بينضّف الشركة | M1a T4 | Task 3 |
+| المفتاح الرئيسي هو مفتاح الـ escrow كمان: خطة إعادة التغليف | M1a re-review R-M6، A16 | Task 6 (الكود)، M1c-2 (تغيير staging والإجراء لـ production) |
+| استيراد ملف من جهاز السيرفر مابقاش يعرفه (سيرفر رجع من نسخة قديمة) | خطة M1a (برا M1a)، plan-fixes C1 | Task 7 |
+| تنضيف `refresh_sessions` (M13) والجهاز اللي خرج offline (M10) | M1a plan review M13، final review M10 | Task 5 (والجهاز مابيتلغاش أوتوماتيك، قرار C12) |
+| `onProtoPoisoning` | M1a T12 | Task 4 (قرار C9) |
+| `cors origin:true`، وأكواد Fastify الداخلية، وأسرار في الـ logs | تقرير M0، M1a final review | Task 4 |
+| `isSilent()` واحد (T5-m1)، واختبار حالة جهاز من شركة تانية (T4-m2)، وصحة الأجهزة من غير شركة تانية وبالترتيب والجهاز اللي ماظهرش متأخر (T5-m3) | triage مراجعة M1b | Task 4 |
+| `nodeLinker`، وتبعيات القالب، وeslint، و`noUncheckedIndexedAccess`، و`engines` | تقرير M0 (مهمة 1، رقم 2 و6) | Tasks 1 و2 |
+| raw key ولا passphrase، و`android.allowBackup`، وkeychain الـ iOS، والملف القديم بعد المسح | تقرير M0 (مهمة 1، رقم 4)، M1a T20، R-M10 | Task 11 (C3، C14، C13) |
+| `t()` بيقع لمفتاح مش موجود (m3)، والتباين (m4، T8-m4)، وT14-m2 | مراجعة M1b النهائية | Task 9 |
+| كارت الـ 7 أيام مع شريط الحجب، والجهاز اللي اتلغى من غير مسح (طريق مسدود)، ونص تصدير تسطيبة جديدة بالإنجليزي، ولغة نص الحجب بعد تغيير اللغة | re-review M1b | Task 9 (النص بقى بيتحسب من النوع وقت العرض) |
+| اختبارات في الريبو لقرارات المسح والخروج والدخول (I2)، وإصلاحات الـ provider من غير اختبار، وT11-m6 وT11-m7، واختبارات الشاشات (T12-m6، T15-m4) | مراجعة M1b النهائية I2، triage | Task 10 (وحدة)، Task 15 (E2E) |
+| C1 باسمه، على الويب وعلى Android | M1b carry-forward، re-review | Tasks 15 و16 |
+| سكريبتات تسليم M1b في مكان ينفع للـ CI ومن غير قيم سيرفر | M1b carry-forward | Tasks 15 و16 |
+| Electron بـ TypeScript، وwill-navigate، وsetWindowOpenHandler، والصلاحيات، وCSP، وrealpath، وCache-Control، وفرع الـ 500، والبورت الغلط، والمسارات اللي فيها نقطة، ورسايل الـ dialog من القاموس، وT20-m1/m2/m3 | تقرير M0 (مهمة 1 رقم 5، ومشاكل Electron)، triage M1b | Task 12 |
+| `safeStorage` (يقفل كمان تجريب الـ PIN من نسخة profile، A16)، ونسخة التصدير على الديسكتوب (m8) | المخطط 5.12، A16، مراجعة M1b m8 | Task 13 |
+| تقوية الـ staging: `mem_limit` و`cpus`، وhealthchecks، والصور بالـ digest، وصورة multi-stage، و`.dockerignore` للأسرار، وaudience مختلف للسيرفر | تقرير M0 (مهمة 10 رقم 1)، خطة M1a | Task 14 (الملفات)؛ الرؤوس وnginx في M1c-2 |
+| pgBackRest وUptime Kuma | خريطة الطريق M1 مهمة 10، المخطط 11 | Task 14 (الملفات والتجربة)، M1c-2 (التشغيل) |
+| CI: test وtypecheck وconverge على Docker وSIGKILL، وتذبذب الـ Testcontainers | تقرير M0 (مهمة 10 رقم 3 و4)، triage T4 flake | Tasks 14 و17 |
+
+**اللي اتساب بقصد، وسببه:**
+
+| البند | رايح لـ | السبب |
+|---|---|---|
+| T4-m5: صفوف `refresh_sessions` من قبل M1b من غير سبب إلغاء | اتقبل | مفيش داتابيز فيها الصفوف دي هتتنشر: staging بيروح من M0 لـ M1c على طول و`0004` بتمسح أجهزة M0، والصفوف دي في dev بس |
+| ضجيج PowerSync في `streams.test.ts` | M2 | شكلي ومابيوقعش الـ CI؛ الإصلاح الصح (logger الـ client أو انتظار تحميل الـ sync config) محتاج تشغيلة تحدد مستوى الرسالة، ويتعمل مع اختبارات المزامنة اللي بتكبر في M2 |
+| T13-m5: نص عام لأي خطأ مش متوقع | M2 | التطبيق بيرمي `Error` بنص مترجم من القاموس بقصد (`state.dbNotOpen` وغيره)، فنص عام كان هيخبيه؛ الحالة الإنجليزي الوحيدة المعروفة (`NoLocalDeviceError`) اتقفلت في Task 9، وأنواع أخطاء للتطبيق مع شاشات M2 |
+| T19-m1 (تركيز قارئ الشاشة على الكارت)، وT17-m4 (اسم فلتر المشروع بالإنجليزي، WCAG 2.5.3)، وT20-m4 (اتجاه كل دور على Android) | M7 (جولة إتاحة على أجهزة حقيقية) | محتاجين قارئ شاشة على جهاز حقيقي (TalkBack وVoiceOver)؛ Maestro مالوش فحص اتجاه، والويب والديسكتوب بيفحصوا `dir` لكل دور |
+| T10-m1 وT10-m2 (مسارات نادرة في تغيير الاتجاه والـ fallback) | M2 | مفيش حالة اتشافت على جهاز؛ بيتعملوا مع أي تعديل في `_layout.tsx` |
+| اختبارات بس من غير تغيير سلوك: T1-m1، T1-m3، T2-m3، T3-m2، T4-m7، T4-m8، T5-m2، T6-m1، T7-m2، T13-m1، T13-m4، T15-m5/m6/m7، T16-m4، T16-m7، T18-m1، T18-m3 | M2 | M2 بيعيد كتابة نفس الملفات (درج السندات، والرئيسية بأرقام حقيقية، وتقسيم ملف المزامنة، وأوامر Ctrl+K، والدخول قبل المسح M4)، والاختبارات دي بتتكتب معاها. مجهود M1c في الاختبارات راح لقاعدة الشغل المحلي (I2) والـ CI |
+| T14-m1 (نص خاص لفشل تسجيل الخروج) | M2 | صياغة بس |
+| تتبع الأخطاء بأداة self-hosted (المخطط 11) | M2 | قرار C15 |
+| EAS Update (المخطط 5.13) | M2 | محتاج سياسة channels وruntime version وقرار توقيع التحديثات؛ تجربة الديمو بتاخد التحديث بـ build جديد (TestFlight وAPK) |
+| باك أب المرفقات وMinIO | M2 | المرفقات أول مرة في M2 |
+| T12: subtransactions فوق 64 savepoint | M2 | كان متصنّف M2 في مراجعة M1a النهائية (مع حد عدد العمليات في الرفع) |
+
+## Self-Review
+
+**1. تغطية النطاق:**
+
+| المطلوب | Task |
+|---|---|
+| خريطة الطريق M1 مهمة 1 (الباقي): PowerSync بالـ digest، وطريقة Electron، والتشفير على كل منصة، وتنضيف كود التجربة | 1، 2، 11، 12، 13، 14 |
+| خريطة الطريق M1 مهمة 10 (الجزء اللي في الريبو): CI، وstack السيرفر بـ pgBackRest وUptime Kuma | 14، 15، 17 |
+| شرط M1c "الـ CI أخضر" | 17 |
+| المخطط 8.4: مستخدم داتابيز بأقل صلاحيات، وrate limiting، وباك أب مشفّر | 3، 14، M1c-2 (real IP) |
+| المخطط 5.12: المفتاح في keychain الجهاز (safeStorage وSecureStore) | 11، 13 |
+| المخطط 10: CI فيه lint وtypecheck وtests، وE2E لـ الويب وElectron وAndroid | 2، 15، 16، 17 |
+| المخطط 11: الباك أب اليومي + WAL وتجربة الاسترجاع، والمراقبة | 14 (التشغيل الفعلي في M1c-2) |
+| كل مؤجل M1c الإلزامي في الطلب | جدول المؤجلات فوق |
+| قرار M1c (iPhone بحساب أحمد) | M1c-2 |
+
+**2. فحص الـ placeholders:** مفيش "TBD" ولا "similar to Task N". كل خطوة كود فيها الكود كامل أو النص القديم والجديد بالحرف. القيم اللي من بره الريبو: `.superpowers/public-scan-words.txt` (محلية)، و`DEV_SEED_PASSWORD` و`PG_USER`/`PG_DB` (من `infra/dev/.env` أو من `.env` بتاع التشغيلة)، واسم الـ runner (أحمد بيكتبه في متغير الريبو بس، Task 17 Step 4)، و`ENGAZ_EMULATOR_PORT` (الافتراضي 5556). مفيش أي قيمة سيرفر في M1c-1.
+
+**3. اتساق الأنواع والأسماء:** `server-roles.sql` (Task 3) هو اللي `smoke.sh` بيشغّله على `/engaz/server-roles.sql` (Task 14)، والدورين `engaz_api` و`engaz_powersync` هما اللي في `DATABASE_URL` و`PS_DATA_SOURCE_URI` في الـ compose، والباسوردين `ENGAZ_API_DB_PASSWORD`/`ENGAZ_POWERSYNC_DB_PASSWORD` هما اللي `make-env.sh` بيكتبهم. `errorForLog` (Task 4) بيستخدمه `maintenance.ts` (Task 5). `ApiConfig.corsOrigins` (Task 4) و`previousSyncFileKeyHex` (Task 6) في `testConfig` وفي الـ compose (`CORS_ORIGINS`، `SYNC_FILE_KEY_PREVIOUS_HEX`). `EscrowKeys` على السيرفر (`dbKeyEscrowHex`/`dbKeyEscrowPreviousHex`) هو شكل `LoginResponse` في `@engaz/data`، و`escrowKeysFrom` في التطبيق بيقرا نفس الأسامي. `KeyVault` بقى فيه `rewrapEscrow` (Task 6) و`databaseKey` (Task 11)، والـ 3 vaults (`key.native.ts`، `browserVault`، `createDesktopVault`) بيطبّقوهم. `HoldAllReason` فيه `device_unknown` (Task 7) زي `QUARANTINE_REASONS`. `SyncBlockKind` و`canPasswordLogin` (Task 9) هما اللي `SyncBlockBanner` و`ApprovalLimitsScreen` بيستخدموهم، و`AppState.syncBlockKind` بيتحط من `syncBlockKindOf`. `clearLocalData`/`decideClearance` (Task 10) هما اللي `runWipe`/`clearForWipe` بيستخدموهم، و`runWipe` لسه بيصفّر `unlockedKey` (Task 6). `desktopOptions().testKeyStore`/`documents`/`connectOrigins` (Task 12) هما اللي `main.ts` (Task 13) و`e2e/desktop/six-roles.mjs` (Task 15) بيستخدموهم، و`CHANNELS` (Task 13) بين `preload.ts` و`ipc.ts`، و`DesktopBridge` في التطبيق نفس شكل اللي الـ preload بيحطه (`version`، `keyStoreAvailable`، `hasStoredKey`، `loadKey`، `saveKey`، `clearKey`، `saveBackup`). أسامي ملفات الاستيراد `import-ok.ezsync`/`import-bad.ezsync` (Task 15) هي اللي `run.sh` بيستناها (Task 16). testIDs `voucher-amount` و`voucher-post` (Task 16) هما اللي `c1-post.yaml` بيدوس عليهم.
+
+**4. أعداد الاختبارات:** domain 117 (زي ما هو). i18n 86 → 87 (Task 9). ui 12 → 15 (Task 9). db 11 → 22 (Task 3). sync 12. api 259 → 268 (Task 4) → 270 (Task 5) → 274 (Task 6) → 274 (Task 7، اختبار اتبدّل) → 277 (Task 8). data 117. desktop 17 → 33 (Task 12) → 43 (Task 13). app 89 → 92 (Task 6) → 97 (Task 9) → 107 (Task 10) → 111 (Task 11) → 113 (Task 13). admin 4 (Task 8). ops 3 (Task 14). الإجمالي 810.
+
+**5. حجم الخطة:** M1c كله كان أكبر من 22 task، فاتقسم: الخطة دي 17 task كلها في الريبو (ونقطة توقف واحدة: متغير GitHub)، وM1c-2 فيه 16 task: 6 في الريبو (أدوات النشر، وnginx، وتغليف Electron والتحديث، وEAS، وفحص سيرفر منشور) و10 كل خطوة فيهم بره الريبو نقطة توقف للمالك.
