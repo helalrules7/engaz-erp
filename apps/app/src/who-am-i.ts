@@ -9,22 +9,28 @@ export interface WhoAmI {
   deviceCode: string;
 }
 
-/** The signed-in user of this device, read again when the synced user rows change (an owner's role change, A15). */
-export function useWhoAmI(): WhoAmI | null {
+/** The signed-in user of this device (or why it could not be read, with a retry), read again when the synced user rows change (an owner's role change, A15). */
+export function useWhoAmI(): { who: WhoAmI | null; failed: boolean; retry: () => void } {
   const db = usePowerSync();
   const [who, setWho] = useState<WhoAmI | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { data: users } = useQuery<{ id: string; role: string; approval_limit: string | null }>('SELECT id, role, approval_limit FROM users');
   const key = JSON.stringify(users);
   useEffect(() => {
     let alive = true;
     Promise.all([getLocalPrincipal(db), getSession(db), getLocalDevice(db)])
       .then(([principal, session, device]) => {
-        if (alive) setWho({ principal, displayName: session?.displayName ?? '', deviceCode: device?.deviceCode ?? '' });
+        if (!alive) return;
+        setWho({ principal, displayName: session?.displayName ?? '', deviceCode: device?.deviceCode ?? '' });
+        setFailed(false);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
     return () => {
       alive = false;
     };
-  }, [db, key]);
-  return who;
+  }, [db, key, attempt]);
+  return { who, failed, retry: () => { setFailed(false); setAttempt((n) => n + 1); } };
 }

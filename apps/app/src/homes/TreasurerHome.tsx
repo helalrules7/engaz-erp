@@ -1,6 +1,6 @@
 import { useQuery } from '@powersync/react';
 import { CASH_BOXES_SQL, DRAFT_VOUCHERS_SQL, paidByBox, POSTED_PAYMENTS_SQL, type CashBoxRow, type CountRow, type PaymentRow } from '@engaz/data';
-import { sumMoney } from '@engaz/domain';
+import { can, sumMoney } from '@engaz/domain';
 import type { MessageKey } from '@engaz/i18n';
 import { Amount, AppText, Clay, Column, Num, Row, StatusPill } from '@engaz/ui';
 import { router, type Href } from 'expo-router';
@@ -46,7 +46,7 @@ export function TreasurerHome({ who }: { who: WhoAmI }) {
           </Line>
         ))}
       </Section>
-      <Clay variant="primary" label={t('vouchers.new')} onPress={() => router.push('/vouchers' as Href)} />
+      {can(who.principal.role, 'pv.write') ? <Clay variant="primary" label={t('vouchers.new')} onPress={() => router.push('/vouchers' as Href)} /> : null}
     </Column>
   );
 }

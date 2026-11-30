@@ -1,6 +1,6 @@
 import { useQuery } from '@powersync/react';
 import { CASH_BOXES_SQL, paidByBox, POSTED_PAYMENTS_SQL, RECENT_VOUCHERS_SQL, type CashBoxRow, type PaymentRow, type RecentVoucherRow } from '@engaz/data';
-import { sumMoney } from '@engaz/domain';
+import { can, sumMoney } from '@engaz/domain';
 import { formatDate, type MessageKey } from '@engaz/i18n';
 import { Amount, AppText, Clay, Column, Glass, StatusPill } from '@engaz/ui';
 import { router, type Href } from 'expo-router';
@@ -37,7 +37,7 @@ export function EngineerHome({ who }: { who: WhoAmI }) {
         )}
       </Glass>
       <Clay variant="primary" label={`${t('home.snapInvoice')} · ${t('common.comingSoon')}`} disabled />
-      <Clay label={t('vouchers.new')} onPress={() => router.push('/vouchers' as Href)} />
+      {can(who.principal.role, 'pv.write') ? <Clay label={t('vouchers.new')} onPress={() => router.push('/vouchers' as Href)} /> : null}
       <TileGrid>
         <SoonTile icon="users" color="sky" label={t('home.labor')} milestone="M5" />
         <SoonTile icon="package" color="violet" label={t('home.receiving')} milestone="M4" />

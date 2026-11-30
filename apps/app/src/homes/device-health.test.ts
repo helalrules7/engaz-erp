@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { lateDevices } from './device-health';
+import { ApiError } from '@engaz/data';
+import { classifyDeviceHealthError, lateDevices } from './device-health';
 
 describe('late devices (spec 5.12, decision D9)', () => {
   it('keeps the stale ones, the never-seen first, then the longest silent', () => {
@@ -19,5 +20,15 @@ describe('late devices (spec 5.12, decision D9)', () => {
       { code: 'M03', name: 'م. أحمد', days: 12 },
       { code: 'M07', name: 'م. كريم', days: 9 },
     ]);
+  });
+});
+
+describe('device health failures', () => {
+  it('tells offline, forbidden and server errors apart', () => {
+    expect(classifyDeviceHealthError(new TypeError('Network request failed'))).toBe('offline');
+    expect(classifyDeviceHealthError(new DOMException('timeout', 'TimeoutError'))).toBe('offline');
+    expect(classifyDeviceHealthError(new ApiError(403, 'forbidden', {}))).toBe('forbidden');
+    expect(classifyDeviceHealthError(new ApiError(500, 'internal', {}))).toBe('server');
+    expect(classifyDeviceHealthError(new ApiError(401, 'unauthorized', {}))).toBe('server');
   });
 });
