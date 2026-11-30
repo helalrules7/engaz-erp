@@ -2,6 +2,7 @@ import { and, eq, lt, or } from 'drizzle-orm';
 import { cashBoxes, journalEntries, journalLines, paymentVouchers, periods, projects, type Tx } from '@engaz/db';
 import {
   formatDocNumber,
+  isOpenDraftState,
   paymentVoucherRowSchema,
   postPaymentVoucher,
   voucherWriteDenial,
@@ -34,7 +35,7 @@ function deviceFields(data: Record<string, unknown> | undefined): Record<string,
 
 /** A draft, or a draft ingest held (review I1): the only rows a newer op from their own device may change. */
 function isOpenDraft(row: StoredVoucher): boolean {
-  return row.status === 'draft' || (row.status === 'quarantined' && row.heldStatus === 'draft');
+  return isOpenDraftState(row.status, row.heldStatus);
 }
 
 /** The stored row in the device's column names, for merging a PATCH and comparing a replay. A held row merges as what the device sent. */

@@ -1,5 +1,5 @@
 import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
-import { devices, refreshSessions, userCredentials, withAppRole, withTenant, type Db, type Tx } from '@engaz/db';
+import { devices, refreshSessions, userCredentials, withAppRole, withTenant, type Db, type RefreshRevokeReason, type Tx } from '@engaz/db';
 import { newId, type DeviceKind } from '@engaz/domain';
 import { deriveDeviceEscrowKey, deriveDeviceSyncKey } from '@engaz/sync';
 import { writeAudit } from '../audit';
@@ -14,6 +14,10 @@ export const MAX_FAILED_LOGINS = 5;
 export const LOCKOUT_MINUTES = 15;
 /** Review I4: a rotated refresh token used again within this window is a retry (lost response, second tab), not theft. */
 export const REFRESH_RETRY_GRACE_MS = 60_000;
+
+export type { RefreshRevokeReason };
+
+export type DeviceStatusOutcome = { kind: 'unknown' } | { kind: 'active' } | { kind: 'revoked'; wipe: boolean };
 
 export interface SessionTokens {
   accessToken: string;
@@ -72,8 +76,11 @@ async function startSession(tx: Tx, cfg: ApiConfig, profile: UserProfile, device
   };
 }
 
-async function revokeDeviceSessions(tx: Tx, deviceId: string, now: Date): Promise<void> {
-  await tx.update(refreshSessions).set({ revokedAt: now }).where(and(eq(refreshSessions.deviceId, deviceId), isNull(refreshSessions.revokedAt)));
+async function revokeDeviceSessions(tx: Tx, deviceId: string, now: Date, reason: RefreshRevokeReason): Promise<void> {
+  await tx
+    .update(refreshSessions)
+    .set({ revokedAt: now, revokedReason: reason })
+    .where(and(eq(refreshSessions.deviceId, deviceId), isNull(refreshSessions.revokedAt)));
 }
 
 /** Serializes refresh, theft sweeps and logout of one device, so a session minted meanwhile cannot slip past a sweep. */
@@ -83,7 +90,7 @@ async function lockDevice(tx: Tx, deviceId: string): Promise<void> {
 
 /** Two holders of one refresh chain: end every session of the device and leave an audit row. */
 async function revokeForReuse(tx: Tx, session: RefreshSession, now: Date): Promise<void> {
-  await revokeDeviceSessions(tx, session.deviceId, now);
+  await revokeDeviceSessions(tx, session.deviceId, now, 'reuse');
   await writeAudit(tx, {
     companyId: session.companyId,
     userId: session.userId,
@@ -209,7 +216,7 @@ async function isRetry(tx: Tx, session: RefreshSession, now: Date): Promise<bool
   if (now.getTime() - session.rotatedAt.getTime() > REFRESH_RETRY_GRACE_MS) return false;
   const [successor] = await tx.select().from(refreshSessions).where(eq(refreshSessions.id, session.replacedBy)).limit(1).for('update');
   if (!successor || successor.rotatedAt !== null || successor.revokedAt !== null) return false;
-  await tx.update(refreshSessions).set({ revokedAt: now }).where(eq(refreshSessions.id, successor.id));
+  await tx.update(refreshSessions).set({ revokedAt: now, revokedReason: 'retry' }).where(eq(refreshSessions.id, successor.id));
   return true;
 }
 
@@ -233,6 +240,9 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
     if (!profile || profile.disabled) return { kind: 'user_disabled' };
     if (session.expiresAt <= now) return { kind: 'invalid' };
     if (session.revokedAt) {
+      // Review R1: the owner disabled this user (and may have enabled them again since). The token is dead, but nobody
+      // else holds it: no sweep and no auth.refresh_reuse row. The device answers with a password login.
+      if (session.revokedReason === 'admin_disable') return { kind: 'invalid' };
       // A token revoked by a retry swap (or anything else) coming back means two holders: end the device's sessions (A3, review R-M2).
       await revokeForReuse(tx, session, now);
       return { kind: 'invalid' };
@@ -266,11 +276,32 @@ export async function logout(db: Db, input: { refreshToken: string; deviceId: st
     // A stale token (revoked, expired, or rotated beyond the retry window) must not retire the device: answer as for an unknown token.
     if (session.revokedAt || session.expiresAt <= now) return;
     if (session.rotatedAt && now.getTime() - session.rotatedAt.getTime() > REFRESH_RETRY_GRACE_MS) return;
-    await revokeDeviceSessions(tx, session.deviceId, now);
+    await revokeDeviceSessions(tx, session.deviceId, now, 'logout');
     await tx
       .update(devices)
       .set({ revokedAt: now, revokedReason: 'signed_out' })
       .where(and(eq(devices.id, session.deviceId), isNull(devices.revokedAt)));
     await writeAudit(tx, { companyId: session.companyId, userId: session.userId, deviceId: session.deviceId, action: 'auth.logout', tableName: 'devices', rowId: session.deviceId });
+  });
+}
+
+/**
+ * Review R2: the native pre-PIN check asks only whether this device was revoked, and with wipe. Any refresh token the
+ * device ever held answers it (rotated, revoked or expired too, so a stolen phone still learns about its wipe). Nothing
+ * rotates, nothing is revoked and no audit row is written, so it can neither spend a token nor raise a false reuse alarm.
+ */
+export async function deviceStatus(db: Db, input: { refreshToken: string; deviceId: string }): Promise<DeviceStatusOutcome> {
+  const tokenHash = hashRefreshToken(input.refreshToken);
+  const found = await withAppRole(db, async (tx) => {
+    const result = await tx.execute<{ session_id: string; company_id: string }>(sql`select * from engaz_refresh_lookup(${tokenHash})`);
+    return result.rows[0] ?? null;
+  });
+  if (!found) return { kind: 'unknown' };
+  return withTenant(db, found.company_id, async (tx): Promise<DeviceStatusOutcome> => {
+    const [session] = await tx.select({ deviceId: refreshSessions.deviceId }).from(refreshSessions).where(eq(refreshSessions.id, found.session_id)).limit(1);
+    if (!session || session.deviceId !== input.deviceId) return { kind: 'unknown' };
+    const device = await loadDevice(tx, session.deviceId);
+    if (!device) return { kind: 'unknown' };
+    return device.revokedAt ? { kind: 'revoked', wipe: device.wipeRequested } : { kind: 'active' };
   });
 }

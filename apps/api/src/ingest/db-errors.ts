@@ -39,7 +39,6 @@ export function classifyDbError(error: unknown): QuarantineReason | null {
   return null;
 }
 
-export { toWellFormedText };
 
 /** Makes every string, including object keys, storable in Postgres text/jsonb: NUL and lone surrogates become U+FFFD. */
 export function sanitizeForPg(value: unknown): unknown {

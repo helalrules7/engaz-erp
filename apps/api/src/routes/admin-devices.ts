@@ -78,7 +78,10 @@ export function adminDeviceRoutes(app: FastifyInstance, deps: { db: Db; cfg: Api
         .update(devices)
         .set({ revokedAt: device.revokedAt ?? now, revokedReason: 'admin', ...(wipe ? { wipeRequestedAt: now } : {}) })
         .where(eq(devices.id, id));
-      await tx.update(refreshSessions).set({ revokedAt: now }).where(and(eq(refreshSessions.deviceId, id), isNull(refreshSessions.revokedAt)));
+      await tx
+        .update(refreshSessions)
+        .set({ revokedAt: now, revokedReason: 'device_revoked' })
+        .where(and(eq(refreshSessions.deviceId, id), isNull(refreshSessions.revokedAt)));
       const wiping = wipe || device.wipeRequested;
       await writeAudit(tx, {
         companyId: claims.company_id,

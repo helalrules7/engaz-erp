@@ -11,7 +11,6 @@ export interface ApiConfig {
   accessTokenTtlSeconds: number;
   refreshTokenTtlDays: number;
   authRateLimitPerMinute: number;
-  powersyncUrl: string;
   /** Master key (32 bytes hex). Each device's sync-file key is derived from it (packages/sync deriveDeviceSyncKey). */
   syncFileKeyHex: string;
   ingestLockTimeoutMs: number;
@@ -90,7 +89,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     accessTokenTtlSeconds: positiveInt('ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlDays: positiveInt('REFRESH_TOKEN_TTL_DAYS', 30),
     authRateLimitPerMinute: positiveInt('AUTH_RATE_LIMIT_PER_MINUTE', 10),
-    powersyncUrl: env.POWERSYNC_URL || 'http://localhost:8080',
     syncFileKeyHex,
     ingestLockTimeoutMs: positiveInt('INGEST_LOCK_TIMEOUT_MS', 5000),
     devRoutes,

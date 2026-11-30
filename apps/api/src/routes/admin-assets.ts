@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { cashBoxes, projects, warehouses, withTenant, type Db, type Tx } from '@engaz/db';
@@ -10,6 +10,7 @@ import type { ApiConfig } from '../config';
 import { loadDevice } from '../devices';
 import { HttpError } from '../errors';
 import { sqlState } from '../ingest/db-errors';
+import { lockCompanyOwners } from '../locks';
 import { loadUserProfile } from '../principal';
 
 /** Text without NUL: Postgres text rejects U+0000, so it must answer 400 here, not 500 there. */
@@ -96,7 +97,7 @@ export function adminAssetRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     const { deviceId } = ownerBody.parse(request.body);
     return withTenant(deps.db, claims.company_id, async (tx) => {
       // Same per-company lock as PATCH users: a concurrent role change cannot slip past the role check below.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${claims.company_id} || ':owners'))`);
+      await lockCompanyOwners(tx, claims.company_id);
       const [box] = await tx.select().from(cashBoxes).where(eq(cashBoxes.id, id)).limit(1);
       if (!box) throw new HttpError(404, 'cash_box_not_found');
       const owner = await resolveOwner(tx, deviceId, box.kind as CashBoxKind);
@@ -112,7 +113,7 @@ export function adminAssetRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     const { deviceId } = ownerBody.parse(request.body);
     return withTenant(deps.db, claims.company_id, async (tx) => {
       // Same per-company lock as PATCH users: a concurrent role change cannot slip past the role check below.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${claims.company_id} || ':owners'))`);
+      await lockCompanyOwners(tx, claims.company_id);
       const [warehouse] = await tx.select().from(warehouses).where(eq(warehouses.id, id)).limit(1);
       if (!warehouse) throw new HttpError(404, 'warehouse_not_found');
       const owner = await resolveOwner(tx, deviceId, 'warehouse');

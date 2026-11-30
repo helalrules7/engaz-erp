@@ -30,7 +30,6 @@ export const testConfig: ApiConfig = {
   accessTokenTtlSeconds: 900,
   refreshTokenTtlDays: 30,
   authRateLimitPerMinute: 10_000,
-  powersyncUrl: 'http://localhost:8080',
   syncFileKeyHex: '11'.repeat(32),
   ingestLockTimeoutMs: 5000,
   devRoutes: { secret: TEST_DEV_SECRET },
