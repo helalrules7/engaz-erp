@@ -360,5 +360,6 @@ export const en: Record<MessageKey, string> = {
   'command.none': 'No command by that name',
   // stale device (M1b Task 19)
   'stale.title': 'This device has not synced for a while',
+  'stale.bodyNoCount': 'Last sync {when}. Some work may be waiting to upload. Connect the device to the internet, or export a sync file and send it to the accountant. Your work is kept on this device.',
   'stale.body': 'Last sync {when}. {count} documents are waiting to upload. Connect the device to the internet, or export a sync file and send it to the accountant. Your work is kept on this device.',
 };
