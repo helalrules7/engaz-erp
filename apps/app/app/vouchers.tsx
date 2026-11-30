@@ -2,8 +2,10 @@ import { usePowerSync, useQuery } from '@powersync/react';
 import {
   createDraftVoucher,
   finalizeVoucher,
+  updateDraftVoucher,
   getLocalPrincipal,
   InvalidVoucherError,
+  NotDraftError,
   MY_CASH_BOXES_SQL,
   PeriodClosedError,
   PermissionDeniedError,
@@ -21,6 +23,8 @@ import { errorText } from '../src/app-state';
 import { useI18n } from '../src/i18n/I18nProvider';
 import { t as tr } from '../src/i18n/runtime';
 import { createSingleFlight } from '../src/state/single-flight';
+import { denialKey } from '../src/vouchers/denial';
+import { postVoucher, type PendingDraft, type PostDeps } from '../src/vouchers/post';
 import { amountPreview } from '../src/vouchers/preview';
 import { voucherProject, voucherProjectChoices, type VoucherProjectChoices } from '../src/vouchers/project';
 
@@ -38,7 +42,7 @@ const STATUS: Record<string, { label: MessageKey; tone: StatusTone }> = {
 
 function voucherErrorText(cause: unknown): string {
   if (cause instanceof PeriodClosedError) return tr('vouchers.periodClosed');
-  if (cause instanceof PermissionDeniedError) return tr('vouchers.denied', { reason: cause.reason });
+  if (cause instanceof PermissionDeniedError) return tr('vouchers.denied', { reason: tr(denialKey(cause.reason)) });
   if (cause instanceof InvalidVoucherError) return tr('vouchers.invalid');
   return errorText(cause);
 }
@@ -56,6 +60,8 @@ export default function VouchersScreen() {
   const [message, setMessage] = useState<{ tone: 'info' | 'danger'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const flight = useRef(createSingleFlight()).current;
+  /** A draft that was saved but not posted: the next tap finalizes it instead of creating another (review I1). */
+  const pendingDraft = useRef<PendingDraft | null>(null);
   // The default project: an engineer's first project, "no project" for the other writers. Task 17 replaces this line with the top filter's project.
   const filterProjectId: string | null = null;
 
@@ -78,24 +84,43 @@ export default function VouchersScreen() {
 
   /** One post at a time: a double tap creates and finalizes one voucher, not two. */
   async function post(): Promise<void> {
-    if (!box || target === null) return;
+    if (!box || target === null || principal === null) return;
     await flight(async () => {
       setBusy(true);
       setMessage(null);
       try {
         const memoText = memo.trim();
-        const id = await createDraftVoucher(db, {
+        const form = {
           docDate: cairoToday(),
           amount: amount.trim(),
           cashBoxId: box.id,
           expenseAccount: EXPENSE_ACCOUNT,
           projectId: target.projectId,
           memo: memoText === '' ? null : memoText,
-        });
-        const number = await finalizeVoucher(db, id);
-        setMessage({ tone: 'info', text: t('vouchers.posted', { number }) });
-        setAmount('');
-        setMemo('');
+        };
+        const deps: PostDeps = {
+          companyId: principal.companyId,
+          isPeriodClosed: async (companyId, year, month) => {
+            const rows = await db.getAll<{ status: string }>('SELECT status FROM periods WHERE company_id = ? AND year = ? AND month = ?', [companyId, year, month]);
+            return rows[0]?.status === 'closed';
+          },
+          createDraft: (input) => createDraftVoucher(db, input),
+          updateDraft: (id, input) => updateDraftVoucher(db, id, input),
+          finalize: (id) => finalizeVoucher(db, id),
+          isGone: (cause) => cause instanceof NotDraftError,
+          isPeriodClosedError: (cause) => cause instanceof PeriodClosedError,
+        };
+        const outcome = await postVoucher(deps, form, pendingDraft.current);
+        pendingDraft.current = outcome.pending;
+        if (outcome.status === 'posted') {
+          setMessage({ tone: 'info', text: t('vouchers.posted', { number: outcome.number }) });
+          setAmount('');
+          setMemo('');
+        } else {
+          const reason = outcome.status === 'period_closed' ? tr('vouchers.periodClosed') : voucherErrorText(outcome.cause);
+          const keptDraft = outcome.pending !== null;
+          setMessage({ tone: 'danger', text: keptDraft ? t('vouchers.draftKept', { reason }) : reason });
+        }
       } catch (cause) {
         setMessage({ tone: 'danger', text: voucherErrorText(cause) });
       } finally {
@@ -162,7 +187,7 @@ export default function VouchersScreen() {
           return (
             <Row key={voucher.id} justify="space-between" wrap style={{ paddingVertical: 6 }}>
               <Column gap={2} style={{ flexShrink: 1 }}>
-                {voucher.doc_number ? <Num weight={600}>{voucher.doc_number}</Num> : <AppText weight={600}>{t('status.draft')}</AppText>}
+                {voucher.doc_number ? <Num weight={600}>{voucher.doc_number}</Num> : <AppText weight={600}>{t(status.label)}</AppText>}
                 <AppText variant="small" tone="muted">
                   {formatDate(voucher.doc_date)}
                   {voucher.memo ? ` · ${voucher.memo}` : ''}

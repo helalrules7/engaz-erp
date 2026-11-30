@@ -218,6 +218,12 @@ export const ar = {
   'status.posted': 'مترحّل',
   'status.quarantined': 'محجوز',
   'status.discarded': 'ملغي',
+  'vouchers.draftKept': 'السند اتحفظ مسودة ومااترحّلش: {reason}',
+  'vouchers.denial.forbidden': 'دورك مايسمحش بسندات الصرف',
+  'vouchers.denial.out_of_scope': 'المشروع ده مش من مشروعاتك',
+  'vouchers.denial.not_owner': 'الخزنة دي مش بتاعة الجهاز ده',
+  'vouchers.denial.unknown_cash_box': 'الخزنة دي مش موجودة على الجهاز ده',
+  'vouchers.denial.unknown': 'السبب مش معروف',
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof ar;

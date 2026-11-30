@@ -216,4 +216,10 @@ export const en: Record<MessageKey, string> = {
   'status.posted': 'Posted',
   'status.quarantined': 'Held',
   'status.discarded': 'Discarded',
+  'vouchers.draftKept': 'The voucher was saved as a draft but not posted: {reason}',
+  'vouchers.denial.forbidden': 'your role cannot post payment vouchers',
+  'vouchers.denial.out_of_scope': 'this project is not one of yours',
+  'vouchers.denial.not_owner': 'this cash box does not belong to this device',
+  'vouchers.denial.unknown_cash_box': 'this cash box is not on this device',
+  'vouchers.denial.unknown': 'unknown reason',
 };
