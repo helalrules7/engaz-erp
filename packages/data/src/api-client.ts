@@ -25,6 +25,12 @@ export interface LoginResponse extends SessionTokens {
   dbKeyEscrowHex: string;
 }
 
+/** Review R2: the pre-PIN wipe check; the server rotates nothing for it. */
+export interface DeviceStatusResponse {
+  revoked: boolean;
+  wipe?: boolean;
+}
+
 export interface RefreshResponse extends SessionTokens {
   user: PublicUser;
 }
@@ -145,6 +151,8 @@ export function createApiClient(baseUrl: string, options: { fetchImpl?: typeof f
       send<LoginResponse>('POST', '/api/auth/login', { identifier, password, device }),
     refresh: (refreshToken: string, deviceId: string) => send<RefreshResponse>('POST', '/api/auth/refresh', { refreshToken, deviceId }),
     logout: (refreshToken: string, deviceId: string) => send<Record<string, never>>('POST', '/api/auth/logout', { refreshToken, deviceId }),
+    deviceStatus: (refreshToken: string, deviceId: string) =>
+      send<DeviceStatusResponse>('POST', '/api/auth/device-status', { refreshToken, deviceId }),
     upload: (token: string, deviceId: string, ops: CrudOp[]) => send<IngestResult>('POST', '/api/sync/upload', { deviceId, ops }, bearer(token)),
     importSyncFile: (token: string, file: string) =>
       send<IngestResult>('POST', '/api/sync/import-file', { file }, bearer(token), IMPORT_REQUEST_TIMEOUT_MS),

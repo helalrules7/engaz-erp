@@ -302,7 +302,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * owner's revoke + wipe acts here (the A6 wipe, whenever the answer comes). Anything else waits for start() after unlock.
    */
   function wipeIfRemotelyRevoked(opened: AbstractPowerSyncDatabase): void {
-    checkRemoteWipe({ db: opened, api, apiUrl: API_URL, ...(refreshLock ? { lock: refreshLock } : {}) })
+    checkRemoteWipe({ db: opened, api, apiUrl: API_URL })
       .then(async (revoked) => {
         // Only the database that was asked about: a wipe and a new login may have replaced it meanwhile.
         if (revoked && dbRef.current === opened) await wipe('الجهاز اتلغى من الإدارة واتمسح', { discardPending: true });

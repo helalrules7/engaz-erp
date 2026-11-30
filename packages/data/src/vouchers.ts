@@ -2,6 +2,7 @@ import type { AbstractPowerSyncDatabase, Transaction } from '@powersync/common';
 import {
   counterKey,
   formatDocNumber,
+  isOpenDraftState,
   newId,
   paymentVoucherRowSchema,
   postPaymentVoucher,
@@ -85,7 +86,7 @@ async function loadCashBox(tx: Transaction, id: string): Promise<CashBoxRef | nu
 
 /** A draft, or a draft ingest held (Task 13 review I1): the server keeps both open to their own device. */
 function isOpenDraft(row: LocalVoucherRow): boolean {
-  return row.status === 'draft' || (row.status === 'quarantined' && row.held_status === 'draft');
+  return isOpenDraftState(row.status, row.held_status);
 }
 
 async function loadDraft(tx: Transaction, principal: Principal, id: string): Promise<LocalVoucherRow> {

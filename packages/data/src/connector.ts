@@ -10,6 +10,8 @@ export interface ConnectorOptions {
   fetchImpl?: typeof fetch;
   /** Called with every refusal, so the session layer can react to device_revoked (wipe) or user_disabled. */
   onApiError?: (error: ApiError) => void;
+  /** Called after each upload the server accepted, so the app can clear an upload refusal it showed (final review M9). */
+  onUploaded?: () => void;
 }
 
 export class EngazConnector implements PowerSyncBackendConnector {
@@ -39,5 +41,6 @@ export class EngazConnector implements PowerSyncBackendConnector {
     }
     await response.body?.cancel();
     await transaction.complete();
+    this.options.onUploaded?.();
   }
 }
