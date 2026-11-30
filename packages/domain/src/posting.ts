@@ -1,5 +1,5 @@
 import { journalEntryId, journalLineId } from './ids';
-import { addMoney, compareMoney, toMoney, type MoneyString } from './money';
+import { compareMoney, sumMoney, toMoney, type MoneyString } from './money';
 
 export interface JournalLine {
   id: string;
@@ -29,11 +29,13 @@ export interface PaymentVoucherForPosting {
   projectId: string | null;
 }
 
-export class UnbalancedEntryError extends Error {}
+export class UnbalancedEntryError extends Error {
+  override name = 'UnbalancedEntryError';
+}
 
 export function assertBalanced(entry: JournalEntry): void {
-  const debit = addMoney(...entry.lines.map((line) => line.debit));
-  const credit = addMoney(...entry.lines.map((line) => line.credit));
+  const debit = sumMoney(entry.lines.map((line) => line.debit));
+  const credit = sumMoney(entry.lines.map((line) => line.credit));
   if (compareMoney(debit, credit) !== 0) {
     throw new UnbalancedEntryError(`Entry ${entry.id} is unbalanced: debit ${debit} != credit ${credit}`);
   }

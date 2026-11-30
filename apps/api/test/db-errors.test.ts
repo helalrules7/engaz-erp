@@ -17,6 +17,29 @@ describe('classifyDbError', () => {
   it('treats unknown errors as transient', () => {
     expect(classifyDbError(new Error('x'))).toBeNull();
   });
+  it('maps a primary-key clash with a row this company cannot see to id_conflict', () => {
+    expect(classifyDbError({ cause: { code: '23505', constraint: 'payment_vouchers_pkey' } })).toBe('id_conflict');
+  });
+  it('keeps other unique violations as duplicate_number', () => {
+    expect(classifyDbError({ code: '23505', constraint: 'payment_vouchers_company_doc_number_uq' })).toBe('duplicate_number');
+  });
+  it('maps an RLS violation to company_mismatch', () => {
+    const rls = { code: '42501', message: 'new row violates row-level security policy for table "payment_vouchers"' };
+    expect(classifyDbError({ message: 'Failed query: insert into "payment_vouchers"', cause: rls })).toBe('company_mismatch');
+  });
+  it('treats any other 42501 as transient, so a missing GRANT answers 5xx (review M11)', () => {
+    expect(classifyDbError({ code: '42501', message: 'permission denied for table payment_vouchers' })).toBeNull();
+  });
+});
+
+describe('classifyDbError RLS matching', () => {
+  it('ignores device-supplied text in the wrapper message; only the 42501 node counts', () => {
+    const wrapped = {
+      message: 'Failed query: ... params: row-level security',
+      cause: { code: '42501', message: 'permission denied for table payment_vouchers' },
+    };
+    expect(classifyDbError(wrapped)).toBeNull();
+  });
 });
 
 describe('sanitizeForPg', () => {

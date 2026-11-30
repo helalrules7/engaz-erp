@@ -23,6 +23,9 @@ export function formatDocNumber(type: DocType, deviceCode: string, year: number,
   return `${type}-${deviceCode}-${year}-${String(seq).padStart(6, '0')}`;
 }
 
-export function counterKey(type: DocType, year: number): string {
-  return `${type}:${year}`;
+/** Counters live per device code, so a re-registered device (new code) starts its own series at 1. */
+export function counterKey(deviceCode: string, type: DocType, year: number): string {
+  if (!isDeviceCode(deviceCode)) throw new Error(`Invalid device code: ${deviceCode}`);
+  if (!Number.isInteger(year) || year < 2000 || year > 2999) throw new Error(`Invalid year: ${year}`);
+  return `${deviceCode}:${type}:${year}`;
 }

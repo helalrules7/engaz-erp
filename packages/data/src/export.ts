@@ -20,7 +20,7 @@ export async function buildSyncFile(db: AbstractPowerSyncDatabase, now: Date = n
   const device = await requireLocalDevice(db);
   const ops = await exportPendingOps(db);
   return encryptSyncFile(
-    { v: 1, companyId: device.companyId, deviceId: device.deviceId, exportedAt: now.toISOString(), ops },
+    { v: 2, companyId: device.companyId, deviceId: device.deviceId, exportedAt: now.toISOString(), ops },
     device.syncFileKeyHex,
   );
 }

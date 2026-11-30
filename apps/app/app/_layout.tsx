@@ -1,50 +1,54 @@
 import '../src/polyfills';
-import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { PowerSyncContext } from '@powersync/react';
 import { Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
-import { openDb } from '../src/db/open';
-import { startSession } from '../src/session';
+import type { ReactNode } from 'react';
+import { ActivityIndicator, View } from 'react-native';
+import { AppProvider, useApp } from '../src/app-state';
+import { ApprovalLimitsScreen } from '../src/screens/ApprovalLimitsScreen';
+import { BlockedScreen } from '../src/screens/BlockedScreen';
+import { ErrorScreen } from '../src/screens/ErrorScreen';
+import { LoginScreen } from '../src/screens/LoginScreen';
+import { PinScreen } from '../src/screens/PinScreen';
+
+function Centered({ children }: { children: ReactNode }) {
+  return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>{children}</View>;
+}
+
+function Gate() {
+  const { phase, db } = useApp();
+  switch (phase.name) {
+    case 'booting':
+      return (
+        <Centered>
+          <ActivityIndicator />
+        </Centered>
+      );
+    case 'error':
+      return <ErrorScreen message={phase.message} />;
+    case 'login':
+      return <LoginScreen message={phase.message} />;
+    case 'pin-setup':
+      return <PinScreen mode="setup" />;
+    case 'locked':
+      return <PinScreen mode="unlock" message={phase.message} />;
+    case 'limits-setup':
+      return <ApprovalLimitsScreen checkError={phase.message} />;
+    case 'blocked':
+      return <BlockedScreen message={phase.message} />;
+    case 'ready':
+      return db ? (
+        <PowerSyncContext.Provider value={db}>
+          {/* iOS 26+ (Liquid Glass) defaults to a transparent header over the content; keep the content below it. */}
+          <Stack screenOptions={{ title: 'إنجاز', headerTransparent: false }} />
+        </PowerSyncContext.Provider>
+      ) : null;
+  }
+}
 
 export default function RootLayout() {
-  const [db, setDb] = useState<AbstractPowerSyncDatabase | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    let opened: AbstractPowerSyncDatabase | undefined;
-    (async () => {
-      opened = await openDb();
-      await startSession(opened);
-      if (!cancelled) setDb(opened);
-      else await opened.disconnect().then(() => opened?.close());
-    })().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)));
-    return () => {
-      cancelled = true;
-      const toClose = opened;
-      if (toClose) void toClose.disconnect().then(() => toClose.close()).catch(() => undefined);
-    };
-  }, []);
-
-  if (error) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-        <Text>{error}</Text>
-      </View>
-    );
-  }
-  if (!db) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator />
-      </View>
-    );
-  }
   return (
-    <PowerSyncContext.Provider value={db}>
-      {/* iOS 26+ (Liquid Glass) defaults to a transparent header over the content; keep the content below it. */}
-      <Stack screenOptions={{ title: 'إنجاز', headerTransparent: false }} />
-    </PowerSyncContext.Provider>
+    <AppProvider>
+      <Gate />
+    </AppProvider>
   );
 }

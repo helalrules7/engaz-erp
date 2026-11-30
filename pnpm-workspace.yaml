@@ -3,6 +3,7 @@ packages:
   - "packages/*"
   - "tools/*"
 allowBuilds:
+  argon2: true
   better-sqlite3: true
   electron: true
   esbuild: true

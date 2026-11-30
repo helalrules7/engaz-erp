@@ -5338,10 +5338,10 @@ git push
 - Produces:
   - `type HoldAllReason = 'device_revoked' | 'user_disabled'`، و`interface IngestContext { companyId; deviceId; deviceCode; principal: Principal; holdReason: HoldAllReason | null }`.
   - `type DeviceContextResult = { kind: 'ok'; context: IngestContext } | { kind: 'not_found' } | { kind: 'revoked'; wipe: boolean } | { kind: 'user_disabled' }`.
-  - `loadIngestContext(db, companyId, deviceId, mode: 'upload' | 'import' = 'upload'): Promise<DeviceContextResult>`، و`sendDeviceRefusal(reply, result)`. في وضع `import` الجهاز الملغي من صاحب الشركة من غير مسح (`device_revoked`) أو المستخدم المتوقف (`user_disabled`) بيرجع `ok` ومعاه `holdReason`، والجهاز اللي عمل تسجيل خروج عادي (`signed_out`) بيرجع `ok` من غير `holdReason` (بيتطبق عادي) إلا لو صاحبه متوقف، والملغي بمسح بس هو اللي بيترفض (قرار أحمد، A6، C3).
+  - `loadIngestContext(db, companyId, deviceId, mode: 'upload' | 'import' = 'upload'): Promise<DeviceContextResult>`، و`sendDeviceRefusal(reply, result)`، و`sendSourceRefusal(reply, result)` لجهاز الملف. في وضع `import` الجهاز الملغي من صاحب الشركة من غير مسح (`device_revoked`) أو المستخدم المتوقف (`user_disabled`) بيرجع `ok` ومعاه `holdReason`، والجهاز اللي عمل تسجيل خروج عادي (`signed_out`) بيرجع `ok` من غير `holdReason` (بيتطبق عادي) إلا لو صاحبه متوقف، والملغي بمسح بس هو اللي بيترفض (قرار أحمد، A6، C3).
   - في `ingest.ts`: لو `ctx.holdReason` مش `null` كل عملية بتتحجز بالسبب ده وبتتسجل في `sync_quarantine`، والرد `200` (Task 13 بيخلي السند كمان يتخزن صف `quarantined`).
   - الرفع: `body.deviceId` لازم يساوي `device_id` في التوكن (`403 device_mismatch`)، والجهاز الملغي بياخد `403 { error: 'device_revoked', wipe }`، والجهاز اللي السيرفر مابقاش يعرفه `403 device_not_found`.
-  - الاستيراد: صلاحية `sync.import` (owner وaccountant وtreasurer، `403 forbidden` لغيرهم، A13)، والعمليات بتتنسب لجهاز الملف وصلاحيات صاحبه.
+  - الاستيراد: صلاحية `sync.import` (owner وaccountant وtreasurer، `403 forbidden` لغيرهم، A13)، والعمليات بتتنسب لجهاز الملف وصلاحيات صاحبه. رفض جهاز الملف ليه أكواده هو، عشان تطبيق اللي بيستورد مايفهمهوش رفض لجهازه (مراجعة I1): `403 source_device_revoked` (من غير `wipe`) و`403 source_device_not_found` و`403 source_user_missing`. أكواد جهاز اللي بيستورد نفسه زي ما هي: `device_revoked {wipe}` و`device_mismatch` و`device_not_found` و`user_disabled`.
   - `loadActiveDevice` اتشالت.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
@@ -5657,7 +5657,7 @@ import { can } from '@engaz/domain';
 import { decryptSyncFile, deriveDeviceSyncKey, readSyncFileHeader, type SyncFileHeader, type SyncFilePayload } from '@engaz/sync';
 import { requireAuth } from '../auth/guard';
 import type { ApiConfig } from '../config';
-import { loadIngestContext, sendDeviceRefusal } from '../ingest/context';
+import { loadIngestContext, sendDeviceRefusal, sendSourceRefusal } from '../ingest/context';
 import { ingestOps } from '../ingest/ingest';
 
 const bodySchema = z.object({ file: z.string().min(1) });
@@ -5686,7 +5686,7 @@ export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     // The ops belong to the device that made the file, with its user's permissions (A13). A revoked-without-wipe
     // device or a disabled user still gets its file stored, every op held; a signed-out device is applied normally (A6, A7).
     const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId, 'import');
-    if (author.kind !== 'ok') return sendDeviceRefusal(reply, author);
+    if (author.kind !== 'ok') return sendSourceRefusal(reply, author);
     return ingestOps(deps.db, author.context, payload.ops);
   });
 }
@@ -9185,7 +9185,7 @@ git push
 - Produces:
   - `DEV_USER_EMAILS` (7 مستخدمين: مستخدم لكل دور + مهندس تاني).
   - `pnpm --filter @engaz/api seed:dev`: الشركة، والمستخدمين بباسورد `DEV_SEED_PASSWORD` ومن غير حد خاص، والمشروعين `P1` و`P2`، والفترات (أكتوبر مقفول، نوفمبر وديسمبر مفتوحين). بيرجّع حدود الاعتماد لـ "مش متظبطة" في كل تشغيل، عشان شاشة أول تشغيل بتاعة صاحب الشركة تتجرب (A10، Task 20). بيتعاد من غير مشاكل.
-  - `pnpm --filter @engaz/spike converge`: 34 فحص، منها نطاق كل دور وهوية الجهاز والإلغاء. كل نداء للـ API بياخد توكن من `client.tokens.getAccessToken()` (أو دخول جديد لصاحب الشركة)، مش من توكن أول دخول (المراجعة M14).
+  - `pnpm --filter @engaz/spike converge`: 36 فحص، منها نطاق كل دور وهوية الجهاز والإلغاء، وملف جهاز ملغي من غير مسح (محجوز) وملف جهاز عمل خروج (بيتطبق). كل نداء للـ API بياخد توكن من `client.tokens.getAccessToken()` (أو دخول جديد لصاحب الشركة)، مش من توكن أول دخول (المراجعة M14).
 
 - [ ] **Step 1: مستخدمين التطوير**
 
@@ -9716,7 +9716,7 @@ pnpm --filter @engaz/api seed:dev
 pnpm --filter @engaz/api dev   # in the background
 pnpm --filter @engaz/spike converge
 ```
-Expected: جدول فيه 34 صف كلهم `pass: true`، وآخر سطر `34/34 PASS`، والـ exit code 0. اقفل الـ API بعدها.
+Expected: جدول فيه 36 صف كلهم `pass: true`، وآخر سطر `36/36 PASS`، والـ exit code 0. اقفل الـ API بعدها.
 
 - [ ] **Step 5: شغّل كل حاجة من الجذر**
 
@@ -11218,7 +11218,7 @@ git push
 1. **الاختبارات:** `pnpm test` من الجذر أخضر، و`pnpm typecheck` نضيف في كل المشاريع.
 2. **كل دور بيدخل:** مستخدم من كل دور من الستة بيدخل بالباسورد (اختبارات `auth.test.ts` و`admin.test.ts`)، والدخول offline بالـ PIN شغال على الويب (Playwright headless) وعلى Android (`engaz-test` headless). الـ PIN بيتقفل بعد 5 محاولات (`pin.test.ts`)، ومن غير ما يمسح حاجة: على الويب الدخول بالباسورد بيرجّع مفتاح الـ escrow وبيفتح نفس الداتابيز (Playwright، A5).
 3. **المزامنة حسب الصلاحيات:** `apps/api/test/streams.test.ts` على صورة PowerSync `1.29.1` الحقيقية بيثبت إن كل دور بياخد الصفوف اللي من حقه بس، ومن غير أي صف من شركة تانية، وإن السندات اللي الجهاز كتبها بتفضل عليه، وإن تعطيل مستخدم أو إضافة مشروع لمهندس أو حدود الاعتماد الجديدة بتوصل للجهاز من غير توكن جديد.
-4. **converge حسب الدور:** `pnpm --filter @engaz/spike converge` محلي بيطلّع `34/34 PASS` وexit 0: نطاق كل دور، ورفض رفع باسم جهاز تاني، ورفض ملف متزوّر بمفتاح جهاز تاني، ورفض استيراد من غير `sync.import`، وحجز سند المراجع `forbidden`، ومفيش فجوات ولا تكرار، والفترة اللي اتقفلت بعد آخر مزامنة للجهاز محجوزة ومارجعتش، وإعادة الرفع من غير حجز غلط، والجهاز الملغي بياخد `device_revoked wipe=true`.
+4. **converge حسب الدور:** `pnpm --filter @engaz/spike converge` محلي بيطلّع `36/36 PASS` وexit 0: نطاق كل دور، ورفض رفع باسم جهاز تاني، ورفض ملف متزوّر بمفتاح جهاز تاني، ورفض استيراد من غير `sync.import`، وحجز سند المراجع `forbidden`، ومفيش فجوات ولا تكرار، والفترة اللي اتقفلت بعد آخر مزامنة للجهاز محجوزة ومارجعتش، وإعادة الرفع من غير حجز غلط، والجهاز الملغي بياخد `device_revoked wipe=true`، وملف الجهاز الملغي من غير مسح بيتخزن وكل عملياته محجوزة `device_revoked`، وملف الجهاز اللي عمل خروج بيتطبق ويترحّل.
 5. **الإلغاء والمسح عن بعد:** صاحب الشركة بيلغي جهاز بمسح، والجهاز أول ما يتصل بيمسح بياناته ومفتاحه ويرجع لشاشة الدخول (فحص الويب في Task 20). ملف من جهاز اتلغى من غير مسح أو مستخدمه اتوقف بيتخزن محجوز بـ `200`، وملف جهاز اتسجل خروجه عادي بيتطبق عادي (قرار أحمد) (`sync-import.test.ts`، `ingest.test.ts`).
 6. **الشغل المحلي مابيضيعش:** `wipeLocalData` بترفض والطابور مش فاضي (`auth.test.ts` في `packages/data`)، والتطبيق مابيمسحش غير بعد تصدير وموافقة صريحة، ومستخدم تاني مايقدرش يمسح شغل معلّق بالدخول على الجهاز (Playwright)، وتغيير `API_URL` بيوقف على شاشة تصدير بدل المسح.
 7. **حدود الاعتماد (A10):** مفيش أرقام ثابتة في الكود. الحد الفعلي `0.00` لكل غير صاحب الشركة لحد ما يحفظ الحدود، وبعدها حد الدور وحد المستخدم الخاص بيكسب، والمراجع مابيعتمدش، و`PUT` الناقص بيترفض، وغير صاحب الشركة بياخد 403 (`roles.test.ts`، `admin.test.ts`)، وشاشة أول تشغيل إجبارية لصاحب الشركة (Playwright).

@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { addMoney } from './money';
+import { sumMoney, toMoney } from './money';
 import { assertBalanced, postPaymentVoucher, UnbalancedEntryError, type JournalEntry } from './posting';
 
 const pv = {
@@ -38,8 +38,8 @@ describe('postPaymentVoucher', () => {
         const digits = String(piastres).padStart(3, '0');
         const amount = `${digits.slice(0, -2)}.${digits.slice(-2)}`;
         const entry = postPaymentVoucher({ ...pv, amount });
-        expect(addMoney(...entry.lines.map((line) => line.debit))).toBe(addMoney(amount));
-        expect(addMoney(...entry.lines.map((line) => line.credit))).toBe(addMoney(amount));
+        expect(sumMoney(entry.lines.map((line) => line.debit))).toBe(toMoney(amount));
+        expect(sumMoney(entry.lines.map((line) => line.credit))).toBe(toMoney(amount));
       }),
     );
   });

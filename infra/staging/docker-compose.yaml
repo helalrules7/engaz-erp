@@ -65,12 +65,15 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: staging
+      API_HOST: 0.0.0.0
       API_PORT: "3000"
+      # The host's reverse proxy reaches this container from the Docker bridge (a private address). It must pass the
+      # real client IP (details in the local SERVER.md); that host-side setup is M1c (review I6).
+      TRUST_PROXY: "uniquelocal"
       DATABASE_URL: postgres://${PG_USER:?PG_USER must be set in infra/staging/.env}:${PG_PASSWORD:?PG_PASSWORD must be set in infra/staging/.env}@pg-db:5432/${PG_DB:?PG_DB must be set in infra/staging/.env}
       PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL:?PS_JWT_SECRET_B64URL must be set in infra/staging/.env}
       JWT_AUDIENCE: engaz-dev
       SYNC_FILE_KEY_HEX: ${SYNC_FILE_KEY_HEX:?SYNC_FILE_KEY_HEX must be set in infra/staging/.env}
-      DEV_ROUTES_SECRET: ${DEV_ROUTES_SECRET:?DEV_ROUTES_SECRET must be set in infra/staging/.env}
     ports:
       - "127.0.0.1:3110:3000"
 

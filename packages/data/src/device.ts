@@ -1,4 +1,4 @@
-import type { AbstractPowerSyncDatabase } from '@powersync/common';
+import type { AbstractPowerSyncDatabase, Transaction } from '@powersync/common';
 import { newId } from '@engaz/domain';
 
 export interface LocalDevice {
@@ -17,14 +17,16 @@ interface LocalDeviceRow {
   sync_file_key_hex: string;
 }
 
+export async function writeLocalDevice(tx: Transaction, device: LocalDevice): Promise<void> {
+  await tx.execute('DELETE FROM local_device');
+  await tx.execute(
+    'INSERT INTO local_device (id, device_id, device_code, company_id, user_id, sync_file_key_hex) VALUES (?, ?, ?, ?, ?, ?)',
+    [newId(), device.deviceId, device.deviceCode, device.companyId, device.userId, device.syncFileKeyHex],
+  );
+}
+
 export async function saveLocalDevice(db: AbstractPowerSyncDatabase, device: LocalDevice): Promise<void> {
-  await db.writeTransaction(async (tx) => {
-    await tx.execute('DELETE FROM local_device');
-    await tx.execute(
-      'INSERT INTO local_device (id, device_id, device_code, company_id, user_id, sync_file_key_hex) VALUES (?, ?, ?, ?, ?, ?)',
-      [newId(), device.deviceId, device.deviceCode, device.companyId, device.userId, device.syncFileKeyHex],
-    );
-  });
+  await db.writeTransaction((tx) => writeLocalDevice(tx, device));
 }
 
 export async function getLocalDevice(db: AbstractPowerSyncDatabase): Promise<LocalDevice | null> {
