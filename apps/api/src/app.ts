@@ -19,7 +19,8 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): Fa
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 25 * 1024 * 1024, trustProxy: deps.cfg.trustProxy });
   // Fastify parses text/plain by default; this API only speaks JSON, so answer 415.
   app.removeContentTypeParser('text/plain');
-  void app.register(cors, { origin: true });
+  // @fastify/cors allows only GET, HEAD and POST by default; the admin routes also use PUT and PATCH from the web app.
+  void app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH'] });
   void app.register(rateLimit, { global: false, errorResponseBuilder: () => new HttpError(429, 'rate_limited') });
   app.setErrorHandler((error, request, reply) => {
     // 55P03 lock_not_available: ingest lock_timeout hit, transient; the device retries.

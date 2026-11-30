@@ -55,6 +55,22 @@ describe('admin guard', () => {
       expect(response.json()).toEqual({ error: 'forbidden' });
     }
   });
+
+  it('lets the web app send PUT and PATCH: the CORS preflight allows them (Task 20)', async () => {
+    for (const [method, url] of [
+      ['PUT', '/api/admin/approval-limits'],
+      ['PUT', `/api/admin/cash-boxes/${newId()}/owner`],
+      ['PATCH', `/api/admin/users/${seeded.users.auditor}`],
+    ] as const) {
+      const response = await env.app.inject({
+        method: 'OPTIONS',
+        url,
+        headers: { origin: 'http://localhost:8081', 'access-control-request-method': method, 'access-control-request-headers': 'authorization,content-type' },
+      });
+      expect(response.statusCode, `${method} ${url}`).toBe(204);
+      expect(String(response.headers['access-control-allow-methods']).split(',').map((name) => name.trim()), `${method} ${url}`).toContain(method);
+    }
+  });
 });
 
 describe('users', () => {
