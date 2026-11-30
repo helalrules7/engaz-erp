@@ -11,6 +11,7 @@ import { MobileHeader } from './MobileHeader';
 import { ShellProvider } from './ShellContext';
 import { StaleGate } from '../stale/StaleGate';
 import { Sidebar } from './Sidebar';
+import { SyncBlockBanner } from './SyncBlockBanner';
 import { TopBar } from './TopBar';
 
 /**
@@ -51,7 +52,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     ? { gap: 12, paddingBottom: 24 }
     : { gap: 12, paddingHorizontal: layout.pagePadding + side, paddingBottom: layout.mobileContentBottom + insets.bottom + 24 };
   // The content keeps one place in the tree in both layouts; crossing 900 px swaps only the chrome around it, so the
-  // open screen is not remounted and keeps what was typed in it.
+  // open screen is not remounted and keeps what was typed in it. The paused-sync banner (final review C1) sits at the
+  // top of that content on every screen, never over the navigation. It keeps its own place (rendering nothing while
+  // sync runs), so showing or clearing it never remounts the open screen.
   return (
     <ShellProvider who={who}>
       <PaletteHost />
@@ -59,7 +62,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         {desktop ? <Sidebar /> : null}
         <View style={{ flex: 1, minWidth: 0, gap: desktop ? 12 : 0 }}>
           {desktop ? <TopBar /> : <MobileHeader />}
-          <ScrollView contentContainerStyle={content}><StaleGate>{children}</StaleGate></ScrollView>
+          <ScrollView contentContainerStyle={content}>
+            <SyncBlockBanner />
+            <StaleGate>{children}</StaleGate>
+          </ScrollView>
         </View>
         {desktop ? null : <BottomTabs />}
       </View>
