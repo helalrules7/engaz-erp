@@ -16,3 +16,6 @@ apps/app/ios/
 apps/app/android/
 *.mp4
 apps/app/public/@powersync/
+
+# Agent worktrees made by the Claude Code harness (local only)
+.claude/worktrees/
