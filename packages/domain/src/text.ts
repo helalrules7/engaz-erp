@@ -5,7 +5,7 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
  * Without it, jsonb rejects the `\udXXX` escape that JSON.stringify keeps (22P02).
  */
 export function toWellFormedText(value: string): string {
-  return value.replace(LONE_SURROGATE, '�');
+  return value.replace(LONE_SURROGATE, '\uFFFD');
 }
 
 export function hasNul(value: string): boolean {

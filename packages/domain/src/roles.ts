@@ -28,13 +28,14 @@ export type Permission =
   | 'sync.import' // import a sync file made by another device (A13)
   | 'users.manage'
   | 'devices.manage'
+  | 'devices.read' // device health: last contact and the 7-day flag (spec 5.12: the user and the accountant are told)
   | 'assets.manage' // projects, cash boxes, warehouses and their owner devices
-  | 'settings.manage' // company settings, starting with the role approval limits (A10)
+  | 'settings.manage' // company settings: the role approval limits (A10) and the company name and logo (M1b)
   | 'audit.read';
 
 const PERMISSIONS: Record<Role, readonly Permission[]> = {
-  owner: ['pv.write', 'sync.import', 'users.manage', 'devices.manage', 'assets.manage', 'settings.manage', 'audit.read'],
-  accountant: ['pv.write', 'sync.import', 'audit.read'],
+  owner: ['pv.write', 'sync.import', 'users.manage', 'devices.manage', 'devices.read', 'assets.manage', 'settings.manage', 'audit.read'],
+  accountant: ['pv.write', 'sync.import', 'devices.read', 'audit.read'],
   treasurer: ['pv.write', 'sync.import'],
   storekeeper: [],
   engineer: ['pv.write'],
