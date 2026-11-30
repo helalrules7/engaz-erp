@@ -60,6 +60,22 @@ export interface ApprovalLimitsResponse {
   limits: RoleApprovalLimits | null;
 }
 
+/** Decisions D12, D13: what the owner saves; the device reads it back from the synced company row. All three keys are required: the API reads a missing key as "clear". */
+export interface CompanyIdentityInput {
+  name: string;
+  nameEn: string | null;
+  logoDataUrl: string | null;
+}
+
+/** Spec 5.12: one active device as the owner and the accountant see it. */
+export interface DeviceHealth {
+  code: string;
+  kind: string;
+  displayName: string;
+  lastSeenAt: string | null;
+  stale: boolean;
+}
+
 export class ApiError extends Error {
   override name = 'ApiError';
 
@@ -165,6 +181,9 @@ export function createApiClient(baseUrl: string, options: { fetchImpl?: typeof f
       send<{ id: string; ownerDeviceId: string; ownerUserId: string }>('PUT', `/api/admin/cash-boxes/${cashBoxId}/owner`, { deviceId }, bearer(token)),
     getApprovalLimits: (token: string) => send<ApprovalLimitsResponse>('GET', '/api/admin/approval-limits', undefined, bearer(token)),
     setApprovalLimits: (token: string, limits: RoleApprovalLimits) => send<ApprovalLimitsResponse>('PUT', '/api/admin/approval-limits', limits, bearer(token)),
+    setCompanyIdentity: (token: string, identity: CompanyIdentityInput) =>
+      send<CompanyIdentityInput>('PUT', '/api/admin/company', identity, bearer(token)),
+    deviceHealth: (token: string) => send<{ devices: DeviceHealth[] }>('GET', '/api/devices/health', undefined, bearer(token)),
   };
 }
 
