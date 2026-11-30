@@ -15,6 +15,12 @@ describe('wipe rules', () => {
     expect(covers({ discardPending: true }, { discardPending: true, expectedPending: 3 })).toBe(true);
   });
 
+  it('documents that covers ignores unreadable: a running wipe that keeps work covers a later confirmed-unreadable wipe', () => {
+    const unreadable = { discardPending: false, unreadable: true };
+    expect(covers({ discardPending: false }, unreadable)).toBe(true);
+    expect(covers({ discardPending: true }, unreadable)).toBe(true);
+  });
+
   it('drops the key after a failed wipe only for the owner revoke + wipe or a confirmed unreadable wipe (final review M1)', () => {
     expect(failsOpen({ discardPending: true })).toBe(true);
     expect(failsOpen({ discardPending: false, unreadable: true })).toBe(true);
@@ -61,5 +67,15 @@ describe('forget the data after a failed wipe (review m6, owner round 2)', () =>
     };
     expect(await forgetAfterFailedWipe(counts(null), yes)).toBeNull();
     expect(asked).toBe(0);
+  });
+
+  it('is void when the queue becomes unreadable after the yes', async () => {
+    let asked = 0;
+    const yes = async () => {
+      asked += 1;
+      return true;
+    };
+    expect(await forgetAfterFailedWipe(counts(0, null), yes)).toBeNull();
+    expect(asked).toBe(1);
   });
 });

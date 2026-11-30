@@ -31,6 +31,7 @@ import { clearForWipe, countPending } from './clear-for-wipe';
 import { needsApprovalLimits } from './limits';
 import { errorText, syncBlockText } from './messages';
 import { LocalWorkKeptError, type AppState, type Phase } from './types';
+import { isUploadRefusal } from './upload-refusal';
 import { covers, failsOpen, forgetAfterFailedWipe, type WipeClearance } from './wipe-rules';
 
 const AppContext = createContext<AppState | null>(null);
@@ -62,6 +63,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** Native A5: the PIN locked out, so the password login asks for a new PIN instead of keeping the forgotten one. */
   const pinLockedOut = useRef(false);
   const booted = useRef(false);
+  /** retryBoot is single-flight: a second press while it runs does nothing. */
+  const retrying = useRef(false);
 
   async function openWith(key: string): Promise<AbstractPowerSyncDatabase> {
     const opened = await openDb(key, await keyVault.dbFilename());
@@ -200,11 +203,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       onApiError: (error) => {
         if (current !== generation.current) return;
-        // Final review M9: a 4xx the token manager does not handle (device_mismatch, a body the server refuses) never
-        // heals by retrying. The lamp shows it until an upload goes through. Review m7: 401 (an access token the clock
-        // skew or the expiry spoiled), 408 and 429 pass by themselves, so they never tell the user to export a file.
-        const transient = error.status === 401 || error.status === 408 || error.status === 429;
-        if (!manager.handleApiError(error) && error.status >= 400 && error.status < 500 && !transient) setUploadRefused(error.code);
+        // Final review M9 + m7: the lamp shows a refusal that never heals by retrying, until an upload goes through.
+        const handled = manager.handleApiError(error);
+        if (isUploadRefusal(error.status, handled)) setUploadRefused(error.code);
       },
       onUploaded: () => {
         if (current === generation.current) setUploadRefused(null);
@@ -251,6 +252,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return done;
   }
 
+  /** wipeLocalData disconnected sync before it failed; reconnect so queued work uploads. No-op while sync is paused (connectorRef null). */
+  function reconnect(opened: AbstractPowerSyncDatabase): void {
+    const connector = connectorRef.current;
+    if (connector) opened.connect(connector).catch(() => undefined);
+  }
+
+  /** Drops everything the replaced session left (not the database key): its token manager, connector, banners and callbacks. */
+  function resetSession(): void {
+    generation.current += 1;
+    connectorRef.current = null;
+    dbRef.current = null;
+    setDb(null);
+    setTokens(null);
+    setSyncBlock(null);
+    setUploadRefused(null);
+  }
+
   async function runWipe(message: string, clearance: WipeClearance): Promise<void> {
     const current = dbRef.current;
     if (current) {
@@ -260,8 +278,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (cause instanceof PendingWorkError) {
           // Local work is never lost: the wipe stops and the key stays. A late refusal leaves sync disconnected, so
           // reconnect: the new op uploads, or the user exports it from the message this error shows.
-          const connector = connectorRef.current;
-          if (connector) current.connect(connector).catch(() => undefined);
+          reconnect(current);
           throw cause;
         }
         // Final review M1: only A6, or a confirmed wipe of unreadable data, goes on and drops the key after a failure.
@@ -273,19 +290,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
             () => countPending(current),
             () => ask(t('state.forgetTitle'), t('state.forgetBody', { reason: errorText(cause) }), t('state.forgetConfirm')),
           );
-          if (!forget || !failsOpen(forget)) throw cause;
+          if (!forget || !failsOpen(forget)) {
+            // The key stays, and so does the work wipeLocalData disconnected: same reconnect as above.
+            reconnect(current);
+            throw cause;
+          }
         }
       }
       setPhase({ name: 'booting' });
       await current.close().catch(() => undefined);
     }
-    generation.current += 1;
-    connectorRef.current = null;
-    dbRef.current = null;
-    setDb(null);
-    setTokens(null);
-    setSyncBlock(null);
-    setUploadRefused(null);
+    resetSession();
     pendingKey.current = null;
     lastLogin.current = null;
     pinLockedOut.current = false;
@@ -377,7 +392,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const expected = generation.current;
     if (keyVault.pinUnlocksKey) {
       const result = await keyVault.unlockWithPin(pin);
-      if (generation.current !== expected) return;
+      if (generation.current !== expected || wiping.current) return;
       if (!result.ok) {
         if (result.locked) {
           // A5 + C2 on the web: only the PIN copy goes. The escrow copy stays, so a password login reopens the same database.
@@ -395,7 +410,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const opened = dbRef.current;
     if (!opened) throw new Error(t('state.dbNotOpen'));
     const check = await verifyPin(opened, pin);
-    if (generation.current !== expected || dbRef.current !== opened) return;
+    // R3: also not while a wipe runs (it bumps generation only at its end); no sync may start on a database being wiped.
+    if (generation.current !== expected || dbRef.current !== opened || wiping.current) return;
     if (check.ok) {
       await afterOpen(opened, undefined, true);
       return;
@@ -436,12 +452,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /** Final review M2: close what may be half open, then boot again. */
   async function retryBoot(): Promise<void> {
-    const current = dbRef.current;
-    dbRef.current = null;
-    setDb(null);
-    await current?.close().catch(() => undefined);
-    setPhase({ name: 'booting' });
-    await boot();
+    if (retrying.current) return;
+    retrying.current = true;
+    try {
+      const current = dbRef.current;
+      resetSession();
+      setPhase({ name: 'booting' });
+      await current?.close().catch(() => undefined);
+      await boot();
+    } finally {
+      retrying.current = false;
+    }
   }
 
   useEffect(() => {
