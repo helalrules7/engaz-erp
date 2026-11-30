@@ -168,7 +168,14 @@ export default function SettingsScreen() {
           <AppText variant="small" tone="muted">
             {t('settings.logoHint')}
           </AppText>
-          <Clay variant="primary" label={t('settings.saveCompany')} busy={busy} disabled={name.trim().length < 2} onPress={() => void run(saveCompany)} />
+          {/* Final review m1: a save sends all three fields, so it waits for the synced company row; saving before it
+              arrived would clear the stored English name and logo. */}
+          {loadedCompany ? null : (
+            <AppText variant="small" tone="muted">
+              {t('common.loading')}
+            </AppText>
+          )}
+          <Clay variant="primary" label={t('settings.saveCompany')} busy={busy} disabled={!loadedCompany || name.trim().length < 2} onPress={() => void run(saveCompany)} />
         </Solid>
       ) : null}
     </Column>
