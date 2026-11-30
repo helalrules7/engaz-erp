@@ -390,6 +390,21 @@ describe('api client', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(await refresh).toBeInstanceOf(RequestTimeoutError);
   });
+
+  it('gives a sync-file import 120 seconds, since a large file takes longer than the default', async () => {
+    vi.useFakeTimers();
+    const api = createApiClient('http://api.test', { fetchImpl: () => new Promise<Response>(() => undefined) });
+    let settled: unknown = 'pending';
+    const imported = api.importSyncFile('t', 'file').then(
+      () => 'resolved',
+      (caught: unknown) => caught,
+    );
+    void imported.then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(settled).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await imported).toMatchObject({ name: 'RequestTimeoutError', timeoutMs: 120_000 });
+  });
 });
 
 describe('connector', () => {

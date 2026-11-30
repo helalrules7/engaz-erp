@@ -54,14 +54,6 @@ export interface ApprovalLimitsResponse {
   limits: RoleApprovalLimits | null;
 }
 
-/** @deprecated M0 registration shape; removed in Task 20. */
-export interface DeviceRegistration {
-  deviceId: string;
-  code: string;
-  companyId: string;
-  syncFileKeyHex: string;
-}
-
 export class ApiError extends Error {
   override name = 'ApiError';
 
@@ -104,9 +96,12 @@ export class RequestTimeoutError extends Error {
 /** Long enough for a slow mobile link; short enough that a hung refresh cannot hold the engaz-refresh lock for good. */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
+/** A sync file can carry thousands of ops (spec 5.11): its upload and ingest take far longer than a login. */
+export const IMPORT_REQUEST_TIMEOUT_MS = 120_000;
+
 type Method = 'GET' | 'POST' | 'PUT';
 
-export function createApiClient(baseUrl: string, options: { devSecret?: string | null; fetchImpl?: typeof fetch; timeoutMs?: number } = {}) {
+export function createApiClient(baseUrl: string, options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {}) {
   const fetchImpl = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
@@ -126,15 +121,15 @@ export function createApiClient(baseUrl: string, options: { devSecret?: string |
    * AbortController + setTimeout rather than AbortSignal.timeout, which React Native does not have everywhere. The race
    * settles even when a fetch implementation ignores the abort signal.
    */
-  async function send<T>(method: Method, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  async function send<T>(method: Method, path: string, body?: unknown, headers: Record<string, string> = {}, limitMs = timeoutMs): Promise<T> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        const error = new RequestTimeoutError(timeoutMs);
+        const error = new RequestTimeoutError(limitMs);
         controller.abort(error);
         reject(error);
-      }, timeoutMs);
+      }, limitMs);
     });
     try {
       return await Promise.race([request<T>(controller.signal, method, path, body, headers), timeout]);
@@ -151,7 +146,8 @@ export function createApiClient(baseUrl: string, options: { devSecret?: string |
     refresh: (refreshToken: string, deviceId: string) => send<RefreshResponse>('POST', '/api/auth/refresh', { refreshToken, deviceId }),
     logout: (refreshToken: string, deviceId: string) => send<Record<string, never>>('POST', '/api/auth/logout', { refreshToken, deviceId }),
     upload: (token: string, deviceId: string, ops: CrudOp[]) => send<IngestResult>('POST', '/api/sync/upload', { deviceId, ops }, bearer(token)),
-    importSyncFile: (token: string, file: string) => send<IngestResult>('POST', '/api/sync/import-file', { file }, bearer(token)),
+    importSyncFile: (token: string, file: string) =>
+      send<IngestResult>('POST', '/api/sync/import-file', { file }, bearer(token), IMPORT_REQUEST_TIMEOUT_MS),
     listDevices: (token: string) => send<{ devices: AdminDevice[] }>('GET', '/api/admin/devices', undefined, bearer(token)),
     revokeDevice: (token: string, deviceId: string, wipe: boolean) =>
       send<{ revoked: boolean; wipe: boolean }>('POST', `/api/admin/devices/${deviceId}/revoke`, { wipe }, bearer(token)),
@@ -161,13 +157,6 @@ export function createApiClient(baseUrl: string, options: { devSecret?: string |
       send<{ id: string; ownerDeviceId: string; ownerUserId: string }>('PUT', `/api/admin/cash-boxes/${cashBoxId}/owner`, { deviceId }, bearer(token)),
     getApprovalLimits: (token: string) => send<ApprovalLimitsResponse>('GET', '/api/admin/approval-limits', undefined, bearer(token)),
     setApprovalLimits: (token: string, limits: RoleApprovalLimits) => send<ApprovalLimitsResponse>('PUT', '/api/admin/approval-limits', limits, bearer(token)),
-    /** @deprecated M0 dev token; removed in Task 20. */
-    async devToken(userId: string, companyId: string): Promise<string> {
-      const headers: Record<string, string> = options.devSecret ? { 'x-dev-secret': options.devSecret } : {};
-      return (await send<{ token: string }>('POST', '/api/dev/token', { userId, companyId }, headers)).token;
-    },
-    /** @deprecated M0 registration; removed in Task 20. */
-    registerDevice: (token: string, kind: DeviceKind) => send<DeviceRegistration>('POST', '/api/devices/register', { kind }, bearer(token)),
   };
 }
 
