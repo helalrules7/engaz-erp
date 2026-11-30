@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { devices, refreshSessions, users, withTenant, type Db } from '@engaz/db';
+import { STALE_DEVICE_DAYS } from '@engaz/domain';
 import { writeAudit } from '../audit';
 import { requireAdmin } from '../auth/admin-guard';
 import type { ApiConfig } from '../config';
@@ -11,7 +12,7 @@ import { HttpError } from '../errors';
 const idParams = z.object({ id: z.uuid() });
 const revokeBody = z.object({ wipe: z.boolean() });
 /** Spec 5.12 / decision 17: a device silent this long is flagged for the user and the accountant (the screen is M1b). */
-const STALE_AFTER_MS = 7 * 86_400_000;
+const STALE_AFTER_MS = STALE_DEVICE_DAYS * 86_400_000;
 
 export interface AdminDevice {
   id: string;

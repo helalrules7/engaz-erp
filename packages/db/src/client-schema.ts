@@ -43,9 +43,11 @@ const journal_lines = new Table(
 
 const periods = new Table({ company_id: column.text, year: column.integer, month: column.integer, status: column.text });
 
-/** Carries the owner's role approval limits (A10), so the device checks canApproveAmount offline. */
+/** Carries the owner's role approval limits (A10), so the device checks canApproveAmount offline, and the company name and logo (M1b). */
 const companies = new Table({
   name: column.text,
+  name_en: column.text,
+  logo_data_url: column.text,
   approval_limit_accountant: column.text,
   approval_limit_treasurer: column.text,
   approval_limit_storekeeper: column.text,
