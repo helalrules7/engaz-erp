@@ -8,6 +8,7 @@ import { View } from 'react-native';
 import { Icon } from '../Icon';
 import { useI18n } from '../i18n/I18nProvider';
 import { pageTitleKey } from './nav';
+import { filterName } from './project-filter';
 import { ProjectFilter } from './ProjectFilter';
 import { useShell } from './ShellContext';
 import { SyncLamp } from './SyncLamp';
@@ -20,7 +21,6 @@ export function TopBar() {
   const pathname = usePathname();
   const role = shell.who.principal.role;
   const { data: projects } = useQuery<ProjectRow>(PROJECTS_SQL);
-  const project = projects.find((entry) => entry.id === shell.projectId);
   return (
     <Glass style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, paddingVertical: 12, paddingHorizontal: 16 }}>
       <View style={{ flexShrink: 1 }}>
@@ -28,7 +28,7 @@ export function TopBar() {
           {t(pageTitleKey(pathname, role))}
         </AppText>
         <AppText variant="small" tone="muted">
-          {formatLongDate(cairoToday(), language)} · {shell.projectId === null ? t('shell.allProjects') : (project?.name ?? t('common.dash'))}
+          {formatLongDate(cairoToday(), language)} · {filterName(t, role, shell.projectId, projects)}
         </AppText>
       </View>
       <Row gap={8} wrap>

@@ -9,14 +9,18 @@ export interface WhoAmI {
   deviceCode: string;
 }
 
-/** The signed-in user of this device (or why it could not be read, with a retry), read again when the synced user rows change (an owner's role change, A15). */
+/**
+ * The signed-in user of this device (or why it could not be read, with a retry), read again when the synced user rows
+ * or project links change (an owner's role or project change, A15).
+ */
 export function useWhoAmI(): { who: WhoAmI | null; failed: boolean; retry: () => void } {
   const db = usePowerSync();
   const [who, setWho] = useState<WhoAmI | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const { data: users } = useQuery<{ id: string; role: string; approval_limit: string | null }>('SELECT id, role, approval_limit FROM users');
-  const key = JSON.stringify(users);
+  const { data: links } = useQuery<{ user_id: string; project_id: string }>('SELECT user_id, project_id FROM user_projects ORDER BY user_id, project_id');
+  const key = JSON.stringify([users, links]);
   useEffect(() => {
     let alive = true;
     Promise.all([getLocalPrincipal(db), getSession(db), getLocalDevice(db)])

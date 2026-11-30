@@ -24,6 +24,23 @@ export interface LampState {
   detail: MessageKey | null;
 }
 
+/** The part of PowerSync's status the lamp reads (its SyncStatus). */
+export interface SyncLink {
+  connected: boolean;
+  connecting: boolean;
+  /** At least one full sync ever completed on this device; undefined while PowerSync still reads it. */
+  hasSynced: boolean | undefined;
+}
+
+/**
+ * PowerSync reports connected while a device's first full download is still running. Until that download completes
+ * the lamp says connecting, not synced, which agrees with its card ("not synced yet").
+ */
+export function lampConnection(status: SyncLink): Pick<LampInput, 'connected' | 'connecting'> {
+  const synced = status.connected && status.hasSynced === true;
+  return { connected: synced, connecting: status.connecting || (status.connected && !synced) };
+}
+
 const WITH_COUNT: Record<'offline' | 'unreachable' | 'connecting', readonly [MessageKey, MessageKey]> = {
   offline: ['lamp.offline', 'lamp.offlineCount'],
   unreachable: ['lamp.unreachable', 'lamp.unreachableCount'],

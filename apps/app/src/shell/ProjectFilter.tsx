@@ -1,32 +1,36 @@
 import { useQuery } from '@powersync/react';
 import { PROJECTS_SQL, type ProjectRow } from '@engaz/data';
-import { hasProjectScope } from '@engaz/domain';
 import { AppText, Clay, Glass, useTheme } from '@engaz/ui';
 import { useState } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Icon } from '../Icon';
 import { useI18n } from '../i18n/I18nProvider';
+import { voucherProjectChoices } from '../vouchers/project';
+import { filterName } from './project-filter';
 import { useShell } from './ShellContext';
 
-/** Spec 9.3: the project filter at the top. An engineer sees only their own projects (they are all the device has, A8). */
+/**
+ * Spec 9.3: the project filter at the top. It offers what a new voucher may take, as the filter is its default project
+ * (review I4): an engineer only their own projects (principal.projectIds, A9) and no "all projects".
+ */
 export function ProjectFilter() {
   const { t } = useI18n();
-  const { palette } = useTheme();
+  const { palette, d } = useTheme();
+  const { height } = useWindowDimensions();
   const shell = useShell();
   const { data: projects } = useQuery<ProjectRow>(PROJECTS_SQL);
   const [open, setOpen] = useState(false);
-  const current = projects.find((project) => project.id === shell.projectId);
-  // A picked project whose row has not synced yet is a dash, never "all projects" (an engineer has no such choice).
-  const name = shell.projectId === null ? t('shell.allProjects') : (current?.name ?? t('common.dash'));
+  const name = filterName(t, shell.who.principal.role, shell.projectId, projects);
+  const choices = voucherProjectChoices(shell.who.principal, projects);
   const options: { id: string | null; label: string }[] = [
-    ...(hasProjectScope(shell.who.principal.role) ? [] : [{ id: null, label: t('shell.allProjects') }]),
-    ...projects.map((project) => ({ id: project.id, label: `${project.code} · ${project.name}` })),
+    ...(choices.allowNone ? [{ id: null, label: t('shell.allProjects') }] : []),
+    ...choices.projects.map((project) => ({ id: project.id, label: `${project.code} · ${project.name}` })),
   ];
   return (
     <>
       <Clay
         label={t('shell.project', { name })}
-        accessibilityLabel={t('shell.projectFilter')}
+        accessibilityLabel={`${t('shell.projectFilter')}: ${name}`}
         icon={<Icon name="layers" size={14} color={palette.clayText} />}
         onPress={() => setOpen(true)}
       />
@@ -43,17 +47,24 @@ export function ProjectFilter() {
           <Glass style={{ alignSelf: 'center', width: '100%', maxWidth: 420, gap: 6 }}>
             <AppText variant="section">{t('shell.projectFilter')}</AppText>
             {options.length === 0 ? <AppText tone="muted">{t('shell.noProjects')}</AppText> : null}
-            {options.map((option) => (
-              <Clay
-                key={option.id ?? 'all'}
-                label={option.label}
-                selected={option.id === shell.projectId}
-                onPress={() => {
-                  shell.setProjectId(option.id);
-                  setOpen(false);
-                }}
-              />
-            ))}
+            {/* A long project list scrolls inside the card instead of running off the screen. The scroll box reaches the
+                card's sides and bottom so it does not cut the buttons' shadows. */}
+            <ScrollView
+              style={{ maxHeight: Math.round(height * 0.6), marginHorizontal: -d.cardPadding, marginBottom: -d.cardPadding }}
+              contentContainerStyle={{ gap: 6, paddingHorizontal: d.cardPadding, paddingBottom: d.cardPadding }}
+            >
+              {options.map((option) => (
+                <Clay
+                  key={option.id ?? 'all'}
+                  label={option.label}
+                  selected={option.id === shell.projectId}
+                  onPress={() => {
+                    shell.setProjectId(option.id);
+                    setOpen(false);
+                  }}
+                />
+              ))}
+            </ScrollView>
           </Glass>
         </View>
       </Modal>

@@ -87,7 +87,7 @@ export default function SyncFilesScreen() {
   }
 
   return (
-    <Column gap={12} style={{ padding: 4 }}>
+    <Column gap={12}>
       {message && message.text ? <Banner tone={message.tone} message={message.text} /> : null}
 
       <Solid style={{ gap: 10 }}>

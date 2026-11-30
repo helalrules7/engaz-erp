@@ -70,7 +70,7 @@ export default function DevicesScreen() {
   if (!isOwner) return <Redirect href="/" />;
 
   return (
-    <Column gap={12} style={{ padding: 4 }}>
+    <Column gap={12}>
       {message ? <Banner tone="warn" message={message} /> : null}
       {devices.map((device) => {
         const thisDevice = device.id === principal.deviceId;

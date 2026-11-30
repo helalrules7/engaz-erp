@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lampState, type LampInput } from './lamp';
+import { lampConnection, lampState, type LampInput } from './lamp';
 
 const base: LampInput = { connected: false, connecting: false, network: null, apiReachable: null, pendingDocuments: 0, pendingOps: 0, paused: false, uploadRefused: null };
 
@@ -29,6 +29,24 @@ describe('sync lamp (spec 9.3, decisions D10, D11)', () => {
 
   it('says connecting when the server answers but sync is not up yet', () => {
     expect(lampState({ ...base, network: true, apiReachable: true })).toMatchObject({ tone: 'offline', label: 'lamp.connecting' });
+  });
+
+  it("says connecting, not synced, during a device's first download (PowerSync is connected before it has synced)", () => {
+    expect(lampState({ ...base, ...lampConnection({ connected: true, connecting: false, hasSynced: false }) })).toMatchObject({ tone: 'offline', label: 'lamp.connecting' });
+    expect(lampState({ ...base, ...lampConnection({ connected: true, connecting: false, hasSynced: undefined }), pendingDocuments: 2 })).toMatchObject({
+      label: 'lamp.connectingCount',
+      params: { count: 2 },
+    });
+    expect(lampState({ ...base, ...lampConnection({ connected: true, connecting: false, hasSynced: true }) })).toMatchObject({ tone: 'ok', label: 'lamp.synced' });
+    expect(lampConnection({ connected: false, connecting: true, hasSynced: true })).toEqual({ connected: false, connecting: true });
+  });
+
+  it('says connecting while sync connects, before any probe has answered', () => {
+    expect(lampState({ ...base, connecting: true })).toEqual({ tone: 'offline', label: 'lamp.connecting', params: {}, detail: null });
+  });
+
+  it('falls back to offline while neither the network nor the server is known', () => {
+    expect(lampState(base)).toEqual({ tone: 'offline', label: 'lamp.offline', params: {}, detail: 'lamp.offlineDetail' });
   });
 
   it('puts a paused sync and a refused upload above everything else', () => {

@@ -1,13 +1,13 @@
-import { hasProjectScope } from '@engaz/domain';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { readPref, writePref } from '../prefs';
 import type { WhoAmI } from '../who-am-i';
+import { effectiveProjectId } from './project-filter';
 
 interface ShellState {
   who: WhoAmI;
   /**
    * The project filter at the top (spec 9.3), and the default project of a new voucher (review I4); null = all
-   * projects (and "no project" on a voucher). An engineer starts on their first project.
+   * projects (and "no project" on a voucher). An engineer is always on one of their own projects (null: they have none).
    */
   projectId: string | null;
   setProjectId(id: string | null): void;
@@ -22,17 +22,19 @@ const ShellContext = createContext<ShellState | null>(null);
 
 export function ShellProvider({ who, children }: { who: WhoAmI; children: ReactNode }) {
   const [picked, setProjectId] = useState<string | null>(null);
-  const { role, projectIds } = who.principal;
-  // An engineer never filters on "all projects" nor on a project that is no longer theirs (A9, A15): their first
-  // project stands in, also when their projects or role change while the app is open.
-  const projectId = hasProjectScope(role) && (picked === null || !projectIds.includes(picked)) ? (projectIds[0] ?? null) : picked;
+  const projectId = effectiveProjectId(who.principal, picked);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  // null until the stored fold is read: the shell then paints at the remembered width, never expanded first.
+  const [collapsed, setCollapsed] = useState<boolean | null>(null);
 
   useEffect(() => {
     readPref('sidebar')
-      .then((value) => setCollapsed(value === 'collapsed'))
-      .catch(() => undefined);
+      .then(
+        (value) => value === 'collapsed',
+        () => false,
+      )
+      // A fold the user chose before the stored one arrived wins.
+      .then((stored) => setCollapsed((current) => current ?? stored));
   }, []);
 
   const value = useMemo<ShellState>(
@@ -42,9 +44,9 @@ export function ShellProvider({ who, children }: { who: WhoAmI; children: ReactN
       setProjectId,
       paletteOpen,
       setPaletteOpen,
-      collapsed,
+      collapsed: collapsed === true,
       toggleCollapsed: () => {
-        const next = !collapsed;
+        const next = collapsed !== true;
         setCollapsed(next);
         // The fold still applies for this session if the store refuses the write.
         writePref('sidebar', next ? 'collapsed' : 'expanded').catch(() => undefined);
@@ -52,7 +54,9 @@ export function ShellProvider({ who, children }: { who: WhoAmI; children: ReactN
     }),
     [who, projectId, paletteOpen, collapsed],
   );
-  return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
+  // The pref is a local read (localStorage, or the native key store the language and theme come from before the first
+  // screen), so the shell waits for it rather than paint a sidebar that folds a frame later.
+  return <ShellContext.Provider value={value}>{collapsed === null ? null : children}</ShellContext.Provider>;
 }
 
 export function useShell(): ShellState {

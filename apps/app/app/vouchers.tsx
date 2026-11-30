@@ -131,7 +131,7 @@ export default function VouchersScreen() {
   }
 
   return (
-    <Column gap={12} style={{ padding: 4 }}>
+    <Column gap={12}>
       {message ? <Banner tone={message.tone} message={message.text} /> : null}
 
       {!canWrite ? (
