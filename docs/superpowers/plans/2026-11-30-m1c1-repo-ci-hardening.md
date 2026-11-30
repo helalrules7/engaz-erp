@@ -1506,7 +1506,7 @@ git push
   - `LoginResponse.dbKeyEscrowPreviousHex?: string[]` و`RefreshResponse.syncFileKeyHex?: string` في `@engaz/data`، و`applyRefresh` بيحفظ مفتاح الملف في `local_device`: التصدير بعد أول refresh بيتقفل بمفتاح المفتاح الرئيسي الحالي.
   - `EscrowKeys { current: string; previous: string[] }`، و`escrowKeysFrom(body)`، و`openEscrowCopy(keys, unlock)` في `apps/app/src/state/escrow.ts`.
   - `KeyVault.rewrapEscrow(key, { keyHex, deviceId }): void` (الويب بيكتب نسخة escrow؛ native مالوش حاجة؛ الديسكتوب من Task 13). بعد كل دخول بالباسورد نسخة الـ escrow بتفتح بمفتاح الدخول ده: بتتكتب لو الجهاز مالوش نسخة، وبتتغلّف تاني لو كانت بتفتح بمفتاح قديم بس. ده اللي بيخلّي `escrow_key_id` على السيرفر صادق.
-  - شيل مفتاح قديم خطوة متفحوصة بترفض طول ما فيه جهاز محتاجه (`master-key.sh drop` و`RUNBOOK.md`، Task 14). على staging (M1c-2، قرار C17) المفتاح بيتغيّر من غير مفتاح قديم (`make-env.sh upgrade ... --rotate-master-key --no-previous-key`)، لأن migration `0004` بتمسح كل أجهزة M0.
+  - شيل مفتاح قديم خطوة متفحوصة بترفض طول ما فيه جهاز محتاجه (`master-key.sh drop` و`RUNBOOK.md`، Task 14). على staging (قرار C17، M1c-2 Task 9): `make-env.sh upgrade ... --rotate-master-key --rotate-jwt` بيحط مفتاح M0 في القايمة، وبعدها خطوة `master-key.sh drop` المتفحوصة بتشيله وبتعدّي على طول، لأن migration `0004` مسحت كل أجهزة M0؛ فخطوات الـ runbook بتتجرب مرة على staging.
   - api: 272 → 280. data: 117 → 118. app: 89 → 92.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
@@ -6233,7 +6233,7 @@ git push
 - Produces:
   - `infra/server/docker-compose.yaml` (اسم المشروع الافتراضي `engaz-staging`، فالـ volumes بتاعة staging `engaz-staging_pg_data` و`engaz-staging_pg_storage_data` بتتاخد زي ما هي): `pg-db` (Postgres 18 بالـ digest، `wal_level=logical`، وسكريبت الأدوار متركّب على `/engaz/server-roles.sql`)، و`pg-storage`، و`powersync` (بالـ digest، بدور `engaz_powersync`، و`service.yaml` بتاع السيرفر بـ audience `engaz-server`)، و`api` (صورة `engaz-api:${ENGAZ_RELEASE:-local}`، بدور `engaz_api`)، و`migrate` (profile `tools`، بصاحب الداتابيز)، و`uptime-kuma` (profile `monitoring`). كل البورتات على `127.0.0.1` (`ENGAZ_API_PORT` 3110، `ENGAZ_POWERSYNC_PORT` 8110، `ENGAZ_PG_PORT` 5442، `ENGAZ_KUMA_PORT` 3410)، وكل خدمة ليها `mem_limit` و`cpus` وlogs محدودة (10MB × 3، سيرفر مشترك)، وapi وpowersync وPostgres ليهم healthcheck (تقرير M0). pgBackRest وخدمة الباك أب وتجربة الاسترجاع في Task 15.
   - صورة الـ API multi-stage: `node dist/server.mjs` على Node من غير devDependencies ولا tsx (تقرير M0: 1.33GB)، ومعاها `dist/migrate.mjs` و`dist/bootstrap-company.mjs` و`dist/master-keys.mjs` و`migrations/`، والـ native الوحيد `argon2@0.45.2`. `pnpm --filter @engaz/api bundle` بيعمل الـ bundles بـ esbuild.
-  - `infra/server/make-env.sh new|upgrade` (مراجعة الخطة I3): `new` بيكتب `.env` و`<env>.pgbackrest` بأسرار جديدة. `upgrade <old> <new>` بيحافظ على كل قيمة في `<old>` و`<old>.pgbackrest` (باسوردات الداتابيز اللي الـ volumes اتعملت بيها، والمفتاح الرئيسي، وسر الـ JWT، وكلمة سر تشفير الباك أب، وrepo2، وأي مفتاح تاني زي `ENGAZ_RELEASE`)، وبيزوّد الناقص بس. التدوير بفلاج صريح: `--rotate-master-key` بيحط المفتاح القديم أول القايمة في `SYNC_FILE_KEY_PREVIOUS_HEX` (قرار D1)، و`--no-previous-key` معاه بيسيبه (لـ C17 بس: مفيش جهاز خد مفتاح من القديم)، و`--rotate-jwt`. الملفين بصلاحية 600 ومابيتكتبش عليهم أبداً، ومابيطبعش غير أسامي المفاتيح، و`ENGAZ_PGBACKREST_ENV` مسار absolute (m12).
+  - `infra/server/make-env.sh new|upgrade` (مراجعة الخطة I3): `new` بيكتب `.env` و`<env>.pgbackrest` بأسرار جديدة. `upgrade <old> <new>` بيحافظ على كل قيمة في `<old>` و`<old>.pgbackrest` (باسوردات الداتابيز اللي الـ volumes اتعملت بيها، والمفتاح الرئيسي، وسر الـ JWT، وكلمة سر تشفير الباك أب، وrepo2، وأي مفتاح تاني زي `ENGAZ_RELEASE`)، وبيزوّد الناقص بس. التدوير بفلاج صريح: `--rotate-master-key` بيحط المفتاح القديم أول القايمة في `SYNC_FILE_KEY_PREVIOUS_HEX` (قرار D1)، وبيفضل فيها لحد ما `master-key.sh drop` يلاقي إن مفيش جهاز محتاجه، و`--rotate-jwt` بيعمل سر JWT جديد. على staging (قرار C17، M1c-2 Task 9): `upgrade ... --rotate-master-key --rotate-jwt`، وبعدها `master-key.sh drop` بيعدّي لأن migration `0004` مسحت كل أجهزة M0. الملفين بصلاحية 600 ومابيتكتبش عليهم أبداً، ومابيطبعش غير أسامي المفاتيح، و`ENGAZ_PGBACKREST_ENV` مسار absolute (m12).
   - `infra/server/master-key.sh` (قرار D1): `ids <env-file>` بيطبع id المفتاح الحالي وكل مفتاح قديم (زي `masterKeyId`)، و`drop <env-file> <key-id> --project <p>` بيشغّل `master-keys.mjs devices-on` في خدمة `migrate` وبيرفض طول ما فيه جهاز محتاج المفتاح، وبعدها بس بيشيله من القايمة. ولا واحد منهم بيطبع مفتاح.
   - `infra/server/RUNBOOK.md`: `upgrade` من غير ما قيمة تضيع (I3، وملاحظة C1)، وتغيير المفتاح الرئيسي وشيل القديم (D1).
   - `infra/dev/docker-compose.yaml` بقى مثبت بالـ digest كمان (تقرير M0: الـ tags `postgres:18` وPowerSync من غير digest).
@@ -6384,10 +6384,10 @@ describe('make-env.sh (M1c)', () => {
     expect(env.SYNC_FILE_KEY_PREVIOUS_HEX).toBe(`${'cd'.repeat(32)},${'ab'.repeat(32)}`);
     expect(env.PS_JWT_SECRET_B64URL).not.toBe('j'.repeat(43));
     for (const value of [env.SYNC_FILE_KEY_HEX ?? '', 'cd'.repeat(32), env.PS_JWT_SECRET_B64URL ?? '']) expect(output).not.toContain(value);
-    // Decision C17 only (M0 to M1c, no device ever got a key from the old master): --no-previous-key forgets it.
-    const fresh = path.join(dir, 'fresh-start.env');
-    run(['upgrade', old, fresh, '--rotate-master-key', '--no-previous-key']);
-    expect([parse(fresh).SYNC_FILE_KEY_PREVIOUS_HEX, parse(fresh).PS_JWT_SECRET_B64URL]).toEqual(['ab'.repeat(32), 'j'.repeat(43)]);
+    // One flag rotates one secret: --rotate-master-key alone keeps the JWT secret.
+    const keyOnly = path.join(dir, 'key-only.env');
+    run(['upgrade', old, keyOnly, '--rotate-master-key']);
+    expect([parse(keyOnly).SYNC_FILE_KEY_PREVIOUS_HEX, parse(keyOnly).PS_JWT_SECRET_B64URL]).toEqual([`${'cd'.repeat(32)},${'ab'.repeat(32)}`, 'j'.repeat(43)]);
   });
 
   it('never writes over an existing file', () => {
@@ -6502,12 +6502,12 @@ infra/server/.env
 # only key names. On the server it runs there, so no secret travels.
 #   make-env.sh new <env-file> --backup-dir <dir> [--cors <origins>] [--rate-limit <n>]
 #   make-env.sh upgrade <old-env> <env-file> [--backup-dir <dir>] [--cors <origins>] [--rate-limit <n>]
-#                       [--rotate-master-key [--no-previous-key]] [--rotate-jwt]
+#                       [--rotate-master-key] [--rotate-jwt]
 # upgrade keeps every value of <old-env> and <old-env>.pgbackrest (the database passwords its volumes were made with,
 # the master key, the JWT secret, the backup cipher pass, repo2) and only adds the keys that are missing (review I3).
 # A rotation is a flag: --rotate-master-key puts the old SYNC_FILE_KEY_HEX first in SYNC_FILE_KEY_PREVIOUS_HEX (D1),
-# or drops it with --no-previous-key, only when no device ever got a key from it (M0 to M1c, decision C17);
-# --rotate-jwt makes a new PS_JWT_SECRET_B64URL. Neither file is ever overwritten.
+# where it stays until master-key.sh drop finds no device that needs it (RUNBOOK.md); --rotate-jwt makes a new
+# PS_JWT_SECRET_B64URL. Neither file is ever overwritten.
 set -euo pipefail
 umask 077
 
@@ -6555,20 +6555,18 @@ fi
 out=${1:-}
 [ -n "$out" ] || usage
 shift
-backup_dir='' cors='' rate='' rotate_master=0 no_previous=0 rotate_jwt=0
+backup_dir='' cors='' rate='' rotate_master=0 rotate_jwt=0
 while [ $# -gt 0 ]; do
   case $1 in
     --backup-dir) backup_dir=${2:?}; shift 2 ;;
     --cors) cors=${2:?}; shift 2 ;;
     --rate-limit) rate=${2:?}; shift 2 ;;
     --rotate-master-key) rotate_master=1; shift ;;
-    --no-previous-key) no_previous=1; shift ;;
     --rotate-jwt) rotate_jwt=1; shift ;;
     *) usage ;;
   esac
 done
 if [ "$mode" = new ] && [ "$rotate_master$rotate_jwt" != 00 ]; then usage; fi
-if [ "$no_previous" = 1 ] && [ "$rotate_master" = 0 ]; then usage; fi
 if [ -n "$old" ]; then
   for name in PG_USER PG_PASSWORD PG_DB PG_STORAGE_USER PG_STORAGE_PASSWORD PG_STORAGE_DB; do
     if ! has_key "$name" "$old" || [ -z "$(value_of "$name" "$old")" ]; then
@@ -6597,7 +6595,7 @@ for key in $KEYS; do
       old_master=$value
       value=$(hex 32)
     fi ;;
-    SYNC_FILE_KEY_PREVIOUS_HEX) if [ -n "$old_master" ] && [ "$no_previous" = 0 ]; then value=$old_master${value:+,$value}; fi ;;
+    SYNC_FILE_KEY_PREVIOUS_HEX) if [ -n "$old_master" ]; then value=$old_master${value:+,$value}; fi ;;
     CORS_ORIGINS) if [ -n "$cors" ]; then value=$cors; fi ;;
     AUTH_RATE_LIMIT_PER_MINUTE) if [ -n "$rate" ]; then value=$rate; fi ;;
     ENGAZ_BACKUP_DIR) if [ -n "$backup_dir" ]; then value=$backup_dir; fi ;;
@@ -6621,10 +6619,8 @@ has_key PGBACKREST_REPO1_CIPHER_PASS "$out.pgbackrest" || printf 'PGBACKREST_REP
 
 echo "wrote $out and $out.pgbackrest (mode 600) with these keys:"
 cut -d= -f1 "$out" "$out.pgbackrest" | paste -sd' ' -
-if [ "$rotate_master" = 1 ] && [ "$no_previous" = 0 ]; then
+if [ "$rotate_master" = 1 ]; then
   echo 'SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX: see the ids with master-key.sh ids (RUNBOOK.md)'
-elif [ "$rotate_master" = 1 ]; then
-  echo 'SYNC_FILE_KEY_HEX is new and the old one is gone (--no-previous-key)'
 fi
 ```
 
@@ -7069,7 +7065,7 @@ docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-
 
 ## تغيير المفتاح الرئيسي (`SYNC_FILE_KEY_HEX`، قرار D1)
 
-1. نفس خطوات الـ upgrade اللي فوق، بس بـ `--rotate-master-key`: المفتاح القديم بيبقى أول واحد في `SYNC_FILE_KEY_PREVIOUS_HEX`. الـ API بيفضل يقبل ملفات المزامنة اللي اتقفلت بمفتاح قديم، وبيدي مفاتيح الـ escrow القديمة في الدخول بالباسورد، فمفيش ملف ولا نسخة escrow بتضيع. (`--no-previous-key` مرة واحدة بس، من M0 لـ M1c، قرار C17: migration `0004` مسحت كل جهاز خد مفتاح من القديم.)
+1. نفس خطوات الـ upgrade اللي فوق، بس بـ `--rotate-master-key`: المفتاح القديم بيبقى أول واحد في `SYNC_FILE_KEY_PREVIOUS_HEX`. الـ API بيفضل يقبل ملفات المزامنة اللي اتقفلت بمفتاح قديم، وبيدي مفاتيح الـ escrow القديمة في الدخول بالباسورد، فمفيش ملف ولا نسخة escrow بتضيع. (من M0 لـ M1c على staging، قرار C17: M1c-2 Task 9 بيعمل الـ upgrade بـ `--rotate-master-key --rotate-jwt`، وخطوة 5 بتعدّي على طول لأن migration `0004` مسحت كل جهاز خد مفتاح من مفتاح M0.)
 2. أسامي المفاتيح (id، مش المفتاح نفسه):
 
 ```bash
@@ -7142,7 +7138,7 @@ git push
 **Interfaces:**
 - Consumes: Task 14 (الـ compose، و`make-env.sh` اللي بيكتب `ENGAZ_BACKUP_DIR` و`ENGAZ_PGBACKREST_ENV` و`<env>.pgbackrest`، وصورة الـ API)، وconverge (`tools/spike`) والـ seed (`apps/api/scripts/seed-dev.ts`).
 - Produces:
-  - `pg-db` بقى صورة `engaz-postgres:18` (Postgres 18 بالـ digest + pgBackRest من PGDG) بـ WAL archiving، وخدمة `backup` (باك أب كل يوم 01:30 بتوقيت القاهرة: full يوم الجمعة وdiff باقي الأيام، repo1 وrepo2 لو متعرّف، وبعدها نبضة لـ Uptime Kuma لو `ENGAZ_BACKUP_PUSH_URL` موجود). الـ compose في الآخر هو نفس اللي M1c-2 بيستهلكه.
+  - `pg-db` بقى صورة `engaz-postgres:18` (Postgres 18 بالـ digest + pgBackRest من PGDG) بـ WAL archiving، وخدمة `backup` (باك أب كل يوم 01:30 بتوقيت القاهرة: full يوم الجمعة وdiff باقي الأيام، repo1 وrepo2 لو متعرّف، وبعدها نبضة لـ Uptime Kuma لو `ENGAZ_BACKUP_PUSH_URL` موجود؛ الـ URL ده فيه توكن الـ monitor، فـ curl بياخده من config على stdin بـ `-K -`، ومابيظهرش على سطر أمر). الـ compose في الآخر هو نفس اللي M1c-2 بيستهلكه.
   - `infra/server/postgres/restore-drill.sh <project> [repo]`: تجربة استرجاع في volume مؤقت من غير ما الـ archive يتلمس. repo1: الاسترجاع والـ recovery من غير شبكة خالص. repo تاني (S3): الاسترجاع والـ recovery الاتنين على شبكة الـ stack، لأن الـ `restore_command` اللي pgBackRest بيكتبه بيفضل فيه `--repo` فالـ recovery بيجيب الـ WAL من نفس الـ repo (مراجعة M1c-2، I9)؛ ومن غير ولا بورت، وبـ `archive_mode=off`.
   - `infra/server/smoke-s3.yaml`: MinIO محلي (المخطط 4.3) على TLS بشهادة ومفاتيح للتشغيلة دي بس، لـ `smoke.sh` بس، فالاسترجاع من repo2 بيتجرب في كل smoke وفي كل CI قبل ما يتجرب على السيرفر. الصورة بالـ digest (Step 3).
   - `infra/server/smoke.sh [local|ci]`: الـ stack كله على الجهاز (أو CI): build، migrate، roles، seed بباسورد للتشغيلة دي بس، converge (`36/36 PASS`)، باك أب على repo1 وrepo2، واسترجاع من الاتنين. بيرفض يبدأ لو 8081 مشغول، وبيتشغّل تاني على Linux بعد فولدر باك أب ملك uid 999 (m11). Task 16 بيضيف عليه فحوصات الويب والديسكتوب. مابيسيبش حاجة شغالة.
@@ -7220,7 +7216,9 @@ backup_once() {
   done
   pgbackrest --stanza="$STANZA" check
   if [ -n "${ENGAZ_BACKUP_PUSH_URL:-}" ]; then
-    curl -fsS -m 10 "${ENGAZ_BACKUP_PUSH_URL}?status=up&msg=backup-ok" >/dev/null || log 'the monitor did not take the heartbeat'
+    # The push URL holds the monitor's token: curl reads it from a config on stdin (printf is a shell builtin), so the
+    # token never shows on a command line (ps).
+    printf 'url = "%s?status=up&msg=backup-ok"\n' "$ENGAZ_BACKUP_PUSH_URL" | curl -fsS -m 10 -K - >/dev/null || log 'the monitor did not take the heartbeat'
   fi
   log 'backup done'
 }
@@ -9091,7 +9089,7 @@ Expected: GitHub بيشغّل الـ workflow والـ jobs التنين بيت�
 | اختبارات T4: تسريب الإعداد في الـ pool، وUPDATE/DELETE لشركة تانية، وDELETE/TRUNCATE على `audit_log`، و`engaz_refresh_lookup`، وقيدين A10 | M1a T4، جدول مؤجلات M1b | Task 3 |
 | دور الدخول بتاع الـ API مايملكش جداول، ودور PowerSync بـ BYPASSRLS وقراية الجداول المنشورة بس (I4)، و`GRANT engaz_app` | M1a T4، plan review M12، تعليق `0003_rls.sql`، مراجعة الخطة I4 | Task 3 (`server-roles.sql`)، Task 14 (الـ compose)، M1c-2 (النشر) |
 | `users.approval_limit >= 0`، و`withAppRole` بينضّف الشركة | M1a T4 | Task 3 |
-| المفتاح الرئيسي هو مفتاح الـ escrow كمان: خطة إعادة التغليف، وإمتى المفتاح القديم يتشال | M1a re-review R-M6، A16، مراجعة الخطة I2 (قرار D1) | Task 6 (الكود: القايمة، والـ refresh، وتسجيل مفاتيح كل جهاز، وفحص الأجهزة)، Task 14 (`make-env.sh --rotate-master-key`، و`master-key.sh`، و`RUNBOOK.md`)، M1c-2 (تغيير staging، C17) |
+| المفتاح الرئيسي هو مفتاح الـ escrow كمان: خطة إعادة التغليف، وإمتى المفتاح القديم يتشال | M1a re-review R-M6، A16، مراجعة الخطة I2 (قرار D1) | Task 6 (الكود: القايمة، والـ refresh، وتسجيل مفاتيح كل جهاز، وفحص الأجهزة)، Task 14 (`make-env.sh --rotate-master-key`، و`master-key.sh`، و`RUNBOOK.md`)، M1c-2 Task 9 (تغيير staging، C17: `--rotate-master-key --rotate-jwt` ثم `master-key.sh drop`) |
 | استيراد ملف من جهاز السيرفر مابقاش يعرفه (سيرفر رجع من نسخة قديمة) | خطة M1a (برا M1a)، plan-fixes C1 | Task 7 |
 | تنضيف `refresh_sessions` (M13) والجهاز اللي خرج offline (M10)، من غير ما رسالة المسح لجهاز مسروق تضيع | M1a plan review M13، final review M10، مراجعة الخطة C1 | Task 5 (والجهاز مابيتلغاش أوتوماتيك، قرار C12) |
 | `admin-users.ts:156` (صقل التعليق عن الـ refresh بعد إيقاف المستخدم) | re-review M1b (`progress.md:370`) | Task 5 |
@@ -9153,4 +9151,4 @@ Expected: GitHub بيشغّل الـ workflow والـ jobs التنين بيت�
 
 **4. أعداد الاختبارات:** domain 117 (زي ما هو). i18n 86 → 87 (Task 9). ui 12 → 15 (Task 9). db 11 → 23 (Task 3). sync 12. api 259 → 268 (Task 4) → 272 (Task 5) → 280 (Task 6) → 280 (Task 7، اختبار اتبدّل) → 283 (Task 8). data 117 → 118 (Task 6) → 119 (Task 9). desktop 17 → 33 (Task 12) → 43 (Task 13). app 89 → 92 (Task 6) → 98 (Task 9) → 109 (Task 10) → 113 (Task 11) → 121 (Task 13). admin 4 (Task 8). ops 7 (Task 14). الإجمالي 831.
 
-**5. حجم الخطة:** M1c كله كان أكبر من 22 task، فاتقسم: الخطة دي 18 task كلها في الريبو (ونقطة توقف واحدة: متغير GitHub)؛ stack السيرفر اتقسم على Task 14 (الصور والـ compose و`make-env.sh`) وTask 15 (pgBackRest والاسترجاع و`smoke.sh`) عشان كل task يتراجع لوحده (مراجعة الخطة m15). M1c-2 فيه 16 task: 6 في الريبو (أدوات النشر، وnginx، وتغليف Electron والتحديث، وEAS، وفحص سيرفر منشور) و10 كل خطوة فيهم بره الريبو نقطة توقف للمالك.
+**5. حجم الخطة:** M1c كله كان أكبر من 22 task، فاتقسم: الخطة دي 18 task كلها في الريبو (ونقطة توقف واحدة: متغير GitHub)؛ stack السيرفر اتقسم على Task 14 (الصور والـ compose و`make-env.sh`) وTask 15 (pgBackRest والاسترجاع و`smoke.sh`) عشان كل task يتراجع لوحده (مراجعة الخطة m15). M1c-2 فيه 17 task: من 1 لـ 7 في الريبو (أدوات النشر، وnginx، وتغليف Electron والتحديث، وEAS، وفحص سيرفر منشور)، ومن 8 لـ 17 كل خطوة فيهم بره الريبو نقطة توقف للمالك (نشر staging هو Task 9).
