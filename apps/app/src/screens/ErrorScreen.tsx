@@ -1,36 +1,36 @@
+import { AppText, Banner, Clay } from '@engaz/ui';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { errorText, useApp } from '../app-state';
+import { useI18n } from '../i18n/I18nProvider';
+import { GateLayout } from './GateLayout';
 
 /**
- * The local data could not be opened or read (for example a backup restored without its key). No automatic wipe:
- * the only way on is the guarded wipe, which counts what it can and warns before anything is lost.
+ * The local data could not be opened or read. Final review M2: "try again" first (a keystore that was not ready after a
+ * reboot, a web database another tab holds); the guarded wipe stays the last way out and warns before anything is lost.
  */
 export function ErrorScreen({ message }: { message: string }) {
+  const { t } = useI18n();
   const app = useApp();
   const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  async function wipe(): Promise<void> {
+  async function run(action: () => Promise<void>): Promise<void> {
+    setBusy(true);
     try {
-      await app.wipe();
+      await action();
     } catch (cause) {
       setNote(errorText(cause));
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <View style={styles.screen}>
-      <Text>{message}</Text>
-      <Text>البيانات اللي على الجهاز ده مش بتتفتح. لو مسحتها، الجهاز يبدأ من الأول بتسجيل دخول جديد.</Text>
-      <Pressable accessibilityRole="button" style={styles.button} onPress={() => void wipe()}>
-        <Text>مسح بيانات الجهاز</Text>
-      </Pressable>
-      {note ? <Text accessibilityLiveRegion="polite">{note}</Text> : null}
-    </View>
+    <GateLayout title={t('error.title')} message={message}>
+      <AppText>{t('error.body')}</AppText>
+      <Clay variant="primary" label={t('common.retry')} busy={busy} onPress={() => void run(() => app.retryBoot())} />
+      <Clay variant="danger" label={t('action.wipeDevice')} disabled={busy} onPress={() => void run(() => app.wipe())} />
+      {note ? <Banner tone="danger" message={note} /> : null}
+    </GateLayout>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 24, gap: 12, justifyContent: 'center' },
-  button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 10, backgroundColor: '#eee' },
-});
