@@ -5338,10 +5338,10 @@ git push
 - Produces:
   - `type HoldAllReason = 'device_revoked' | 'user_disabled'`، و`interface IngestContext { companyId; deviceId; deviceCode; principal: Principal; holdReason: HoldAllReason | null }`.
   - `type DeviceContextResult = { kind: 'ok'; context: IngestContext } | { kind: 'not_found' } | { kind: 'revoked'; wipe: boolean } | { kind: 'user_disabled' }`.
-  - `loadIngestContext(db, companyId, deviceId, mode: 'upload' | 'import' = 'upload'): Promise<DeviceContextResult>`، و`sendDeviceRefusal(reply, result)`. في وضع `import` الجهاز الملغي من صاحب الشركة من غير مسح (`device_revoked`) أو المستخدم المتوقف (`user_disabled`) بيرجع `ok` ومعاه `holdReason`، والجهاز اللي عمل تسجيل خروج عادي (`signed_out`) بيرجع `ok` من غير `holdReason` (بيتطبق عادي) إلا لو صاحبه متوقف، والملغي بمسح بس هو اللي بيترفض (قرار أحمد، A6، C3).
+  - `loadIngestContext(db, companyId, deviceId, mode: 'upload' | 'import' = 'upload'): Promise<DeviceContextResult>`، و`sendDeviceRefusal(reply, result)`، و`sendSourceRefusal(reply, result)` لجهاز الملف. في وضع `import` الجهاز الملغي من صاحب الشركة من غير مسح (`device_revoked`) أو المستخدم المتوقف (`user_disabled`) بيرجع `ok` ومعاه `holdReason`، والجهاز اللي عمل تسجيل خروج عادي (`signed_out`) بيرجع `ok` من غير `holdReason` (بيتطبق عادي) إلا لو صاحبه متوقف، والملغي بمسح بس هو اللي بيترفض (قرار أحمد، A6، C3).
   - في `ingest.ts`: لو `ctx.holdReason` مش `null` كل عملية بتتحجز بالسبب ده وبتتسجل في `sync_quarantine`، والرد `200` (Task 13 بيخلي السند كمان يتخزن صف `quarantined`).
   - الرفع: `body.deviceId` لازم يساوي `device_id` في التوكن (`403 device_mismatch`)، والجهاز الملغي بياخد `403 { error: 'device_revoked', wipe }`، والجهاز اللي السيرفر مابقاش يعرفه `403 device_not_found`.
-  - الاستيراد: صلاحية `sync.import` (owner وaccountant وtreasurer، `403 forbidden` لغيرهم، A13)، والعمليات بتتنسب لجهاز الملف وصلاحيات صاحبه.
+  - الاستيراد: صلاحية `sync.import` (owner وaccountant وtreasurer، `403 forbidden` لغيرهم، A13)، والعمليات بتتنسب لجهاز الملف وصلاحيات صاحبه. رفض جهاز الملف ليه أكواده هو، عشان تطبيق اللي بيستورد مايفهمهوش رفض لجهازه (مراجعة I1): `403 source_device_revoked` (من غير `wipe`) و`403 source_device_not_found` و`403 source_user_missing`. أكواد جهاز اللي بيستورد نفسه زي ما هي: `device_revoked {wipe}` و`device_mismatch` و`device_not_found` و`user_disabled`.
   - `loadActiveDevice` اتشالت.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
@@ -5657,7 +5657,7 @@ import { can } from '@engaz/domain';
 import { decryptSyncFile, deriveDeviceSyncKey, readSyncFileHeader, type SyncFileHeader, type SyncFilePayload } from '@engaz/sync';
 import { requireAuth } from '../auth/guard';
 import type { ApiConfig } from '../config';
-import { loadIngestContext, sendDeviceRefusal } from '../ingest/context';
+import { loadIngestContext, sendDeviceRefusal, sendSourceRefusal } from '../ingest/context';
 import { ingestOps } from '../ingest/ingest';
 
 const bodySchema = z.object({ file: z.string().min(1) });
@@ -5686,7 +5686,7 @@ export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     // The ops belong to the device that made the file, with its user's permissions (A13). A revoked-without-wipe
     // device or a disabled user still gets its file stored, every op held; a signed-out device is applied normally (A6, A7).
     const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId, 'import');
-    if (author.kind !== 'ok') return sendDeviceRefusal(reply, author);
+    if (author.kind !== 'ok') return sendSourceRefusal(reply, author);
     return ingestOps(deps.db, author.context, payload.ops);
   });
 }

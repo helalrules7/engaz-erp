@@ -35,6 +35,7 @@ export async function loadIngestContext(db: Db, companyId: string, deviceId: str
   });
 }
 
+/** The caller's own device is refused: the app acts on these codes (A6 wipe, sign-out, unknown device). */
 export function sendDeviceRefusal(reply: FastifyReply, result: Exclude<DeviceContextResult, { kind: 'ok' }>): FastifyReply {
   switch (result.kind) {
     case 'not_found':
@@ -43,5 +44,21 @@ export function sendDeviceRefusal(reply: FastifyReply, result: Exclude<DeviceCon
       return reply.code(403).send({ error: 'device_revoked', wipe: result.wipe });
     case 'user_disabled':
       return reply.code(403).send({ error: 'user_disabled' });
+  }
+}
+
+/**
+ * The device that made an imported file is refused (review I1). Its own codes, never the caller's: an importer whose app
+ * read `device_revoked {wipe: true}` here would wipe itself, pending work included. In 'import' mode 'revoked' means
+ * revoked with wipe, and 'user_disabled' means the device's user is missing (a disabled user's file is held, not refused).
+ */
+export function sendSourceRefusal(reply: FastifyReply, result: Exclude<DeviceContextResult, { kind: 'ok' }>): FastifyReply {
+  switch (result.kind) {
+    case 'not_found':
+      return reply.code(403).send({ error: 'source_device_not_found' });
+    case 'revoked':
+      return reply.code(403).send({ error: 'source_device_revoked' });
+    case 'user_disabled':
+      return reply.code(403).send({ error: 'source_user_missing' });
   }
 }

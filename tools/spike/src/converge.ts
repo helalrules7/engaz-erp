@@ -463,12 +463,18 @@ try {
   });
 
   // 10) Remote wipe (A6).
-  await check('a revoked device is told to wipe and can no longer upload', async () => {
+  await check('a revoked device is told to wipe and can no longer upload; its file is refused under a code of its own (review I1)', async () => {
     const d = await login(DEV_USER_EMAILS.storekeeper, 'web');
+    const file = encryptSyncFile({ v: 2, companyId: DEV_COMPANY_ID, deviceId: d.device.id, exportedAt: new Date().toISOString(), ops: [] }, d.syncFileKeyHex);
     await api.revokeDevice(await ownerToken(), d.device.id, true);
     const refreshed = await refusal(withBackoff(() => api.refresh(d.refreshToken, d.device.id)));
     const uploaded = await refusal(api.upload(d.accessToken, d.device.id, []));
-    return { pass: refreshed === '403 device_revoked wipe=true' && uploaded === '403 device_revoked wipe=true', detail: `refresh: ${refreshed}; upload: ${uploaded}` };
+    // The importer must never read the file device's refusal as a revoke + wipe of its own device.
+    const imported = await refusal(api.importSyncFile(await hq.tokens.getAccessToken(), file));
+    return {
+      pass: refreshed === '403 device_revoked wipe=true' && uploaded === '403 device_revoked wipe=true' && imported === '403 source_device_revoked',
+      detail: `refresh: ${refreshed}; upload: ${uploaded}; import by hq: ${imported}`,
+    };
   });
 
   // 11) Sync files from devices that are no longer active (A6, A7, Ahmed's round-2 decision). Each uses a fresh treasurer

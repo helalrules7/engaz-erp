@@ -314,6 +314,16 @@ describe('token manager', () => {
     expect(failures).toEqual([{ kind: 'signed_out', reason: 'user_disabled' }]);
   });
 
+  it('ignores an import refusal about the file\'s device: it is never a refusal of this device (review I1)', async () => {
+    db = await openTestDb();
+    const failures: AuthFailure[] = [];
+    const tokens = createTokenManager({ db, api: createApiClient('http://api.test'), onAuthFailure: (failure) => failures.push(failure) });
+    for (const code of ['source_device_revoked', 'source_device_not_found', 'source_user_missing']) {
+      expect(tokens.handleApiError(new ApiError(403, code, { error: code })), code).toBe(false);
+    }
+    expect(failures).toEqual([]);
+  });
+
   it('refreshes inside navigator.locks "engaz-refresh" by default and reads the session inside it (R-M2)', async () => {
     db = await openTestDb();
     await completeLogin(db, 'http://api.test', login);

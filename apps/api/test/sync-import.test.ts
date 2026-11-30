@@ -98,13 +98,14 @@ describe('sync file import', () => {
     expect(refused.json()).toEqual({ error: 'forbidden' });
   });
 
-  it('still refuses a file from a device revoked with wipe (A6)', async () => {
+  it('still refuses a file from a device revoked with wipe (A6), under a code that is not about the importer\'s own device (review I1)', async () => {
     const retired = await loginAs(env.app, seeded, 'treasurer', 'mobile');
     const file = fileFor([], { deviceId: retired.deviceId }, retired.syncFileKeyHex);
     await env.db.update(devices).set({ revokedAt: new Date(), wipeRequestedAt: new Date() }).where(eq(devices.id, retired.deviceId));
     const response = await importAs(accountant, file);
     expect(response.statusCode).toBe(403);
-    expect(response.json()).toEqual({ error: 'device_revoked', wipe: true });
+    // No wipe field: the importer's app must never read it as a revoke + wipe of its own device.
+    expect(response.json()).toEqual({ error: 'source_device_revoked' });
   });
 
   it('stores and holds every op of a file from a device revoked without wipe; a signed-out device\'s file is applied normally (A6, A7, Ahmed round 2)', async () => {
@@ -213,14 +214,14 @@ describe('device identity on import', () => {
     expect((await importAs(owner, fileFor([]))).json()).toEqual({ applied: 0, quarantined: 0 });
   });
 
-  it('refuses a file whose device the server does not know', async () => {
+  it('refuses a file whose device the server does not know, under a code that is not about the importer\'s own device (review I1)', async () => {
     const ghost = await loginAs(env.app, seeded, 'treasurer', 'mobile');
     const file = fileFrom(ghost, []);
     await env.db.delete(refreshSessions).where(eq(refreshSessions.deviceId, ghost.deviceId));
     await env.db.delete(devices).where(eq(devices.id, ghost.deviceId));
     const response = await importAs(accountant, file);
     expect(response.statusCode).toBe(403);
-    expect(response.json()).toEqual({ error: 'device_not_found' });
+    expect(response.json()).toEqual({ error: 'source_device_not_found' });
   });
 
   it('holds the ops of a signed-out device whose user is disabled', async () => {
