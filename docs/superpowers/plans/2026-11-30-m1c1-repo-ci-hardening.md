@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** كل حاجة في M1c تتعمل جوه الريبو من غير ما نلمس السيرفر ولا أي حساب برا: أدوات الريبو (`nodeLinker` وeslint و`noUncheckedIndexedAccess` وتنضيف تبعيات القالب)، وتقوية أدوار Postgres وRLS والـ API، وتنضيف جلسات الـ refresh، وتجهيز تغيير المفتاح الرئيسي، واستيراد ملف من جهاز السيرفر نسيه بعد restore، وقرار مفتاح SQLCipher و`allowBackup` وkeychain الـ iOS، وElectron بـ TypeScript ومتقوّي ومفتاحه في `safeStorage`، وstack السيرفر كامل (صور مثبتة بالـ digest، وpgBackRest، وUptime Kuma) بيتجرب على Docker محلي، وفحوصات التسليم بتاعة M1b (ومعاها C1 وقاعدة الشغل المحلي) متسجلة في الريبو، وCI على GitHub Actions أخضر.
+**Goal:** كل حاجة في M1c تتعمل جوه الريبو من غير ما نلمس السيرفر ولا أي حساب برا: أدوات الريبو (`nodeLinker` وeslint و`noUncheckedIndexedAccess` وتنضيف تبعيات القالب)، وتقوية أدوار Postgres وRLS والـ API، وتنضيف جلسات الـ refresh من غير ما رسالة المسح لجهاز مسروق تضيع، وتغيير المفتاح الرئيسي من غير ما ملف أو نسخة escrow تضيع (وشيل القديم خطوة متفحوصة)، واستيراد ملف من جهاز السيرفر نسيه بعد restore، وقرار مفتاح SQLCipher و`allowBackup` وkeychain الـ iOS، وElectron بـ TypeScript ومتقوّي ومفتاحه في `safeStorage` ومعاه نسخة escrow لو الـ keychain وقع، وstack السيرفر كامل (صور مثبتة بالـ digest، وpgBackRest باسترجاع من repo1 وrepo2، وUptime Kuma) بيتجرب على Docker محلي، وفحوصات التسليم بتاعة M1b (ومعاها C1 وقاعدة الشغل المحلي) متسجلة في الريبو، وCI على GitHub Actions أخضر.
 
-**Architecture:** شغل M1c اتقسم على خطتين لأنه أكبر من 22 task. **الخطة دي (M1c-1)** كلها شغل ريبو: كود واختبارات وإعدادات وسكريبتات، ومفيش فيها أي أمر على السيرفر؛ الخطوة الوحيدة اللي بره الريبو هي إعداد متغير واحد في GitHub في آخر Task 17، ومتعلّمة نقطة توقف للمالك. **الخطة التانية** `docs/superpowers/plans/2026-11-30-m1c2-deploy-packaging.md` (M1c-2) فيها تغليف Electron والتحديث الأوتوماتيك وEAS، وأدوات التشغيل، وكل خطوات السيرفر والحسابات (كل واحدة نقطة توقف للمالك)، وبتبدأ بعد ما M1c-1 يخلص. stack السيرفر الجديد (`infra/server/`) بيشتغل بنفس الملفات في 3 أماكن: على جهاز المطوّر (`smoke.sh local`)، وفي CI (`smoke.sh ci`)، وعلى السيرفر (M1c-2). الـ API بيدخل Postgres بدور `engaz_api` اللي مابيملكش ولا جدول، وPowerSync بدور `engaz_powersync` (REPLICATION + BYPASSRLS + قراية بس)، والـ migrations بس اللي بتشتغل بصاحب الداتابيز. الـ CI بيشتغل على `push` بس، من غير أي سر، وبيبني stack السيرفر نفسه ويشغّل عليه converge وفحوصات الويب والديسكتوب واختبار الباك أب والاسترجاع.
+**Architecture:** شغل M1c اتقسم على خطتين لأنه أكبر من 22 task. **الخطة دي (M1c-1)** كلها شغل ريبو: كود واختبارات وإعدادات وسكريبتات، ومفيش فيها أي أمر على السيرفر؛ الخطوة الوحيدة اللي بره الريبو هي إعداد متغير واحد في GitHub في آخر Task 18، ومتعلّمة نقطة توقف للمالك. **الخطة التانية** `docs/superpowers/plans/2026-11-30-m1c2-deploy-packaging.md` (M1c-2) فيها تغليف Electron والتحديث الأوتوماتيك وEAS، وأدوات التشغيل، وكل خطوات السيرفر والحسابات (كل واحدة نقطة توقف للمالك)، وبتبدأ بعد ما M1c-1 يخلص. stack السيرفر الجديد (`infra/server/`) بيشتغل بنفس الملفات في 3 أماكن: على جهاز المطوّر (`smoke.sh local`)، وفي CI (`smoke.sh ci`)، وعلى السيرفر (M1c-2). الـ API بيدخل Postgres بدور `engaz_api` اللي مابيملكش ولا جدول، وPowerSync بدور `engaz_powersync` (REPLICATION + BYPASSRLS + قراية جداول الـ publication بس)، والـ migrations بس اللي بتشتغل بصاحب الداتابيز. الـ CI بيشتغل على `push` بس، من غير أي سر، وبيبني stack السيرفر نفسه ويشغّل عليه converge وفحوصات الويب والديسكتوب واختبار الباك أب والاسترجاع من repo1 ومن repo2 (MinIO محلي).
 
-**Tech Stack:** Node 26، pnpm 12.23.0، Turborepo 2.11، TypeScript 7.0.2 (التطبيق و`@engaz/eslint-config` على ~6.0.3)، Vitest 5.1.2، ESLint 10.16.0 + typescript-eslint 8.74.0 + eslint-plugin-react-hooks 7.1.1، Fastify 5.12 + Drizzle 0.45.4، Testcontainers 12.2.2، PostgreSQL 18 + pgBackRest (من مستودع PGDG جوه صورة postgres)، PowerSync 1.29.1 (digest)، Uptime Kuma 2.5.12 (digest)، esbuild 0.28.2، Electron 45.5.0، Expo SDK 58، Playwright 1.65.1، Maestro 2.13، GitHub Actions.
+**Tech Stack:** Node 26، pnpm 12.23.0، Turborepo 2.11، TypeScript 7.0.2 (التطبيق و`@engaz/eslint-config` على ~6.0.3)، Vitest 5.1.2، ESLint 10.16.0 + typescript-eslint 8.74.0 + eslint-plugin-react-hooks 7.1.1، Fastify 5.12 + Drizzle 0.45.4، Testcontainers 12.2.2، PostgreSQL 18 + pgBackRest (من مستودع PGDG جوه صورة postgres)، PowerSync 1.29.1 (digest)، Uptime Kuma 2.5.12 (digest)، MinIO (repo2 بتاع الـ smoke بس، digest)، esbuild 0.28.2، Electron 45.5.0، Expo SDK 58، Playwright 1.65.1، Maestro 2.13، GitHub Actions.
 
 **Spec:** `docs/superpowers/specs/2026-11-29-contracting-erp-design.md` (الأقسام 4.3 و5.12 و8.4 و10 و11) · **Roadmap:** `docs/superpowers/plans/2026-11-29-roadmap.md` (مهام M1 رقم 1 و10، وصف M1c) · **تقرير M0:** `docs/superpowers/spikes/2026-11-29-m0-report.md` · **المؤجلات:** `.superpowers/sdd/progress.md` و`m1a-final-review.md` و`m1a-carry-forward.md` و`m1b-carry-forward.md` و`m1b-final-review.md` (محلية، مش في git) · **قرارات المالك:** `.superpowers/sdd/m1a-decisions.md` و`m1b-decisions.md` و`m1c-decisions.md` (محلية)
 
@@ -18,7 +18,7 @@
 - قواعد M1a وM1b كلها سارية: الفلوس بـ decimal.js بس؛ المستند المترحّل مابيتعدلش؛ السيرفر مابيرفضش بيانات جهاز (بيخزن ويحجز ويرد 2xx، والـ 5xx للأعطال المؤقتة بس)؛ كل جدول عليه `company_id` وRLS، وكل استعلام للـ API على بيانات شركة جوه `withTenant(db, companyId, fn)`، والبحث قبل ما نعرف الشركة بالدوال الـ SECURITY DEFINER بس.
 - **الشغل المحلي مابيضيعش أبداً** (قاعدة ملزمة من أحمد): قبل أي مسح محلي الجهاز بيعدّ طابور الرفع، ولو فيه شغل بيطلب تصدير ملف مزامنة وموافقة صريحة بعد التصدير. الاستثناء الوحيد "إلغاء ومسح" من صاحب الشركة (A6). الجلسة اللي خلصت مابتمسحش حاجة: المزامنة بس اللي بتستنى دخول بالباسورد، وبعده نفس الجهاز بيرفع طابوره. أي تغيير في المفاتيح أو شكل الداتابيز لازم يفتح الداتابيز الموجودة زي ما هي (مفيش rekey ولا مسح لداتا موجودة).
 - الأدوات: Node 26 (`.nvmrc` = `26`)، pnpm `12.23.0` وإعداداته في `pnpm-workspace.yaml` (`allowBuilds` و`nodeLinker`)، وأي تبعية native لازم ياخد سطر `allowBuilds` في نفس الـ commit. قبل أي تبعية جديدة: `npm view <pkg>@<version> version engines`. النسخ دي اتشافت في 2026-11-30: `eslint@10.16.0`، `@eslint/js@10.0.1`، `typescript-eslint@8.74.0` (بيطلب `typescript <6.1.0`، عشان كده جوه `tools/eslint-config` بـ `typescript@~6.0.3`)، `eslint-plugin-react-hooks@7.1.1`، `globals@17.14.0`، `esbuild@0.28.2`، `playwright@1.65.1`، `electron@45.5.0`.
-- الصور مثبتة بالـ digest: `node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9`، و`postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` (18.7)، و`journeyapps/powersync-service:1.29.1@sha256:4c6c2c4312e7339206dfbc5cc385ae2a6e29e2908fa0b2a2d669f07f3c959635`، و`louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a`. الـ GitHub Actions مثبتة بالـ commit SHA: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1)، `actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1` (v7.1.0)، `pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115` (v6.1.1)، `actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9` (v7.0.2).
+- الصور مثبتة بالـ digest: `node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9`، و`postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` (18.7)، و`journeyapps/powersync-service:1.29.1@sha256:4c6c2c4312e7339206dfbc5cc385ae2a6e29e2908fa0b2a2d669f07f3c959635`، و`louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a`. صورة MinIO اللي الـ smoke بس بيستعملها كـ repo2 (`infra/server/smoke-s3.yaml`، عمرها ما بتشتغل على السيرفر) بتتثبّت بالـ digest في Task 15 Step 3، لأن الخطة اتكتبت من غير نت. الـ GitHub Actions مثبتة بالـ commit SHA: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1)، `actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1` (v7.1.0)، `pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115` (v6.1.1)، `actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9` (v7.0.2).
 - **الريبو PUBLIC:** ممنوع أي قيمة خاصة بالسيرفر (IP، مسار مفتاح SSH، مستخدم لوحة التحكم، مسارات home أو الباك أب، أسماء مواقع تانية، نظام السيرفر ونسخته، اسم منتج لوحة التحكم) وممنوع أي سر. M1c-1 مابيتصلش بالسيرفر خالص. ممنوع طباعة أي سر أو لصقه في أمر: كل فحص بيقرا القيم من البيئة (`set -a; . infra/dev/.env; set +a`)، وسكريبت `infra/server/make-env.sh` بيكتب الأسرار في ملفات بصلاحية 600 ومابيطبعش غير أسامي المفاتيح. ممنوع commit لـ `.env` أو `SERVER.md` أو أي ملف `.env.*` غير `.env.example`.
 - **فحص الريبو public** قبل كل commit فيه docs أو infra أو CI (بيقرا قايمة الكلمات المحلية، ومابيكتبش أي كلمة منها):
   ```bash
@@ -30,7 +30,7 @@
   الأول مابيطلّعش حاجة، والتاني مابيطلّعش غير `0.0.0.0` و`10.0.2.2` و`127.0.0.1`. **تنبيه:** اسم runner الـ Linux القياسي بتاع GitHub فيه كلمة من القايمة، فمابيتكتبش في أي ملف: الـ workflow بياخده من متغير الريبو `vars.ENGAZ_LINUX_RUNNER` (قرار C6).
 - **ممنوع أي نافذة على شاشة أحمد:** Playwright headless (Chromium)، وElectron مستخبي (`ENGAZ_DESKTOP_HIDDEN=1`، والـ seams دي بتشتغل بس لو التطبيق مش متسطب، T20-m3)، وAndroid على الـ emulator الـ headless `engaz-test` بس، على بورت صريح فاضي (`ENGAZ_EMULATOR_PORT`، الافتراضي `5556`، يعني `emulator-5556`). فيه emulator لمشروع تاني ممكن يكون شغال على `emulator-5554`: ممنوع أي أمر عليه، وكل أمر `adb` لازم فيه `-s "$ENGAZ_ANDROID_SERIAL"`. ممنوع موبايل أحمد. ممنوع iOS simulator (بيفتح نافذة). ممنوع Wine على macOS (ممكن يفتح نوافذ): ملف التسطيب بيتبني على runner ويندوز في CI (M1c-2).
 - **CI على ريبو public:** الـ workflows بتشتغل على `push` و`workflow_dispatch` بس، من غير `pull_request` ولا `pull_request_target`، ومن غير أي secret، و`permissions: contents: read`. fork PRs مابتشغلش أي workflow (قرار C6).
-- **الأدوار في Postgres:** `engaz_app` دور group (NOLOGIN NOBYPASSRLS، مابيملكش حاجة). الـ API على السيرفر بيدخل بـ `engaz_api` (LOGIN، عضو في `engaz_app`، مابيملكش حاجة، NOBYPASSRLS). PowerSync بيدخل بـ `engaz_powersync` (LOGIN REPLICATION BYPASSRLS، SELECT بس). الـ migrations والـ seed بس بصاحب الداتابيز. dev وTestcontainers بيفضلوا بالـ superuser.
+- **الأدوار في Postgres:** `engaz_app` دور group (NOLOGIN NOBYPASSRLS، مابيملكش حاجة). الـ API على السيرفر بيدخل بـ `engaz_api` (LOGIN، عضو في `engaz_app`، مابيملكش حاجة، NOBYPASSRLS). PowerSync بيدخل بـ `engaz_powersync` (LOGIN REPLICATION BYPASSRLS، وSELECT على جداول الـ publication بس: ولا `user_credentials` ولا `refresh_sessions`). الـ migrations والـ seed بس بصاحب الداتابيز. dev وTestcontainers بيفضلوا بالـ superuser.
 - **نصوص الواجهة:** كل نص ظاهر بيعدّي على `t()` من `@engaz/i18n`، والقاموس العربي (العامية المصرية) هو الأصل والإنجليزي بنفس المفاتيح. ده كمان لرسايل الـ dialog في Electron (Task 12، بالعربي وبعدين الإنجليزي). RTL بالـ logical properties، والألوان من `useTheme()` بس.
 - اختبارات الـ API والـ DB على Postgres حقيقي (Testcontainers). الـ vitest بتاع التطبيق للملفات الصافية بس (من غير react-native).
 - قرارات مش هنرجعلها: الـ offline كامل، Expo Universal واحد، PowerSync (قرار M0)، الشكل الهجين الكهرماني، العربي أساسي، السيرفر الحالي ورا nginx بتاع لوحة التحكم وCloudflare، والسيرفر مشترك مع مواقع تانية.
@@ -44,40 +44,41 @@
 | `tools/eslint-config/*`، `eslint.config.mjs` | ESLint للريبو كله (`pnpm lint`) | 2 |
 | `packages/db/src/schema.ts`، `src/tenant.ts`، `migrations/0009..0010`، `sql/server-roles.sql`، `test/roles.test.ts`، `test/migrations.test.ts` | تثبيت `engaz_app`، وأدوار السيرفر، و`withAppRole` بينضّف الشركة، وقيد `approval_limit`، واختبارات T4 | 3 |
 | `apps/api/src/app.ts`، `config.ts`، `errors.ts`، `devices.ts`، `routes/admin-devices.ts`، `routes/device-health.ts` | CORS بقايمة، وأكواد خطأ عامة، و`__proto__`، وlogs من غير بيانات، و`/api/ready`، و`isSilent` | 4 |
-| `packages/db/migrations/0011`، `apps/api/src/maintenance.ts`، `src/server.ts` | تنضيف `refresh_sessions` كل ساعة | 5 |
-| `apps/api/src/auth/sessions.ts`، `routes/auth.ts`، `routes/sync-import.ts`، `packages/data/src/api-client.ts`، `apps/app/src/state/escrow.ts`، `src/db/key*.ts`، `AppProvider.tsx` | تغيير المفتاح الرئيسي: المفتاح القديم للاستيراد وللـ escrow، وإعادة تغليف نسخة الـ escrow | 6 |
+| `packages/db/migrations/0011`، `apps/api/src/maintenance.ts`، `src/server.ts`، `routes/admin-users.ts` (تعليق) | تنضيف `refresh_sessions` كل ساعة، من غير صفوف الجهاز الملغي ولا آخر توكن مع الجهاز | 5 |
+| `packages/db/src/schema.ts`، `migrations/0012`، `apps/api/src/config.ts`، `master-keys.ts`، `devices.ts`، `auth/sessions.ts`، `routes/auth.ts`، `routes/sync-import.ts`، `scripts/master-keys.ts`، `packages/data/src/api-client.ts`، `session.ts`، `apps/app/src/state/escrow.ts`، `src/db/key*.ts`، `AppProvider.tsx` | تغيير المفتاح الرئيسي: قايمة المفاتيح القديمة للاستيراد وللـ escrow، والـ refresh بيدي مفتاح الملف الحالي، وكل جهاز متسجّل عليه مفاتيحه، وإعادة تغليف نسخة الـ escrow، وفحص الأجهزة اللي لسه محتاجة مفتاح قديم | 6 |
 | `packages/domain/src/quarantine.ts`، `apps/api/src/ingest/*`، `routes/sync-import.ts` | ملف من جهاز السيرفر مابقاش يعرفه بيتحجز `device_unknown` | 7 |
 | `apps/api/scripts/bootstrap-company.ts`، `tools/admin/*` | أول شركة وصاحبها على سيرفر، ومستخدمين ومشروعات وخزائن الديمو من الـ admin API | 8 |
-| `packages/i18n/src/translate.ts`، `packages/ui/src/tokens.ts`، `color.ts`، `apps/app/src/state/sync-block.ts`، `stale/StaleGate.tsx`، `shell/SyncBlockBanner.tsx`، `theme/AppTheme.tsx`، `packages/data/src/device.ts` | باقي ملاحظات M1b: `t()` مابيقعش، والتباين، والحجب حسب نوعه، والتنبيه مع الحجب، ونص الجهاز اللي ماتسجلش | 9 |
-| `apps/app/src/state/wipe-flow.ts`، `clear-for-wipe.ts`، `AppProvider.tsx` | قرارات المسح في ملف صافي مختبَر (I2)، وT11-m6 وT11-m7 | 10 |
+| `packages/i18n/src/translate.ts`، `packages/ui/src/tokens.ts`، `color.ts`، `apps/app/src/state/sync-block.ts`، `stale/StaleGate.tsx`، `shell/SyncBlockBanner.tsx`، `theme/AppTheme.tsx`، `sync-files/errors.ts` وأماكن استعماله، `app/vouchers.tsx`، `packages/data/src/device.ts`، `vouchers.ts` | باقي ملاحظات M1b: `t()` مابيقعش، والتباين، والحجب حسب نوعه (والمستخدم المتوقف بيفضل معاه الدخول بالباسورد، D3)، والتنبيه مع الحجب، ونص الجهاز اللي ماتسجلش، وسبب فشل ملف المزامنة مابيضيعش (T13-m1)، وقاعدة الفترة المقفولة في مكان واحد (T15-m5) | 9 |
+| `apps/app/src/state/wipe-flow.ts`، `clear-for-wipe.ts`، `AppProvider.tsx` | قرارات المسح في ملف صافي مختبَر (I2)، وT11-m6 (`hasSession`، مختبَر) وT11-m7 | 10 |
 | `apps/app/src/db/key-format.ts`، `key.ts`، `key.native.ts`، `key.web.ts`، `AppProvider.tsx`، `app.json` | raw key للداتابيز الجديدة، و`allowBackup: false`، وkeychain الـ iOS، ومسح ملف الداتابيز القديم | 11 |
 | `apps/desktop/src/*`، `scripts/build.ts` | Electron بـ TypeScript ومتقوّي | 12 |
-| `apps/desktop/src/key-store.ts`، `backups.ts`، `ipc*.ts`، `preload.ts`، `apps/app/src/db/key.browser.ts`، `key.desktop.ts`، `desktop-bridge.ts`، `vault-choice.ts`، `sync-files/copy.web.ts` | مفتاح الديسكتوب في `safeStorage`، ونسخة ملف المزامنة على الديسكتوب ملف حقيقي | 13 |
-| `infra/server/*` (كان `infra/staging/`)، `apps/api/scripts/bundle.mjs`، `infra/dev/docker-compose.yaml`، `tools/ops/*` | stack السيرفر: صورة API صغيرة، وdigests، وhealthchecks، وحدود، وpgBackRest، وUptime Kuma، و`make-env.sh`، و`smoke.sh` | 14 |
-| `e2e/*` (ويب وديسكتوب) | فحوصات التسليم في الريبو: الأدوار الستة، وC1، والخروج بشغل معلّق | 15 |
-| `e2e/android/*`، `apps/app/app/vouchers.tsx` (testIDs) | Android على emulator صريح: الأدوار الستة، والاستيراد، وC1، والداتابيز القديمة | 16 |
-| `.github/workflows/ci.yml` | الـ CI | 17 |
+| `apps/desktop/src/key-store.ts`، `backups.ts`، `ipc*.ts`، `preload.ts`، `apps/app/src/db/key.browser.ts`، `key.desktop.ts`، `key.web.ts`، `desktop-bridge.ts`، `vault-choice.ts`، `startup-key.ts`، `AppProvider.tsx`، `sync-files/copy.web.ts` | مفتاح الديسكتوب في `safeStorage` ومعاه نسخة escrow، والدخول بالباسورد بيرجّع نفس الداتابيز لو الـ keychain وقع (D2)، ونسخة ملف المزامنة على الديسكتوب ملف حقيقي | 13 |
+| `infra/server/*` (كان `infra/staging/`)، `apps/api/scripts/bundle.mjs`، `infra/dev/docker-compose.yaml`، `tools/ops/*` | stack السيرفر (1): صورة API صغيرة، وdigests، وhealthchecks، وحدود، وUptime Kuma، و`make-env.sh` اللي مابيضيّعش قيمة، و`master-key.sh`، و`RUNBOOK.md` | 14 |
+| `infra/server/postgres/*`، `smoke.sh`، `smoke-s3.yaml`، `docker-compose.yaml` | stack السيرفر (2): pgBackRest، وتجربة الاسترجاع من repo1 وrepo2، و`smoke.sh` بـ MinIO محلي كـ repo2 | 15 |
+| `e2e/*` (ويب وديسكتوب) | فحوصات التسليم في الريبو: الأدوار الستة، وC1، والخروج بشغل معلّق، والـ keychain اللي وقع على الديسكتوب | 16 |
+| `e2e/android/*`، `apps/app/app/vouchers.tsx` (testIDs) | Android على emulator صريح: الأدوار الستة، والاستيراد، وC1، والداتابيز القديمة | 17 |
+| `.github/workflows/ci.yml` | الـ CI | 18 |
 
-## قرارات مفترضة محتاجة تأكيد
+## قرارات المالك (أكّدها أحمد في 2026-11-30)
 
-المخطط مابيحسمش الحاجات دي. كل صف فيه افتراض والكود مكتوب عليه، والصفوف نفسها في M1c-2. **لو أحمد غيّر حاجة، الـ task المذكور بيتعدل قبل ما يبدأ.**
+المخطط مابيحسمش الحاجات دي، فكانت افتراضات والكود اتكتب عليها. **أحمد أكّدها كلها في 2026-11-30** (`.superpowers/sdd/m1c-decisions.md`)، وغيّر C11 (إيميل بدل Telegram)، وC10 اتعدّل بقرار مراجعة M1c-2 (D3). قرارات مراجعة الخطة دي (D1 وD2 وD3) متسجلة في نفس الملف ومطبّقة في Tasks 6 و13 و9. الصفوف نفسها في M1c-2.
 
-| # | الموضوع | الافتراض (المقترح) | البدائل والسبب | Task |
+| # | الموضوع | القرار (اتأكد) | البدائل والسبب | Task |
 |---|---|---|---|---|
-| C1 | الديمو الأول للشركة | **على staging نفسه (`fin.ahmedhelal.dev`) بعد تقويته وبالباك أب، في شركة ديمو منفصلة عن شركة التطوير.** نسخة production منفصلة بداتابيز جديدة قبل التشغيل الفعلي (M7)، وداتا الديمو بتتساب | نسخة production دلوقتي بتضاعف الذاكرة على سيرفر مشترك (Postgres مرتين وPowerSync وAPI)، والديمو مافيهوش داتا حقيقية. نفس ملفات `infra/server/` بتشتغل لـ production بـ `.env` تاني واسم مشروع تاني | M1c-2 |
+| C1 | الديمو الأول للشركة | **على staging نفسه (`fin.ahmedhelal.dev`) بعد تقويته وبالباك أب، في شركة ديمو منفصلة عن شركة التطوير.** نسخة production منفصلة بداتابيز جديدة قبل التشغيل الفعلي (M7)، وداتا الديمو بتتساب. **من ساعة ما شركة الديمو يبقى عليها أجهزة، staging مابقاش للتجربة وبس: كل `make-env.sh upgrade` بعد كده وكل تغيير للمفتاح الرئيسي لازم يحافظ على المفتاح القديم (في `SYNC_FILE_KEY_PREVIOUS_HEX` لحد ما `master-key.sh drop` يسمح) وعلى كلمة سر تشفير الباك أب (`<env>.pgbackrest`)؛ `upgrade` من غير فلاجات بيعمل كده (Task 14، `RUNBOOK.md`)** | نسخة production دلوقتي بتضاعف الذاكرة على سيرفر مشترك (Postgres مرتين وPowerSync وAPI)، والديمو مافيهوش داتا حقيقية. نفس ملفات `infra/server/` بتشتغل لـ production بـ `.env` تاني واسم مشروع تاني | M1c-2 |
 | C2 | فين التحديث الأوتوماتيك للديسكتوب | **على السيرفر: `https://fin.ahmedhelal.dev/desktop/` (generic provider)، والملفات بيرفعها المالك** | GitHub Releases على الريبو public: محتاج token في CI وبيربط التوزيع بحساب أحمد على GitHub. السيرفر بيخلي التوزيع تحت دومين الشركة ومن غير أي secret في CI | M1c-2 |
 | C3 | مفتاح SQLCipher: raw key ولا passphrase | **raw key (`x'<hex>'`) لأي داتابيز تتعمل من M1c ورايح، والداتابيز اللي اتعملت قبل كده بتفضل passphrase (علامة لكل مفتاح في SecureStore)، من غير rekey** | الـ passphrase بيشغّل PBKDF2 (256,000 لفة) مع كل اتصال بيفتح، وده بطء في أول فتحة على موبايلات المواقع الضعيفة، والمفتاح أصلاً 32 بايت عشوائي من الـ keychain. الـ rekey لكل داتابيز موجودة مخاطرة على الشغل المحلي من غير مكسب | 11 |
 | C4 | توقيع ملف تسطيب ويندوز | **من غير توقيع للديمو والتجربة** (ويندوز بيطلّع تحذير SmartScreen: "More info" ثم "Run anyway")، وشهادة توقيع باسم الشركة قبل التشغيل الفعلي | التوقيع محتاج شهادة مدفوعة باسم الشركة، والشركة لسه بتعمل D-U-N-S | M1c-2 |
 | C5 | توزيع Android للتجربة | **ملف APK مباشر على السيرفر (`/android/`) من EAS (internal، `buildType: apk`)**، وPlay internal testing قبل التشغيل الفعلي بحساب الشركة | Play محتاج حساب Play Console باسم الشركة وصفحة تطبيق ومراجعة | M1c-2 |
-| C6 | نطاق الـ CI على الريبو public | **`push` على أي فرع في الريبو ده و`workflow_dispatch` بس؛ من غير `pull_request`، ومن غير أي secret؛ اسم runner الـ Linux في متغير الريبو `ENGAZ_LINUX_RUNNER`؛ ملف تسطيب ويندوز بالتشغيل اليدوي بس** | تشغيل PRs من forks على ريبو public بيفتح باب لاستهلاك الـ runners من غير مكسب (مفيش مساهمين من بره). اسم الـ runner القياسي فيه كلمة من قايمة الفحص، فمابيتكتبش في الريبو | 17 |
+| C6 | نطاق الـ CI على الريبو public | **`push` على أي فرع في الريبو ده و`workflow_dispatch` بس؛ من غير `pull_request`، ومن غير أي secret؛ اسم runner الـ Linux في متغير الريبو `ENGAZ_LINUX_RUNNER`؛ ملف تسطيب ويندوز بالتشغيل اليدوي بس** | تشغيل PRs من forks على ريبو public بيفتح باب لاستهلاك الـ runners من غير مكسب (مفيش مساهمين من بره). اسم الـ runner القياسي فيه كلمة من قايمة الفحص، فمابيتكتبش في الريبو | 18 |
 | C7 | فين بيتبني ملف تسطيب ويندوز | **runner ويندوز في GitHub Actions (من غير Wine)، والويب بيتبني على runner الـ Linux ويتنقل artifact** | المخطط قال "electron-builder + Wine"؛ Wine على ماك ممكن يفتح نوافذ على شاشة أحمد، وصورة Docker بـ Wine بطيئة على ماك ARM. النتيجة نفس ملف NSIS | M1c-2 |
-| C8 | الباك أب "على مكان تاني" | **pgBackRest على repo1 محلي (`<backup-dir>`) وrepo2 على bucket متوافق مع S3 (المقترح Cloudflare R2، الدومين عليه أصلاً)، الاتنين متشفّرين** | من غير repo2 الباك أب على نفس السيرفر، والمخطط (11) بيطلب مكان تاني. لو المالك أجّل الـ bucket، repo1 بيكفي لشرط تسليم M1c والـ repo2 بيتضاف قبل التشغيل الفعلي | 14 (الملفات)، M1c-2 |
-| C9 | مفتاح `__proto__` في JSON (M1a T12) | **يتشال والطلب يكمل** (`onProtoPoisoning: 'remove'`)، فعملية بايظة من عميل بايظ بتتحجز لوحدها بدل ما الدفعة كلها ترجع 400 للأبد | 400 (الافتراضي): الجهاز يفضل يعيد نفس الدفعة من غير ما حد يشوف ليه | 4 |
-| C10 | هوية تطبيق التجربة | **`com.engaz.erp` واسم "إنجاز" على حساب Apple الفردي بتاع أحمد (TestFlight)، وبيتنقل لحساب الشركة بـ App Transfer قبل التشغيل الفعلي (قرار M1c)؛ نسخ التطوير بتفضل `com.engaz.erp.dev`** | لو اسم "إنجاز" محجوز في App Store Connect، اسم السجل "ENGAZ ERP" والاسم على الموبايل يفضل "إنجاز" | M1c-2 |
-| C11 | تنبيهات Uptime Kuma | **Telegram bot لأحمد** | الإيميل محتاج SMTP وأسرار زيادة | M1c-2 |
-| C12 | جهاز عمل تسجيل خروج offline (M1a M10) | **مابيتلغاش أوتوماتيك:** بيظهر متأخر بعد 7 أيام، والـ job بيمسح جلساته المنتهية بس | الإلغاء الأوتوماتيك بيكسر "الجلسة اللي خلصت مابتمسحش حاجة": جهاز موقع offline أكتر من 30 يوم لازم يرجع بنفس الجهاز ويرفع طابوره | 5 |
+| C8 | الباك أب "على مكان تاني" | **pgBackRest على repo1 محلي (`<backup-dir>`) وrepo2 على bucket متوافق مع S3 (المقترح Cloudflare R2، الدومين عليه أصلاً)، الاتنين متشفّرين** | من غير repo2 الباك أب على نفس السيرفر، والمخطط (11) بيطلب مكان تاني. لو المالك أجّل الـ bucket، repo1 بيكفي لشرط تسليم M1c والـ repo2 بيتضاف قبل التشغيل الفعلي. الـ smoke بيجرّب repo2 على MinIO محلي (Task 15) | 14 و15 (الملفات)، M1c-2 |
+| C9 | مفتاح `__proto__` في JSON (M1a T12) | **يتشال والطلب يكمل** (`onProtoPoisoning: 'remove'`): المفتاح بيروح والعملية بتتطبق عادي (الـ ingest بياخد أعمدة الجدول بس)، بدل ما الدفعة كلها ترجع 400 للأبد | 400 (الافتراضي): الجهاز يفضل يعيد نفس الدفعة من غير ما حد يشوف ليه | 4 |
+| C10 | هوية تطبيق التجربة | **`com.engaz.erp` واسم "إنجاز" على حساب Apple الفردي بتاع أحمد (TestFlight)، للديمو والتجربة. قبل التشغيل الفعلي حساب الشركة بينشر تطبيقه هو (bundle id تاني)، وكل iPhone بيرفع كل شغله الأول (مفيش حاجة مستنية) وبعدين يسطّب التطبيق الجديد ويدخل بنفس الحساب (مراجعة M1c-2، D3: الـ App Transfer محتاج نسخة منشورة على App Store)؛ نسخ التطوير بتفضل `com.engaz.erp.dev`** | لو اسم "إنجاز" محجوز في App Store Connect، اسم السجل "ENGAZ ERP" والاسم على الموبايل يفضل "إنجاز" | M1c-2 |
+| C11 | تنبيهات Uptime Kuma | **إيميل من حساب Gmail منفصل للتنبيهات بس** (اتغيّر من Telegram بقرار أحمد): أحمد بيعمل الحساب، ويشغّل 2-Step Verification، ويعمل App Password ويكتبها بنفسه في إشعار SMTP جوه Uptime Kuma (`smtp.gmail.com`، من خلال الـ SSH tunnel)، والتنبيهات بتروح لإيميله الأساسي. ولا سر SMTP بيدخل الريبو ولا الشات ولا سطر أمر. لو السيرفر لسه مابيوصلش لـ SMTP، المراقبة شغالة من غير تنبيهات لحد ما مزوّد الاستضافة يفتح 587 أو 465 (مراجعة M1c-2، D4) | Telegram bot (الافتراض الأول). لو السر ده اتسرّب من السيرفر، حساب التنبيهات بس هو اللي بيتكشف | M1c-2 |
+| C12 | جهاز عمل تسجيل خروج offline (M1a M10) | **مابيتلغاش أوتوماتيك:** بيظهر متأخر بعد 7 أيام، والـ job مابيمسحش غير صفوف جلسات منتهية الجهاز استعمل بعدها توكن أحدث (Task 5) | الإلغاء الأوتوماتيك بيكسر "الجلسة اللي خلصت مابتمسحش حاجة": جهاز موقع offline أكتر من 30 يوم لازم يرجع بنفس الجهاز ويرفع طابوره | 5 |
 | C13 | keychain الـ iOS | **`WHEN_UNLOCKED_THIS_DEVICE_ONLY`**: المفتاح مابيخرجش في باك أب iCloud ولا لجهاز تاني | `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` لو احتجنا مزامنة في الخلفية والموبايل مقفول (مش موجودة) | 11 |
-| C14 | `android.allowBackup` | **`false`**: باك أب أندرويد كان هيرجّع داتابيز من غير مفتاحها (المفتاح في Keystore) | الاستبعاد الجزئي بقواعد backup بيتنسى مع كل ملف جديد | 11 |
+| C14 | `android.allowBackup` | **`false`، كقفل تاني.** اللي فعلاً مخلّي الداتابيز برا باك أب السحابة وبرا النقل من موبايل لموبايل هي قواعد `dataExtractionRules`/`fullBackupContent` اللي plugin الـ `expo-secure-store` بيحطها (الافتراضي `configureAndroidBackup`: الـ shared prefs بس من غير SecureStore)، **فلازم تفضل** (مفيش `configureAndroidBackup: false`)، وإلا الداتابيز تدخل في النقل لموبايل تاني؛ `allowBackup: false` لوحده مابيمنعش النقل ده على API 31+ (مراجعة الخطة m17) | الاستبعاد الجزئي بقواعد backup بإيدينا بيتنسى مع كل ملف جديد | 11 |
 | C15 | تتبع الأخطاء (المخطط 11) | **يتأجل لـ M2** | محتاج قرار يا إما نستخدم الأداة الموجودة على السيرفر (التفاصيل في `SERVER.md`) يا إما واحدة جديدة، وSDK في التطبيق والسيرفر | — |
 
 ---
@@ -192,13 +193,18 @@ allowBuilds:
 
 Run:
 ```bash
-# the same one-liner as Step 2
+test ! -e .npmrc \
+  && grep -qx 'nodeLinker: isolated' pnpm-workspace.yaml \
+  && node -e "const p=require('./package.json');if(!p.engines||!p.engines.node)process.exit(1)" \
+  && node -e "const p=require('./apps/app/package.json');const bad=['@expo/ui','expo-glass-effect','expo-image','expo-symbols','expo-web-browser','react-native-reanimated','react-native-worklets'].filter((d)=>p.dependencies[d]);if(bad.length||p.scripts.lint){console.error('still there:',bad.join(' '),p.scripts.lint||'');process.exit(1)}" \
+  && grep -q '"noUncheckedIndexedAccess": true' apps/app/tsconfig.json \
+  && echo PASS || echo FAIL
 pnpm install --frozen-lockfile
 pnpm test && pnpm typecheck
 pnpm --filter @engaz/app exec expo install --check
 pnpm --filter @engaz/app export:web
 ```
-Expected: الفحص `PASS`. `pnpm install` مابيغيّرش حاجة. turbo كله `successful` بنفس أعداد `f0c78e0` (domain 117، i18n 86، ui 12، db 11، sync 12، api 259، data 117، desktop 17، app 89)، وtypecheck من غير أخطاء. `expo install --check` بيقول إن التبعيات متوافقة مع SDK 58. `apps/app/dist/index.html` اتبنى (Metro مابيلاقيش import لأي تبعية اتشالت). البناء الـ native بيتجرب في Task 16.
+Expected: الفحص `PASS`. `pnpm install` مابيغيّرش حاجة. turbo كله `successful` بنفس أعداد `f0c78e0` (domain 117، i18n 86، ui 12، db 11، sync 12، api 259، data 117، desktop 17، app 89)، وtypecheck من غير أخطاء. `expo install --check` بيقول إن التبعيات متوافقة مع SDK 58. `apps/app/dist/index.html` اتبنى (Metro مابيلاقيش import لأي تبعية اتشالت). البناء الـ native بيتجرب في Task 17.
 
 - [ ] **Step 5: Commit**
 
@@ -218,7 +224,7 @@ git push -u origin m1c1-repo-ci-hardening
 
 **Interfaces:**
 - Consumes: Task 1.
-- Produces: `pnpm lint` من الجذر = `eslint --max-warnings=0 .` (الـ CI بيشغّله في Task 17). القواعد: `@eslint/js` recommended + `typescript-eslint` recommended (من غير type information) + `react-hooks/rules-of-hooks` و`exhaustive-deps` على `apps/app` و`packages/ui`. اتجربت وقت كتابة الخطة على `f0c78e0` (نسخة مؤقتة في الـ scratchpad): 300 ملف، و5 ملاحظات بس: `no-require-imports` على صور `require('../../assets/images/icon.png')` في `GateLayout.tsx:7` و`CompanyBrand.tsx:7` (طريقة React Native للصور، فالقاعدة بتسمح بـ `.png`)، و3 `exhaustive-deps` مقصودة (تحت).
+- Produces: `pnpm lint` من الجذر = `eslint --max-warnings=0 .` (الـ CI بيشغّله في Task 18). القواعد: `@eslint/js` recommended + `typescript-eslint` recommended (من غير type information) + `react-hooks/rules-of-hooks` و`exhaustive-deps` على `apps/app` و`packages/ui`. اتجربت وقت كتابة الخطة على `f0c78e0` (نسخة مؤقتة في الـ scratchpad): 300 ملف، و5 ملاحظات بس: `no-require-imports` على صور `require('../../assets/images/icon.png')` في `GateLayout.tsx:7` و`CompanyBrand.tsx:7` (طريقة React Native للصور، فالقاعدة بتسمح بـ `.png`)، و3 `exhaustive-deps` مقصودة (تحت).
 - `typescript-eslint` 8.74.0 بيطلب `typescript <6.1.0`، والجذر على 7.0.2، عشان كده الإعداد في حزمة `@engaz/eslint-config` ليها `typescript@~6.0.3`، وpnpm بيحل الـ peer منها.
 
 - [ ] **Step 1: اكتب الإعداد**
@@ -410,8 +416,8 @@ git push
   - migration `0009`: `users_approval_limit_ck` (`approval_limit IS NULL OR approval_limit >= 0`، M1a T4).
   - migration `0010`: `ALTER ROLE engaz_app WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`.
   - `withAppRole(db, fn)` بينضّف `app.company_id` جوه الـ transaction (M1a T4)، فاتصال في الـ pool عليه إعداد قديم مايعرضش شركة.
-  - `packages/db/sql/server-roles.sql`: سكريبت psql بيعمل (أو بيحدّث) `engaz_api` (LOGIN، عضو في `engaz_app`، NOBYPASSRLS، مابيملكش حاجة) و`engaz_powersync` (LOGIN REPLICATION BYPASSRLS، SELECT على `public` والجداول الجاية)، والباسوردين من بيئة الكونتينر (`ENGAZ_API_DB_PASSWORD`، `ENGAZ_POWERSYNC_DB_PASSWORD`، 24 حرف على الأقل) عن طريق `\getenv`، مش من سطر الأوامر. Task 14 بيركّبه في كونتينر Postgres على `/engaz/server-roles.sql`.
-  - db: 11 → 22 اختبار.
+  - `packages/db/sql/server-roles.sql`: سكريبت psql بيعمل (أو بيحدّث) `engaz_api` (LOGIN، عضو في `engaz_app`، NOBYPASSRLS، مابيملكش حاجة) و`engaz_powersync` (LOGIN REPLICATION BYPASSRLS، وSELECT على جداول الـ publication `powersync` بالظبط، متولّدة من `pg_publication_tables` فمابتتفرقش عنها؛ من غير default privileges؛ وكل صلاحية قديمة بتتشال الأول، فـ `user_credentials` (hashes الباسوردات) و`refresh_sessions` (hashes التوكنات) مالهمش أي صلاحية، مراجعة الخطة I4)، والباسوردين من بيئة الكونتينر (`ENGAZ_API_DB_PASSWORD`، `ENGAZ_POWERSYNC_DB_PASSWORD`، 24 حرف على الأقل) عن طريق `\getenv`، مش من سطر الأوامر، والجلسة بتقفل تسجيل الجمل في الـ log قبلها (m3). Task 14 بيركّبه في كونتينر Postgres على `/engaz/server-roles.sql`، وبيتشغّل تاني بعد كل migrate.
+  - db: 11 → 23 اختبار.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
 
@@ -462,13 +468,14 @@ async function runRolesScript(): Promise<void> {
   if (result.exitCode !== 0) throw new Error(`server-roles.sql failed:\n${result.output}`);
 }
 
-interface RoleRow {
+/** A type, not an interface: drizzle's execute<T> wants a Record<string, unknown>, and an interface is not one. */
+type RoleRow = {
   rolcanlogin: boolean;
   rolsuper: boolean;
   rolbypassrls: boolean;
   rolreplication: boolean;
   owned: number;
-}
+};
 
 async function role(name: string): Promise<RoleRow> {
   const result = await owner.execute<RoleRow>(sql`
@@ -517,10 +524,22 @@ describe('database roles (M1c, M1a final review T4)', () => {
     expect((await api.execute(sql`SELECT * FROM engaz_login_lookup('nobody@a.test')`)).rows).toEqual([]);
   });
 
-  it('gives the PowerSync role a full read for its first snapshot and nothing to write', async () => {
+  it('gives the PowerSync role a read of the published tables for its first snapshot and nothing to write', async () => {
     expect(await role('engaz_powersync')).toEqual({ rolcanlogin: true, rolsuper: false, rolbypassrls: true, rolreplication: true, owned: 0 });
     expect((await sync.select().from(projects)).map((row) => row.id)).toEqual([PROJECT]);
     await expect(sync.insert(projects).values({ id: '0193a0c4-0000-7000-8000-00000000a002', companyId: A, code: 'P2', name: 'x' })).rejects.toSatisfy(failsWith('42501'));
+  });
+
+  it('never lets the PowerSync role read the password or refresh-token hashes: only the published tables (review I4)', async () => {
+    for (const table of ['user_credentials', 'refresh_sessions']) {
+      await expect(sync.execute(sql`SELECT count(*) FROM ${sql.identifier(table)}`)).rejects.toSatisfy(failsWith('42501'));
+    }
+    const granted = await owner.execute<{ name: string }>(
+      sql`SELECT table_name AS name FROM information_schema.role_table_grants WHERE grantee = 'engaz_powersync' AND privilege_type = 'SELECT' ORDER BY 1`,
+    );
+    const published = await owner.execute<{ name: string }>(sql`SELECT tablename AS name FROM pg_publication_tables WHERE pubname = 'powersync' ORDER BY 1`);
+    expect(published.rows.length).toBeGreaterThan(0);
+    expect(granted.rows.map((row) => row.name)).toEqual(published.rows.map((row) => row.name));
   });
 
   it('runs again on a redeploy without changing anything', async () => {
@@ -704,6 +723,10 @@ export async function withAppRole<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promis
 -- Both passwords come from the container's environment, never from the command line. Safe to run again: it only states
 -- the attributes, grants and passwords once more.
 \set ON_ERROR_STOP on
+-- Review m3: the statements below carry the two passwords. This superuser session never writes a statement to the
+-- server log, not even one that fails (log_min_error_statement defaults to error).
+SET log_min_error_statement = panic;
+SET log_statement = 'none';
 \getenv api_password ENGAZ_API_DB_PASSWORD
 \getenv powersync_password ENGAZ_POWERSYNC_DB_PASSWORD
 -- An unset variable is left as :'name' by psql, which is a syntax error here: the script stops.
@@ -720,18 +743,26 @@ ALTER ROLE engaz_api WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATIO
 GRANT engaz_app TO engaz_api;
 
 -- PowerSync's replication user, as its Postgres guide asks: REPLICATION for the slot, BYPASSRLS or its first snapshot
--- of the RLS tables sees zero rows, and read-only access to the published tables (including the ones added later).
+-- of the RLS tables sees zero rows, and read-only access to the published tables.
 SELECT 'CREATE ROLE engaz_powersync LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engaz_powersync') \gexec
 ALTER ROLE engaz_powersync WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION BYPASSRLS PASSWORD :'powersync_password';
 GRANT USAGE ON SCHEMA public TO engaz_powersync;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO engaz_powersync;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO engaz_powersync;
+-- Review I4: SELECT on exactly the tables of the powersync publication, read from it so the two never drift. BYPASSRLS
+-- skips RLS, so a table that is never published (user_credentials: password hashes; refresh_sessions: token hashes)
+-- must have no grant at all. Every grant goes first (an older version of this script, a table that left the
+-- publication), in the same transaction as the new ones, so PowerSync never meets a gap. No default privileges: this
+-- script runs again after every migrate, so a newly published table gets its grant then.
+BEGIN;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM engaz_powersync;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM engaz_powersync;
+SELECT format('GRANT SELECT ON %I.%I TO engaz_powersync', schemaname, tablename) FROM pg_publication_tables WHERE pubname = 'powersync' ORDER BY 1 \gexec
+COMMIT;
 ```
 
 - [ ] **Step 4: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/db test && pnpm test && pnpm typecheck`
-Expected: db `22 passed` (11 قديم + 6 في `migrations.test.ts` + 5 في `roles.test.ts`). باقي الحزم زي ما هي (الـ api بيطبّق الـ migrations الجديدة في كل Testcontainer). typecheck من غير أخطاء.
+Expected: db `23 passed` (11 قديم + 6 في `migrations.test.ts` + 6 في `roles.test.ts`). باقي الحزم زي ما هي (الـ api بيطبّق الـ migrations الجديدة في كل Testcontainer). typecheck من غير أخطاء.
 
 - [ ] **Step 5: طبّق على داتابيز dev**
 
@@ -1056,8 +1087,9 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): Fa
     logger: deps.logger ? { redact: ['req.headers.authorization'] } : false,
     bodyLimit: 25 * 1024 * 1024,
     trustProxy: deps.cfg.trustProxy,
-    // Decision C9 (M1a T12): a __proto__ or constructor.prototype key is dropped and the request goes on, so a corrupt
-    // client's upload is held op by op instead of a 400 for the whole batch that the device retries forever.
+    // Decision C9 (M1a T12): a __proto__ or constructor.prototype key is dropped and the request goes on. The op it was
+    // in is then applied as usual (ingest keeps only the table's columns), instead of a 400 for the whole batch that the
+    // device would retry forever.
     onProtoPoisoning: 'remove',
     onConstructorPoisoning: 'remove',
   });
@@ -1206,25 +1238,27 @@ git push
 
 ---
 
-### Task 5: تنضيف جلسات الـ refresh كل ساعة (M13، M10)
+### Task 5: تنضيف جلسات الـ refresh كل ساعة (M13، M10) من غير ما رسالة المسح لجهاز مسروق تضيع
 
 **Files:**
 - Create (مولّد): `packages/db/migrations/0011_refresh_prune.sql` (custom) و`meta/0011_snapshot.json` وسطر الـ journal
 - Create: `apps/api/src/maintenance.ts`، `apps/api/test/maintenance.test.ts`
-- Modify: `apps/api/src/server.ts`
+- Modify: `apps/api/src/server.ts`، `apps/api/src/routes/admin-users.ts` (تعليق بس)
 
 **Interfaces:**
 - Consumes: `errorForLog` (Task 4)، `withAppRole` (Task 3).
 - Produces:
-  - `engaz_prune_refresh_sessions(p_keep interval) RETURNS integer`: SECURITY DEFINER، بيمسح من كل الشركات صفوف `refresh_sessions` اللي التوكن بتاعها خلص من أكتر من `p_keep`، و`EXECUTE` لـ `engaz_app` بس. صف خلص مابيقررش حاجة: الـ refresh بيرفض التوكن المنتهي قبل أي فحص reuse (ترتيب I2 في M1a).
+  - `engaz_prune_refresh_sessions(p_keep interval) RETURNS integer`: SECURITY DEFINER، و`EXECUTE` لـ `engaz_app` بس. بيمسح من كل الشركات صفوف `refresh_sessions` اللي خلصت من أكتر من `p_keep` وبس اللي مابقتش بتقرر حاجة (مراجعة الخطة C1): أبداً صف جهاز ملغي، لأن `device-status` والـ refresh بيردّوا `device_revoked` وعلامة المسح لأي توكن الجهاز مسكه، قبل فحص الانتهاء، فموبايل مسروق راجع بعد 60 يوم لسه بيتمسح (M1a final review I3)؛ وبس صف الجهاز عدّاه، يعني فيه صف أحدث لنفس الجهاز اتستعمل (`rotated_at`). فأحدث صف لكل جهاز بيفضل دايماً، وكمان التوكن اللي رد تدويره ماوصلش للجهاز.
+  - تعليق `admin-users.ts` عن الـ refresh بعد إيقاف المستخدم بقى بيقول الحقيقة كلها (re-review M1b: صقل التعليق): طول ما المستخدم متوقف الرد `user_disabled`، وبعد ما يرجع التوكن اللي ماتدوّرش بياخد `invalid_refresh` هادي.
   - `pruneRefreshSessions(db: Db): Promise<number>` و`startMaintenance(db, log, intervalMs?): () => void` (أول مرة بعد دقيقة وبعدين كل ساعة، والـ timers `unref`).
   - قرار C12: مفيش إلغاء أوتوماتيك لجهاز.
-  - api: 268 → 270.
+  - api: 268 → 272.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
 `apps/api/test/maintenance.test.ts`:
 ```ts
+import { eq } from 'drizzle-orm';
 import { refreshSessions } from '@engaz/db';
 import { newId } from '@engaz/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -1242,25 +1276,30 @@ afterAll(async () => {
   await env.stop();
 });
 
-const sessionRow = (session: TestSession, tokenHash: string, expiresAt: Date) => ({
+const sessionRow = (session: TestSession, tokenHash: string, createdAt: Date, expiresAt: Date) => ({
   id: newId(),
   companyId: session.companyId,
   userId: session.userId,
   deviceId: session.deviceId,
   tokenHash,
+  createdAt,
   expiresAt,
 });
 
+const held = (session: TestSession) => ({ refreshToken: session.refreshToken, deviceId: session.deviceId });
+
 describe('refresh session cleanup (M1a plan review M13)', () => {
-  it('deletes the rows whose token expired more than 30 days ago, in every company, and nothing else', async () => {
+  it("deletes an active device's rows that expired more than 30 days ago once it used a newer token, in every company, and nothing else", async () => {
     const a = await loginAs(env.app, await seedTestCompany(env.db, newId()), 'storekeeper');
     const b = await loginAs(env.app, await seedTestCompany(env.db, newId()), 'treasurer');
     const now = Date.now();
     await env.db.insert(refreshSessions).values([
-      sessionRow(a, `old-a-${newId()}`, new Date(now - 31 * DAY)),
-      sessionRow(b, `old-b-${newId()}`, new Date(now - 45 * DAY)),
-      sessionRow(a, `recent-${newId()}`, new Date(now - 2 * DAY)),
+      sessionRow(a, `old-a-${newId()}`, new Date(now - 61 * DAY), new Date(now - 31 * DAY)),
+      sessionRow(b, `old-b-${newId()}`, new Date(now - 76 * DAY), new Date(now - 45 * DAY)),
+      sessionRow(a, `recent-${newId()}`, new Date(now - 32 * DAY), new Date(now - 2 * DAY)),
     ]);
+    // Each device uses its login token once: it has moved past every older row.
+    for (const session of [a, b]) expect((await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: held(session) })).statusCode).toBe(200);
     const before = await env.db.select().from(refreshSessions);
     expect(await pruneRefreshSessions(env.db)).toBe(2);
     const after = await env.db.select().from(refreshSessions);
@@ -1272,8 +1311,34 @@ describe('refresh session cleanup (M1a plan review M13)', () => {
   it('keeps the live session: the device still refreshes after a cleanup', async () => {
     const keeper = await loginAs(env.app, await seedTestCompany(env.db, newId()), 'storekeeper');
     await pruneRefreshSessions(env.db);
-    const refreshed = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: keeper.refreshToken, deviceId: keeper.deviceId } });
+    const refreshed = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: held(keeper) });
     expect(refreshed.statusCode).toBe(200);
+  });
+
+  it('keeps every row of a revoked device: a phone that comes back after 60 days still learns about its wipe (M1a final review I3)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const owner = await loginAs(env.app, company, 'owner', 'web');
+    const phone = await loginAs(env.app, company, 'storekeeper');
+    // Its only session expired 45 days ago, and then the owner pressed "revoke + wipe".
+    await env.db.update(refreshSessions).set({ expiresAt: new Date(Date.now() - 45 * DAY) }).where(eq(refreshSessions.deviceId, phone.deviceId));
+    const revoked = await env.app.inject({ method: 'POST', url: `/api/admin/devices/${phone.deviceId}/revoke`, headers: { authorization: `Bearer ${owner.token}` }, payload: { wipe: true } });
+    expect(revoked.statusCode).toBe(200);
+    await pruneRefreshSessions(env.db);
+    const status = await env.app.inject({ method: 'POST', url: '/api/auth/device-status', payload: held(phone) });
+    expect([status.statusCode, status.json()]).toEqual([200, { revoked: true, wipe: true }]);
+    const refreshed = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: held(phone) });
+    expect([refreshed.statusCode, refreshed.json()]).toEqual([403, { error: 'device_revoked', wipe: true }]);
+  });
+
+  it('keeps the token whose rotation answer never arrived: an active device keeps everything from its newest used token on', async () => {
+    const keeper = await loginAs(env.app, await seedTestCompany(env.db, newId()), 'storekeeper');
+    // The server rotates the login token, but its answer is lost: the phone still holds the login token.
+    expect((await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: held(keeper) })).statusCode).toBe(200);
+    await env.db.update(refreshSessions).set({ expiresAt: new Date(Date.now() - 45 * DAY) }).where(eq(refreshSessions.deviceId, keeper.deviceId));
+    await pruneRefreshSessions(env.db);
+    expect(await env.db.select().from(refreshSessions).where(eq(refreshSessions.deviceId, keeper.deviceId))).toHaveLength(2);
+    const status = await env.app.inject({ method: 'POST', url: '/api/auth/device-status', payload: held(keeper) });
+    expect([status.statusCode, status.json()]).toEqual([200, { revoked: false }]);
   });
 });
 ```
@@ -1288,9 +1353,14 @@ Expected: FAIL: `Cannot find module '../src/maintenance'`.
 Run: `pnpm --filter @engaz/db db:generate --custom --name refresh_prune`
 Expected: `packages/db/migrations/0011_refresh_prune.sql` و`meta/0011_snapshot.json` وسطر الـ journal. بدّل محتوى الـ SQL كله بـ:
 ```sql
--- M1a plan review M13: refresh_sessions gets a row per rotation, about 35,000 a year per device. A row whose token
--- expired more than p_keep ago decides nothing: refresh refuses an expired token before any reuse check. SECURITY
--- DEFINER, because the API's role sees one company at a time. Returns how many rows went.
+-- M1a plan review M13: refresh_sessions gets a row per rotation, about 35,000 a year per device. This deletes, in every
+-- company, the rows that expired more than p_keep ago and can no longer decide anything (M1c-1 plan review C1):
+-- - never a row of a revoked device: device-status and refresh answer device_revoked and the wipe flag for any token the
+--   device ever held, before the expiry check, so a stolen phone that comes back after months still wipes (M1a final
+--   review I3);
+-- - only a row its device has moved past: a newer row of the same device was used (rotated). So the newest row of
+--   every device stays, and so does a token whose rotation answer never reached the device (it still holds that one).
+-- SECURITY DEFINER, because the API's role sees one company at a time. Returns how many rows went.
 CREATE FUNCTION engaz_prune_refresh_sessions(p_keep interval) RETURNS integer
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -1299,7 +1369,13 @@ BEGIN
   IF p_keep < interval '1 day' THEN
     RAISE EXCEPTION 'keep at least one day of expired refresh sessions' USING ERRCODE = 'invalid_parameter_value';
   END IF;
-  DELETE FROM refresh_sessions WHERE expires_at < now() - p_keep;
+  DELETE FROM refresh_sessions r
+   WHERE r.expires_at < now() - p_keep
+     AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = r.device_id AND d.revoked_at IS NOT NULL)
+     AND EXISTS (
+       SELECT 1 FROM refresh_sessions n
+        WHERE n.device_id = r.device_id AND n.created_at > r.created_at AND n.rotated_at IS NOT NULL
+     );
   GET DIAGNOSTICS removed = ROW_COUNT;
   RETURN removed;
 END
@@ -1316,12 +1392,12 @@ import { sql } from 'drizzle-orm';
 import { withAppRole, type Db } from '@engaz/db';
 import { errorForLog } from './errors';
 
-/** M1a plan review M13: an expired refresh-session row stays this long, then goes. */
+/** M1a plan review M13: an expired refresh-session row stays at least this long; after it, it goes once nothing needs it. */
 export const REFRESH_SESSION_KEEP = '30 days';
 export const MAINTENANCE_INTERVAL_MS = 3_600_000;
 const FIRST_RUN_MS = 60_000;
 
-/** Deletes the refresh_sessions rows whose token expired more than REFRESH_SESSION_KEEP ago, in every company. */
+/** Deletes, in every company, the refresh_sessions rows that expired more than REFRESH_SESSION_KEEP ago and decide nothing any more (0011). */
 export async function pruneRefreshSessions(db: Db): Promise<number> {
   const result = await withAppRole(db, (tx) =>
     tx.execute<{ removed: number }>(sql`select engaz_prune_refresh_sessions(${REFRESH_SESSION_KEEP}::interval) as removed`),
@@ -1336,8 +1412,9 @@ interface MaintenanceLog {
 
 /**
  * The hourly cleanup inside the API (one API process per server). The timers never keep the process alive, and a
- * failure only logs. Decision C12 (M1a final review M10): a device whose user signed out offline is not retired here.
- * It shows late after 7 days, and a password login on it later reuses it, so its queue still uploads as the same device.
+ * failure only logs. Decision C12 (M1a final review M10): the job never retires a silent device. Silence cannot tell a
+ * sign-out that never reached the server from a session that expired while the device was away, and that device's
+ * queue must still upload as the same device after a password login. A silent device only shows late after 7 days.
  */
 export function startMaintenance(db: Db, log: MaintenanceLog, intervalMs: number = MAINTENANCE_INTERVAL_MS): () => void {
   const run = (): void => {
@@ -1372,6 +1449,20 @@ startMaintenance(db, app.log);
 console.log(`api listening on http://${cfg.host}:${cfg.port}`);
 ```
 
+في `apps/api/src/routes/admin-users.ts` بدّل:
+```ts
+        // Review R1: an admin action, not theft. A later refresh with one of these tokens that was never rotated gets a
+        // quiet invalid_refresh (no reuse alarm, the device signs in again with its password); a rotated one that comes
+        // back is still theft (A3) and raises the alarm (sessions.ts refresh).
+```
+بـ:
+```ts
+        // Review R1: an admin action, not theft. While the user stays disabled, a refresh with any of these tokens answers
+        // user_disabled. Once the owner enables them again, a token that was never rotated gets a quiet invalid_refresh (no
+        // reuse alarm; the device signs in again with its password and goes on as the same device), while a rotated one
+        // that comes back is still theft (A3) and raises the alarm (sessions.ts refresh).
+```
+
 - [ ] **Step 4: شغّل الاختبارات وطبّق على dev**
 
 Run:
@@ -1379,38 +1470,44 @@ Run:
 pnpm --filter @engaz/api test && pnpm --filter @engaz/db test && pnpm typecheck
 pnpm --filter @engaz/db db:migrate
 ```
-Expected: api `270 passed`، db `22 passed`، typecheck نضيف، و`migrations applied`.
+Expected: api `272 passed` (268 + 4)، db `23 passed`، typecheck نضيف، و`migrations applied`. الاختبار التالت هو سيناريو المراجعة C1 بالظبط: بالقاعدة القديمة (كل صف خلص من 30 يوم) صف الموبايل كان هيتمسح و`device-status` كان هيرجّع 401.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add packages/db/migrations apps/api
-git commit -m "feat(api): hourly cleanup of refresh sessions expired for 30 days (M13); no automatic device retirement (C12)"
+git commit -m "feat(api): hourly cleanup of refresh sessions that decide nothing any more (M13); a revoked device keeps every row, so its wipe still arrives; no automatic device retirement (C12)"
 git push
 ```
 
 ---
 
-### Task 6: تغيير المفتاح الرئيسي من غير ما ملف أو نسخة escrow تضيع (R-M6)
+### Task 6: تغيير المفتاح الرئيسي من غير ما ملف أو نسخة escrow تضيع، وشيل المفتاح القديم خطوة متفحوصة (R-M6، قرار D1)
 
 **Files:**
-- Modify: `apps/api/src/config.ts`، `apps/api/src/auth/sessions.ts`، `apps/api/src/routes/auth.ts`، `apps/api/src/routes/sync-import.ts`، `apps/api/test/helpers.ts`، `apps/api/test/config.test.ts`
-- Create: `apps/api/test/key-rotation.test.ts`
-- Modify: `packages/data/src/api-client.ts`
+- Modify: `packages/db/src/schema.ts`
+- Create (مولّد): `packages/db/migrations/0012_device_key_ids.sql` و`meta/0012_snapshot.json` وسطر الـ journal
+- Modify: `apps/api/src/config.ts`، `apps/api/src/devices.ts`، `apps/api/src/auth/sessions.ts`، `apps/api/src/routes/auth.ts`، `apps/api/src/routes/sync-import.ts`، `apps/api/test/helpers.ts`، `apps/api/test/config.test.ts`
+- Create: `apps/api/src/master-keys.ts`، `apps/api/scripts/master-keys.ts`، `apps/api/test/key-rotation.test.ts`، `apps/api/test/master-keys.test.ts`
+- Modify: `packages/data/src/api-client.ts`، `packages/data/src/session.ts`، `packages/data/test/auth.test.ts`
 - Create: `apps/app/src/state/escrow.ts`، `apps/app/src/state/escrow.test.ts`
 - Modify: `apps/app/src/db/key.ts`، `apps/app/src/db/key.web.ts`، `apps/app/src/db/key.native.ts`، `apps/app/src/state/AppProvider.tsx`
 
 **Interfaces:**
-- Consumes: `deriveDeviceSyncKey`، `deriveDeviceEscrowKey` (`@engaz/sync`)؛ `KeyVault.unlockWithEscrow`.
-- Produces:
-  - `ApiConfig.previousSyncFileKeyHex: string | null` من `SYNC_FILE_KEY_PREVIOUS_HEX` (فاضي = null؛ 64 hex؛ لازم يختلف عن `SYNC_FILE_KEY_HEX`).
-  - `EscrowKeys { dbKeyEscrowHex: string; dbKeyEscrowPreviousHex?: string }` في `apps/api/src/auth/sessions.ts`؛ ردود الدخول (200، و`403 device_revoked` من غير مسح، و`403 user_disabled`) بيكون فيها `dbKeyEscrowPreviousHex` بس طول ما المفتاح القديم متسجّل.
-  - الاستيراد بيفك الملف بالمفتاح الحالي، ولو فشل والمفتاح القديم متسجّل بيجرّب القديم.
-  - `LoginResponse.dbKeyEscrowPreviousHex?: string` في `@engaz/data`.
-  - `EscrowKeys { current: string; previous?: string }`، و`escrowKeysFrom(body)`، و`openEscrowCopy(keys, unlock)` في `apps/app/src/state/escrow.ts`.
-  - `KeyVault.rewrapEscrow(key, { keyHex, deviceId }): void` (الويب بيكتب نسخة escrow جديدة؛ native مالوش حاجة).
-  - إجراء التغيير على السيرفر في M1c-2. على staging دلوقتي المفتاح بيتغيّر من غير مفتاح قديم، لأن migration `0004` بتمسح كل أجهزة M0.
-  - api: 270 → 274. app: 89 → 92.
+- Consumes: `deriveDeviceSyncKey`، `deriveDeviceEscrowKey` (`@engaz/sync`)؛ `touchDevice` (`apps/api/src/devices.ts`)؛ `KeyVault.unlockWithEscrow`.
+- Produces (قرار D1، مراجعة الخطة I2: التغيير كان شغال بس طول ما المفتاح القديم موجود، ومحدش كان يعرف إمتى يتشال):
+  - `ApiConfig.previousSyncFileKeysHex: string[]` من `SYNC_FILE_KEY_PREVIOUS_HEX`: مفاتيح مفصولة بفاصلة، الأحدث الأول؛ فاضي = `[]`؛ كل واحد 64 hex، من غير تكرار، ومفيش واحد زي `SYNC_FILE_KEY_HEX`. تغيير تاني للمفتاح مابيشيلش مفتاح التغيير الأولاني.
+  - `masterKeyId(hex: string): string` في `apps/api/src/master-keys.ts`: أول 16 hex من SHA-256 على `engaz-master-key-id-v1:` + المفتاح بحروف صغيرة. ده اسم المفتاح عند المشغّل، مش المفتاح، و`infra/server/master-key.sh` (Task 14) بيحسب نفس الـ id بـ openssl (اختبارين بيثبّتوا نفس القيمة `19179fcec722c4db`).
+  - عمودين جداد في `devices` (migration `0012`): `file_key_id` و`escrow_key_id`. `touchDevice(tx, deviceId, keys?)` بيكتبهم مع `last_seen_at` في كل بداية جلسة: الدخول بالباسورد بيكتب الاتنين (السيرفر سلّم مفتاح الملف ومفتاح الـ escrow)، والـ refresh بيكتب `file_key_id` بس.
+  - `EscrowKeys { dbKeyEscrowHex: string; dbKeyEscrowPreviousHex?: string[] }` في `apps/api/src/auth/sessions.ts`: ردود الدخول (200، و`403 device_revoked` من غير مسح، و`403 user_disabled`) فيها `dbKeyEscrowPreviousHex` (واحد لكل مفتاح قديم، بنفس الترتيب) بس طول ما القايمة مش فاضية.
+  - رد `POST /api/auth/refresh` بقى فيه `syncFileKeyHex` (مفتاح ملف المزامنة الحالي بتاع الجهاز)، ومفيهوش أي مفتاح escrow أبداً (A5 زي ما هو).
+  - الاستيراد بيفك الملف بالمفتاح الحالي، وبعدين بكل مفتاح قديم بالترتيب.
+  - `devicesNeedingKey(db, keyId): Promise<DeviceOnKey[]>` وCLI `node dist/master-keys.mjs devices-on <key-id>` في `apps/api/scripts/master-keys.ts` (Task 14 بيضيفه للـ bundle، وبيشتغل في خدمة `migrate` بصاحب الداتابيز): الأجهزة اللي لسه ممكن تجيب ملف أو نسخة escrow مقفولة بالمفتاح ده (النشطة، واللي اتلغت من غير مسح لأن ملفاتها لسه بتتقبل وتتحجز، A6)، وexit 1 لو فيه جهاز.
+  - `LoginResponse.dbKeyEscrowPreviousHex?: string[]` و`RefreshResponse.syncFileKeyHex?: string` في `@engaz/data`، و`applyRefresh` بيحفظ مفتاح الملف في `local_device`: التصدير بعد أول refresh بيتقفل بمفتاح المفتاح الرئيسي الحالي.
+  - `EscrowKeys { current: string; previous: string[] }`، و`escrowKeysFrom(body)`، و`openEscrowCopy(keys, unlock)` في `apps/app/src/state/escrow.ts`.
+  - `KeyVault.rewrapEscrow(key, { keyHex, deviceId }): void` (الويب بيكتب نسخة escrow؛ native مالوش حاجة؛ الديسكتوب من Task 13). بعد كل دخول بالباسورد نسخة الـ escrow بتفتح بمفتاح الدخول ده: بتتكتب لو الجهاز مالوش نسخة، وبتتغلّف تاني لو كانت بتفتح بمفتاح قديم بس. ده اللي بيخلّي `escrow_key_id` على السيرفر صادق.
+  - شيل مفتاح قديم خطوة متفحوصة بترفض طول ما فيه جهاز محتاجه (`master-key.sh drop` و`RUNBOOK.md`، Task 14). على staging (M1c-2، قرار C17) المفتاح بيتغيّر من غير مفتاح قديم (`make-env.sh upgrade ... --rotate-master-key --no-previous-key`)، لأن migration `0004` بتمسح كل أجهزة M0.
+  - api: 272 → 280. data: 117 → 118. app: 89 → 92.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
 
@@ -1421,11 +1518,13 @@ import { deriveDeviceEscrowKey, deriveDeviceSyncKey, encryptSyncFile } from '@en
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loginAs, seedTestCompany, startTestEnv, TEST_PASSWORD, testConfig, type TestEnv } from './helpers';
 
-const PREVIOUS = '22'.repeat(32);
+/** D1 (review I2): two earlier rotations, newest first. */
+const NEWER = '22'.repeat(32);
+const OLDER = '44'.repeat(32);
 let env: TestEnv;
 
 beforeAll(async () => {
-  env = await startTestEnv({ ...testConfig, previousSyncFileKeyHex: PREVIOUS });
+  env = await startTestEnv({ ...testConfig, previousSyncFileKeysHex: [NEWER, OLDER] });
 });
 
 afterAll(async () => {
@@ -1440,21 +1539,21 @@ async function emptyFileSealedWith(masterHex: string): Promise<{ file: string; i
   return { file: encryptSyncFile(payload, deriveDeviceSyncKey(masterHex, company.companyId, author.deviceId)), importerToken: importer.token };
 }
 
-describe('master key rotation (M1a re-review R-M6)', () => {
-  it('gives the escrow key of the previous master beside the current one at a password login', async () => {
+describe('master key rotation (M1a re-review R-M6, D1)', () => {
+  it('gives the escrow key of every previous master, newest first, beside the current one at a password login', async () => {
     const company = await seedTestCompany(env.db, newId());
     const response = await env.app.inject({
       method: 'POST',
       url: '/api/auth/login',
       payload: { identifier: company.emails.treasurer, password: TEST_PASSWORD, device: { kind: 'web' } },
     });
-    const body = response.json() as { device: { id: string }; dbKeyEscrowHex: string; dbKeyEscrowPreviousHex?: string };
+    const body = response.json() as { device: { id: string }; dbKeyEscrowHex: string; dbKeyEscrowPreviousHex?: string[] };
     expect(body.dbKeyEscrowHex).toBe(deriveDeviceEscrowKey(testConfig.syncFileKeyHex, company.companyId, body.device.id));
-    expect(body.dbKeyEscrowPreviousHex).toBe(deriveDeviceEscrowKey(PREVIOUS, company.companyId, body.device.id));
+    expect(body.dbKeyEscrowPreviousHex).toEqual([NEWER, OLDER].map((master) => deriveDeviceEscrowKey(master, company.companyId, body.device.id)));
   });
 
-  it('imports a file a device sealed with its key from before the rotation', async () => {
-    const { file, importerToken } = await emptyFileSealedWith(PREVIOUS);
+  it('imports a file a device sealed before both rotations', async () => {
+    const { file, importerToken } = await emptyFileSealedWith(OLDER);
     const response = await env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${importerToken}` }, payload: { file } });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ applied: 0, quarantined: 0 });
@@ -1466,16 +1565,117 @@ describe('master key rotation (M1a re-review R-M6)', () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: 'invalid_sync_file' });
   });
+
+  it('hands out the current sync-file key at every refresh, and never an escrow key (D1, A5)', async () => {
+    const keeper = await loginAs(env.app, await seedTestCompany(env.db, newId()), 'storekeeper');
+    const refreshed = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: keeper.refreshToken, deviceId: keeper.deviceId } });
+    const body = refreshed.json() as Record<string, unknown>;
+    expect(body.syncFileKeyHex).toBe(deriveDeviceSyncKey(testConfig.syncFileKeyHex, keeper.companyId, keeper.deviceId));
+    expect(Object.keys(body).filter((key) => key.startsWith('dbKeyEscrow'))).toEqual([]);
+  });
+});
+```
+
+`apps/api/test/master-keys.test.ts`:
+```ts
+import { eq } from 'drizzle-orm';
+import { devices } from '@engaz/db';
+import { newId } from '@engaz/domain';
+import { deriveDeviceSyncKey } from '@engaz/sync';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { devicesNeedingKey } from '../scripts/master-keys';
+import { buildApp } from '../src/app';
+import { masterKeyId } from '../src/master-keys';
+import { loginAs, seedTestCompany, startTestEnv, TEST_PASSWORD, testConfig, type TestEnv, type TestSession } from './helpers';
+
+/** Before the rotation the master is testConfig's; after it NEW is the master and OLD the previous one. */
+const OLD = testConfig.syncFileKeyHex;
+const NEW = '55'.repeat(32);
+let env: TestEnv;
+let rotated: FastifyInstance;
+
+beforeAll(async () => {
+  env = await startTestEnv();
+  // The same database once SYNC_FILE_KEY_HEX changed (D1): what the API answers after the rotation.
+  rotated = buildApp({ db: env.db, cfg: { ...testConfig, syncFileKeyHex: NEW, previousSyncFileKeysHex: [OLD] } });
+  await rotated.ready();
+});
+
+afterAll(async () => {
+  await rotated.close();
+  await env.stop();
+});
+
+async function keyIdsOf(deviceId: string): Promise<{ file: string | null; escrow: string | null } | undefined> {
+  const [row] = await env.db.select({ file: devices.fileKeyId, escrow: devices.escrowKeyId }).from(devices).where(eq(devices.id, deviceId));
+  return row;
+}
+
+const refreshOn = (app: FastifyInstance, session: TestSession) =>
+  app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: session.refreshToken, deviceId: session.deviceId } });
+
+describe('which devices still need an old master key (D1, review I2)', () => {
+  it('names a key by the id master-key.sh computes, whatever its letter case', () => {
+    expect(masterKeyId('ab'.repeat(32))).toBe('19179fcec722c4db');
+    expect(masterKeyId('AB'.repeat(32))).toBe('19179fcec722c4db');
+  });
+
+  it('records the master of the keys each answer hands out: both at a password login, the file key at a refresh', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const web = await loginAs(env.app, company, 'accountant', 'web');
+    expect(await keyIdsOf(web.deviceId)).toEqual({ file: masterKeyId(OLD), escrow: masterKeyId(OLD) });
+    const refreshed = await refreshOn(rotated, web);
+    expect((refreshed.json() as { syncFileKeyHex: string }).syncFileKeyHex).toBe(deriveDeviceSyncKey(NEW, company.companyId, web.deviceId));
+    expect(await keyIdsOf(web.deviceId)).toEqual({ file: masterKeyId(NEW), escrow: masterKeyId(OLD) });
+  });
+
+  it('lists every device that can still bring a file or an escrow copy of the old key, until each one moved on', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const owner = await loginAs(env.app, company, 'owner', 'web');
+    const web = await loginAs(env.app, company, 'accountant', 'web');
+    const away = await loginAs(env.app, company, 'treasurer');
+    const moved = await loginAs(env.app, company, 'storekeeper');
+    const kept = await loginAs(env.app, company, 'engineer');
+    const wiped = await loginAs(env.app, company, 'auditor');
+    for (const [device, wipe] of [
+      [kept, false],
+      [wiped, true],
+    ] as const) {
+      const revoked = await env.app.inject({ method: 'POST', url: `/api/admin/devices/${device.deviceId}/revoke`, headers: { authorization: `Bearer ${owner.token}` }, payload: { wipe } });
+      expect(revoked.statusCode).toBe(200);
+    }
+    // After the rotation the accountant's web device and the storekeeper's phone refresh; the treasurer's phone is away.
+    for (const session of [web, moved]) expect((await refreshOn(rotated, session)).statusCode).toBe(200);
+    const listed = async (): Promise<string[]> =>
+      (await devicesNeedingKey(env.db, masterKeyId(OLD)))
+        .filter((row) => row.companyId === company.companyId)
+        .map((row) => row.code)
+        .sort();
+    // The web devices' escrow copies, the phone that never refreshed, and the device revoked without wipe (its files
+    // are still taken, A6). Not the phone that refreshed (it keeps no escrow copy), not the device revoked with wipe.
+    expect(await listed()).toEqual([owner.code, web.code, away.code, kept.code].sort());
+    // A password login moves a web device's escrow copy too (the app wraps it again, Step 5).
+    const login = await rotated.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { identifier: company.emails.accountant, password: TEST_PASSWORD, device: { kind: 'web', deviceId: web.deviceId } },
+    });
+    expect(login.statusCode).toBe(200);
+    expect(await listed()).toEqual([owner.code, away.code, kept.code].sort());
+  });
 });
 ```
 
 في آخر `apps/api/test/config.test.ts` (جوه `describe('loadConfig', ...)`) ضيف:
 ```ts
-  it('takes an optional previous master key that must differ from the current one (R-M6)', () => {
-    expect(loadConfig(base).previousSyncFileKeyHex).toBeNull();
-    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: '' }).previousSyncFileKeyHex).toBeNull();
-    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'cd'.repeat(32) }).previousSyncFileKeyHex).toBe('cd'.repeat(32));
+  it('takes the previous master keys as a list, newest first, each different from the current one and from each other (R-M6, D1)', () => {
+    expect(loadConfig(base).previousSyncFileKeysHex).toEqual([]);
+    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: '' }).previousSyncFileKeysHex).toEqual([]);
+    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'cd'.repeat(32) }).previousSyncFileKeysHex).toEqual(['cd'.repeat(32)]);
+    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: `${'cd'.repeat(32)}, ${'ef'.repeat(32)}` }).previousSyncFileKeysHex).toEqual(['cd'.repeat(32), 'ef'.repeat(32)]);
     expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'ab'.repeat(32) })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
+    expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: `${'cd'.repeat(32)},${'CD'.repeat(32)}` })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
     expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'xyz' })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
   });
 ```
@@ -1487,7 +1687,32 @@ describe('master key rotation (M1a re-review R-M6)', () => {
 بـ:
 ```ts
   corsOrigins: ['http://localhost:8081'],
-  previousSyncFileKeyHex: null,
+  previousSyncFileKeysHex: [],
+```
+
+في `packages/data/test/auth.test.ts` بدّل:
+```ts
+import { completeLogin, getLocalPrincipal, getSession, normalizeApiUrl } from '../src/session';
+```
+بـ:
+```ts
+import { applyRefresh, completeLogin, getLocalPrincipal, getSession, normalizeApiUrl } from '../src/session';
+```
+وضيف في آخر الملف:
+```ts
+
+describe('applyRefresh (D1, review I2)', () => {
+  it('stores the sync-file key a refresh brings, so exports seal with the current master after a rotation', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', login);
+    const tokens = { accessToken: 'access-2', accessExpiresAt: login.accessExpiresAt, refreshToken: 'refresh-2', refreshExpiresAt: login.refreshExpiresAt };
+    await applyRefresh(db, { ...tokens, user: login.user, syncFileKeyHex: '55'.repeat(32) });
+    expect((await getLocalDevice(db))?.syncFileKeyHex).toBe('55'.repeat(32));
+    // A server from before M1c sends no key: the stored one stays, and the refresh token still rotates.
+    await applyRefresh(db, { ...tokens, refreshToken: 'refresh-3', user: login.user });
+    expect([(await getLocalDevice(db))?.syncFileKeyHex, (await getSession(db))?.refreshToken]).toEqual(['55'.repeat(32), 'refresh-3']);
+  });
+});
 ```
 
 `apps/app/src/state/escrow.test.ts`:
@@ -1495,22 +1720,23 @@ describe('master key rotation (M1a re-review R-M6)', () => {
 import { describe, expect, it } from 'vitest';
 import { escrowKeysFrom, openEscrowCopy } from './escrow';
 
-describe('escrow keys after a master key rotation (R-M6)', () => {
+describe('escrow keys after a master key rotation (R-M6, D1)', () => {
   it('reads the keys of a login refusal body, and nothing from a body without one', () => {
-    expect(escrowKeysFrom({ error: 'user_disabled', dbKeyEscrowHex: 'aa' })).toEqual({ current: 'aa' });
-    expect(escrowKeysFrom({ error: 'user_disabled', dbKeyEscrowHex: 'aa', dbKeyEscrowPreviousHex: 'bb' })).toEqual({ current: 'aa', previous: 'bb' });
+    expect(escrowKeysFrom({ error: 'user_disabled', dbKeyEscrowHex: 'aa' })).toEqual({ current: 'aa', previous: [] });
+    expect(escrowKeysFrom({ error: 'user_disabled', dbKeyEscrowHex: 'aa', dbKeyEscrowPreviousHex: ['bb', 'cc'] })).toEqual({ current: 'aa', previous: ['bb', 'cc'] });
     expect(escrowKeysFrom({ error: 'device_revoked', wipe: true })).toBeNull();
   });
 
-  it('opens with the current key first, then the previous one, and says which', () => {
+  it('opens with the current key first, then each previous one in order, and says whether an older one did', () => {
     const copyFor = (keyHex: string) => (hex: string) => (hex === keyHex ? 'db-key' : null);
-    expect(openEscrowCopy({ current: 'aa', previous: 'bb' }, copyFor('aa'))).toEqual({ key: 'db-key', previous: false });
-    expect(openEscrowCopy({ current: 'aa', previous: 'bb' }, copyFor('bb'))).toEqual({ key: 'db-key', previous: true });
+    const keys = { current: 'aa', previous: ['bb', 'cc'] };
+    expect(openEscrowCopy(keys, copyFor('aa'))).toEqual({ key: 'db-key', previous: false });
+    expect(openEscrowCopy(keys, copyFor('cc'))).toEqual({ key: 'db-key', previous: true });
   });
 
   it('gives nothing when no key opens the copy', () => {
-    expect(openEscrowCopy({ current: 'aa' }, () => null)).toBeNull();
-    expect(openEscrowCopy({ current: 'aa', previous: 'bb' }, () => null)).toBeNull();
+    expect(openEscrowCopy({ current: 'aa', previous: [] }, () => null)).toBeNull();
+    expect(openEscrowCopy({ current: 'aa', previous: ['bb'] }, () => null)).toBeNull();
   });
 });
 ```
@@ -1519,12 +1745,48 @@ describe('escrow keys after a master key rotation (R-M6)', () => {
 
 Run:
 ```bash
-pnpm --filter @engaz/api exec vitest run test/key-rotation.test.ts test/config.test.ts
+pnpm --filter @engaz/api exec vitest run test/key-rotation.test.ts test/master-keys.test.ts test/config.test.ts
+pnpm --filter @engaz/data exec vitest run test/auth.test.ts
 pnpm --filter @engaz/app exec vitest run src/state/escrow.test.ts
 ```
-Expected: FAIL: `previousSyncFileKeyHex` مش في `ApiConfig` و`dbKeyEscrowPreviousHex` مش موجود في الرد والملف القديم بيرجّع 400؛ وفي التطبيق `Cannot find module './escrow'`.
+Expected: FAIL: في الـ API `Cannot find module '../scripts/master-keys'` و`'../src/master-keys'`، و`previousSyncFileKeysHex` مش في `ApiConfig`، وبعد ما الـ modules تتعمل فاضية: الدخول مافيهوش `dbKeyEscrowPreviousHex`، والـ refresh مافيهوش `syncFileKeyHex`، والملف القديم بيرجّع 400؛ في `@engaz/data` الاختبار الجديد بيطلّع `expected '3333…' to be '5555…'`؛ وفي التطبيق `Cannot find module './escrow'`.
 
 - [ ] **Step 3: اكتب كود السيرفر**
+
+في `packages/db/src/schema.ts` (جدول `devices`) بدّل:
+```ts
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+```
+بـ:
+```ts
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    /** D1 (review I2): masterKeyId of the master behind the sync-file key this device got last (login or refresh); null before M1c. */
+    fileKeyId: text('file_key_id'),
+    /** D1: masterKeyId of the master behind the escrow key this device got last (a password login); null before M1c. */
+    escrowKeyId: text('escrow_key_id'),
+```
+
+Run: `pnpm --filter @engaz/db db:generate --name device_key_ids`
+Expected: `packages/db/migrations/0012_device_key_ids.sql` فيه بالظبط:
+```sql
+ALTER TABLE "devices" ADD COLUMN "file_key_id" text;--> statement-breakpoint
+ALTER TABLE "devices" ADD COLUMN "escrow_key_id" text;
+```
+ومعاه `meta/0012_snapshot.json` وسطر في `meta/_journal.json`. (`devices` مش في الـ publication، فالعمودين مابيوصلوش لأي جهاز.)
+
+`apps/api/src/master-keys.ts`:
+```ts
+import { createHash } from 'node:crypto';
+
+/**
+ * D1 (review I2): a short, stable name of a master key (SYNC_FILE_KEY_HEX or one of SYNC_FILE_KEY_PREVIOUS_HEX), never
+ * the key: the first 16 hex characters of SHA-256 over "engaz-master-key-id-v1:" and the key in lowercase. The device
+ * rows record it, and infra/server/master-key.sh computes the same id from the env file, so an operator names a key by it.
+ */
+export function masterKeyId(masterKeyHex: string): string {
+  return createHash('sha256').update(`engaz-master-key-id-v1:${masterKeyHex.toLowerCase()}`).digest('hex').slice(0, 16);
+}
+```
 
 في `apps/api/src/config.ts` بدّل:
 ```ts
@@ -1535,8 +1797,11 @@ Expected: FAIL: `previousSyncFileKeyHex` مش في `ApiConfig` و`dbKeyEscrowPre
 ```ts
   /** Master key (32 bytes hex). Each device's sync-file key is derived from it (packages/sync deriveDeviceSyncKey). */
   syncFileKeyHex: string;
-  /** R-M6: the master before a rotation, while devices still hold keys from it; null otherwise. */
-  previousSyncFileKeyHex: string | null;
+  /**
+   * R-M6 + D1 (review I2): the masters before the rotations, newest first, kept while a device may still bring a sync
+   * file or an escrow copy sealed with one of them (infra/server/master-key.sh drop decides when one may go); else empty.
+   */
+  previousSyncFileKeysHex: string[];
 ```
 وبدّل:
 ```ts
@@ -1548,9 +1813,12 @@ Expected: FAIL: `previousSyncFileKeyHex` مش في `ApiConfig` و`dbKeyEscrowPre
   const syncFileKeyHex = required('SYNC_FILE_KEY_HEX');
   if (!/^[0-9a-f]{64}$/i.test(syncFileKeyHex)) throw new Error('SYNC_FILE_KEY_HEX must be 64 hex characters');
   const previousRaw = env.SYNC_FILE_KEY_PREVIOUS_HEX?.trim() ?? '';
-  if (previousRaw !== '' && !/^[0-9a-f]{64}$/i.test(previousRaw)) throw new Error('SYNC_FILE_KEY_PREVIOUS_HEX must be 64 hex characters, or empty');
-  if (previousRaw !== '' && previousRaw.toLowerCase() === syncFileKeyHex.toLowerCase()) {
-    throw new Error('SYNC_FILE_KEY_PREVIOUS_HEX must differ from SYNC_FILE_KEY_HEX');
+  const previousSyncFileKeysHex = previousRaw === '' ? [] : previousRaw.split(',').map((entry) => entry.trim());
+  const seen = new Set([syncFileKeyHex.toLowerCase()]);
+  for (const previous of previousSyncFileKeysHex) {
+    if (!/^[0-9a-f]{64}$/i.test(previous)) throw new Error('SYNC_FILE_KEY_PREVIOUS_HEX must list 64-hex keys, newest first, separated by commas (or be empty)');
+    if (seen.has(previous.toLowerCase())) throw new Error('SYNC_FILE_KEY_PREVIOUS_HEX must not repeat a key or hold SYNC_FILE_KEY_HEX');
+    seen.add(previous.toLowerCase());
   }
 ```
 وبدّل:
@@ -1561,11 +1829,40 @@ Expected: FAIL: `previousSyncFileKeyHex` مش في `ApiConfig` و`dbKeyEscrowPre
 بـ:
 ```ts
     syncFileKeyHex,
-    previousSyncFileKeyHex: previousRaw === '' ? null : previousRaw,
+    previousSyncFileKeysHex,
     ingestLockTimeoutMs: positiveInt('INGEST_LOCK_TIMEOUT_MS', 5000),
 ```
 
+في `apps/api/src/devices.ts` بدّل:
+```ts
+export async function touchDevice(tx: Tx, deviceId: string): Promise<void> {
+  await tx.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, deviceId));
+}
+```
+بـ:
+```ts
+/**
+ * keys (D1, review I2): the masterKeyId behind the keys a session start hands out: the sync-file key at every login and
+ * refresh, the escrow key too at a password login. The old-key check (scripts/master-keys.ts) reads them.
+ */
+export async function touchDevice(tx: Tx, deviceId: string, keys?: { fileKeyId: string; escrowKeyId?: string }): Promise<void> {
+  await tx
+    .update(devices)
+    .set({ lastSeenAt: new Date(), ...keys })
+    .where(eq(devices.id, deviceId));
+}
+```
+
 في `apps/api/src/auth/sessions.ts` بدّل:
+```ts
+import { loadDevice, registerDevice, touchDevice, type DeviceRecord } from '../devices';
+```
+بـ:
+```ts
+import { loadDevice, registerDevice, touchDevice, type DeviceRecord } from '../devices';
+import { masterKeyId } from '../master-keys';
+```
+وبدّل:
 ```ts
 export interface LoginResult extends SessionTokens {
   user: PublicUser;
@@ -1577,11 +1874,11 @@ export interface LoginResult extends SessionTokens {
 ```
 بـ:
 ```ts
-/** A5 + C2: what unwraps the escrow copy of a web device's database key. Only a password login hands it out. */
+/** A5 + C2: what unwraps the escrow copy of a device's database key (web; the desktop from M1c). Only a password login hands it out. */
 export interface EscrowKeys {
   dbKeyEscrowHex: string;
-  /** R-M6: set while SYNC_FILE_KEY_PREVIOUS_HEX is, for a copy wrapped before the master key rotated. */
-  dbKeyEscrowPreviousHex?: string;
+  /** R-M6 + D1: one per SYNC_FILE_KEY_PREVIOUS_HEX entry, newest first, for a copy wrapped before a rotation; absent when that list is empty. */
+  dbKeyEscrowPreviousHex?: string[];
 }
 
 export interface LoginResult extends SessionTokens, EscrowKeys {
@@ -1604,13 +1901,53 @@ export interface LoginResult extends SessionTokens, EscrowKeys {
   // R-M4: the account is disabled; the escrow keys let the user open and export the local work of their own device.
   | { kind: 'user_disabled'; escrow: EscrowKeys }
 ```
+وبدّل:
+```ts
+  | { kind: 'ok'; result: SessionTokens & { user: PublicUser } }
+```
+بـ:
+```ts
+  // D1 (review I2): the current sync-file key at every refresh, so the device seals its exports with the current master
+  // soon after a rotation. Never an escrow key: that one stays behind a password login (A5).
+  | { kind: 'ok'; result: SessionTokens & { user: PublicUser; syncFileKeyHex: string } }
+```
+وبدّل:
+```ts
+async function startSession(tx: Tx, cfg: ApiConfig, profile: UserProfile, deviceId: string, now: Date): Promise<{ sessionId: string; tokens: SessionTokens }> {
+```
+بـ:
+```ts
+/**
+ * escrow: true when the answer hands out the escrow keys too (a password login), false for a refresh (the sync-file key
+ * only). D1 (review I2): the device row records the master behind them, for the old-key check.
+ */
+async function startSession(
+  tx: Tx,
+  cfg: ApiConfig,
+  profile: UserProfile,
+  deviceId: string,
+  now: Date,
+  escrow: boolean,
+): Promise<{ sessionId: string; tokens: SessionTokens }> {
+```
+وبدّل:
+```ts
+  await touchDevice(tx, deviceId);
+  return {
+```
+بـ:
+```ts
+  const keyId = masterKeyId(cfg.syncFileKeyHex);
+  await touchDevice(tx, deviceId, escrow ? { fileKeyId: keyId, escrowKeyId: keyId } : { fileKeyId: keyId });
+  return {
+```
 وبعد الدالة `retryAfterSeconds` ضيف:
 ```ts
 
 function escrowKeys(cfg: ApiConfig, companyId: string, deviceId: string): EscrowKeys {
-  const current = deriveDeviceEscrowKey(cfg.syncFileKeyHex, companyId, deviceId);
-  if (cfg.previousSyncFileKeyHex === null) return { dbKeyEscrowHex: current };
-  return { dbKeyEscrowHex: current, dbKeyEscrowPreviousHex: deriveDeviceEscrowKey(cfg.previousSyncFileKeyHex, companyId, deviceId) };
+  const dbKeyEscrowHex = deriveDeviceEscrowKey(cfg.syncFileKeyHex, companyId, deviceId);
+  if (cfg.previousSyncFileKeysHex.length === 0) return { dbKeyEscrowHex };
+  return { dbKeyEscrowHex, dbKeyEscrowPreviousHex: cfg.previousSyncFileKeysHex.map((previous) => deriveDeviceEscrowKey(previous, companyId, deviceId)) };
 }
 ```
 وبدّل:
@@ -1631,6 +1968,14 @@ function escrowKeys(cfg: ApiConfig, companyId: string, deviceId: string): Escrow
 ```
 وبدّل:
 ```ts
+    const { tokens } = await startSession(tx, cfg, profile, device.id, now);
+```
+بـ:
+```ts
+    const { tokens } = await startSession(tx, cfg, profile, device.id, now, true);
+```
+وبدّل:
+```ts
         syncFileKeyHex: deriveDeviceSyncKey(cfg.syncFileKeyHex, profile.companyId, device.id),
         dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, device.id),
 ```
@@ -1638,6 +1983,22 @@ function escrowKeys(cfg: ApiConfig, companyId: string, deviceId: string): Escrow
 ```ts
         syncFileKeyHex: deriveDeviceSyncKey(cfg.syncFileKeyHex, profile.companyId, device.id),
         ...escrowKeys(cfg, profile.companyId, device.id),
+```
+وبدّل:
+```ts
+    const { sessionId, tokens } = await startSession(tx, cfg, profile, session.deviceId, now);
+```
+بـ:
+```ts
+    const { sessionId, tokens } = await startSession(tx, cfg, profile, session.deviceId, now, false);
+```
+وبدّل:
+```ts
+    return { kind: 'ok', result: { ...tokens, user: publicUser(profile) } };
+```
+بـ:
+```ts
+    return { kind: 'ok', result: { ...tokens, user: publicUser(profile), syncFileKeyHex: deriveDeviceSyncKey(cfg.syncFileKeyHex, profile.companyId, session.deviceId) } };
 ```
 
 في `apps/api/src/routes/auth.ts` بدّل:
@@ -1679,17 +2040,79 @@ function escrowKeys(cfg: ApiConfig, companyId: string, deviceId: string): Escrow
 ```
 وقبل `export function syncImportRoutes` ضيف:
 ```ts
-/** R-M6: a file exported before the master key rotated was sealed with the device's key from the previous master. */
+/** R-M6 + D1: a file exported before the master key rotated was sealed with the device's key from a previous master. */
 function decryptWithKnownKeys(file: string, header: SyncFileHeader, cfg: ApiConfig): SyncFilePayload {
-  try {
-    return decryptSyncFile(file, deriveDeviceSyncKey(cfg.syncFileKeyHex, header.companyId, header.deviceId));
-  } catch (error) {
-    if (!(error instanceof InvalidSyncFileError) || cfg.previousSyncFileKeyHex === null) throw error;
-    return decryptSyncFile(file, deriveDeviceSyncKey(cfg.previousSyncFileKeyHex, header.companyId, header.deviceId));
+  let refusal: unknown;
+  for (const master of [cfg.syncFileKeyHex, ...cfg.previousSyncFileKeysHex]) {
+    try {
+      return decryptSyncFile(file, deriveDeviceSyncKey(master, header.companyId, header.deviceId));
+    } catch (error) {
+      if (!(error instanceof InvalidSyncFileError)) throw error;
+      refusal = error;
+    }
   }
+  throw refusal;
 }
 
 ```
+
+`apps/api/scripts/master-keys.ts`:
+```ts
+import { pathToFileURL } from 'node:url';
+import { sql } from 'drizzle-orm';
+import { createDb, type Db } from '@engaz/db';
+
+export interface DeviceOnKey {
+  companyId: string;
+  code: string;
+  kind: string;
+  /** 'revoked' only for a device revoked WITHOUT wipe: its sync files are still taken and held (A6). */
+  state: 'active' | 'revoked';
+}
+
+/**
+ * D1 (review I2): the devices, in every company, that can still bring something sealed with the master key keyId
+ * (masterKeyId), so SYNC_FILE_KEY_PREVIOUS_HEX must keep it:
+ * - a device whose sync-file key comes from it (it seals its exports with it until its next refresh or login);
+ * - a web or desktop device whose escrow copy is wrapped with it (only a password login wraps that copy again);
+ * - a device whose keys nobody recorded (registered before M1c): counted for every key.
+ * Active devices count, and so do devices revoked WITHOUT wipe (their files are still taken and held, A6). A device
+ * revoked with wipe (its files are refused) or signed out (it wiped itself, A7) never counts. Runs as the database owner.
+ */
+export async function devicesNeedingKey(db: Db, keyId: string): Promise<DeviceOnKey[]> {
+  const result = await db.execute<{ company_id: string; code: string; kind: string; state: 'active' | 'revoked' }>(sql`
+    SELECT company_id, code, kind, CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END AS state
+    FROM devices
+    WHERE (revoked_at IS NULL OR (revoked_reason = 'admin' AND wipe_requested_at IS NULL))
+      AND (file_key_id IS NULL OR file_key_id = ${keyId}
+        OR (kind IN ('web', 'desktop') AND (escrow_key_id IS NULL OR escrow_key_id = ${keyId})))
+    ORDER BY company_id, code`);
+  return result.rows.map((row) => ({ companyId: row.company_id, code: row.code, kind: row.kind, state: row.state }));
+}
+
+// CLI, as the database owner (RUNBOOK.md):
+//   docker compose ... --profile tools run --rm -T migrate node dist/master-keys.mjs devices-on <key-id>
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [command, keyId] = process.argv.slice(2);
+  if (command !== 'devices-on' || keyId === undefined || !/^[0-9a-f]{16}$/.test(keyId)) {
+    console.error('usage: node dist/master-keys.mjs devices-on <key-id>   (16 hex, from infra/server/master-key.sh ids)');
+    process.exit(2);
+  }
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error('DATABASE_URL is required');
+  const { db, pool } = createDb(databaseUrl);
+  try {
+    const rows = await devicesNeedingKey(db, keyId);
+    for (const row of rows) console.log([row.companyId, row.code, row.kind, row.state].join('\t'));
+    console.log(rows.length === 0 ? `no device needs master key ${keyId}` : `${rows.length} device(s) still need master key ${keyId}`);
+    process.exitCode = rows.length === 0 ? 0 : 1;
+  } finally {
+    await pool.end();
+  }
+}
+```
+
+- [ ] **Step 4: اكتب كود `@engaz/data`**
 
 في `packages/data/src/api-client.ts` بدّل:
 ```ts
@@ -1701,19 +2124,58 @@ function decryptWithKnownKeys(file: string, header: SyncFileHeader, cfg: ApiConf
 ```ts
   /** A5 + C2: unwraps the escrow copy of the web database key. Only a password login returns it; never stored. */
   dbKeyEscrowHex: string;
-  /** R-M6: while the server's master key rotates, the key a copy wrapped before the rotation opens with. */
-  dbKeyEscrowPreviousHex?: string;
+  /** R-M6 + D1: one per previous master key, newest first, while the server's master key rotates; never stored. */
+  dbKeyEscrowPreviousHex?: string[];
+}
+```
+وبدّل:
+```ts
+export interface RefreshResponse extends SessionTokens {
+  user: PublicUser;
+}
+```
+بـ:
+```ts
+export interface RefreshResponse extends SessionTokens {
+  user: PublicUser;
+  /** D1 (review I2): this device's current sync-file key; applyRefresh stores it. A server from before M1c sends none. */
+  syncFileKeyHex?: string;
 }
 ```
 
-- [ ] **Step 4: اكتب كود التطبيق**
+في `packages/data/src/session.ts` بدّل:
+```ts
+/** Keeps the rotated refresh token and the latest role, limit and projects the server sent (A15). */
+export async function applyRefresh(db: AbstractPowerSyncDatabase, response: RefreshResponse): Promise<void> {
+  await db.execute(
+    'UPDATE local_session SET refresh_token = ?, refresh_expires_at = ?, role = ?, display_name = ?, approval_limit = ?, project_ids = ?',
+    [response.refreshToken, response.refreshExpiresAt, response.user.role, response.user.displayName, response.user.approvalLimit, JSON.stringify(response.user.projectIds)],
+  );
+}
+```
+بـ:
+```ts
+/** Keeps the rotated refresh token, the latest role, limit and projects the server sent (A15), and the current sync-file key (D1). */
+export async function applyRefresh(db: AbstractPowerSyncDatabase, response: RefreshResponse): Promise<void> {
+  await db.writeTransaction(async (tx) => {
+    await tx.execute(
+      'UPDATE local_session SET refresh_token = ?, refresh_expires_at = ?, role = ?, display_name = ?, approval_limit = ?, project_ids = ?',
+      [response.refreshToken, response.refreshExpiresAt, response.user.role, response.user.displayName, response.user.approvalLimit, JSON.stringify(response.user.projectIds)],
+    );
+    // D1 (review I2): after a master key rotation the next export seals with the current master's key.
+    if (response.syncFileKeyHex !== undefined) await tx.execute('UPDATE local_device SET sync_file_key_hex = ?', [response.syncFileKeyHex]);
+  });
+}
+```
+
+- [ ] **Step 5: اكتب كود التطبيق**
 
 `apps/app/src/state/escrow.ts`:
 ```ts
-/** The escrow keys a password login returns (A5, C2) and, while the server's master key rotates, the previous one (R-M6). */
+/** The escrow keys a password login returns (A5, C2): the current one and, while the server's master key rotates, one per previous master, newest first (R-M6, D1). */
 export interface EscrowKeys {
   current: string;
-  previous?: string;
+  previous: string[];
 }
 
 /** From a login refusal body (revoked without wipe, user disabled); null when it carries no escrow key. */
@@ -1721,16 +2183,16 @@ export function escrowKeysFrom(body: Record<string, unknown>): EscrowKeys | null
   const current = body.dbKeyEscrowHex;
   if (typeof current !== 'string') return null;
   const previous = body.dbKeyEscrowPreviousHex;
-  return typeof previous === 'string' ? { current, previous } : { current };
+  return { current, previous: Array.isArray(previous) ? previous.filter((key): key is string => typeof key === 'string') : [] };
 }
 
-/** Tries the current key, then the previous one, and says which opened the copy so the caller can wrap it again. */
+/** Tries the current key, then each previous one in order, and says whether an older one opened the copy, so the caller wraps it again. */
 export function openEscrowCopy(keys: EscrowKeys, unlock: (keyHex: string) => string | null): { key: string; previous: boolean } | null {
-  const current = unlock(keys.current);
-  if (current !== null) return { key: current, previous: false };
-  if (keys.previous === undefined) return null;
-  const old = unlock(keys.previous);
-  return old === null ? null : { key: old, previous: true };
+  for (const [index, keyHex] of [keys.current, ...keys.previous].entries()) {
+    const key = unlock(keyHex);
+    if (key !== null) return { key, previous: index > 0 };
+  }
+  return null;
 }
 ```
 
@@ -1743,7 +2205,10 @@ export function openEscrowCopy(keys: EscrowKeys, unlock: (keyHex: string) => str
 ```ts
   /** Web: the key from the escrow copy, or null when there is none or this escrow key does not open it. */
   unlockWithEscrow(escrowKeyHex: string): string | null;
-  /** Web (R-M6): wraps the escrow copy again with the server's current escrow key. Native: nothing to do. */
+  /**
+   * Web (R-M6, D1): writes the escrow copy with this escrow key, over any older one: a new device's first copy, or a
+   * copy that opened only with an older master's key. Native: nothing to do (no escrow copy).
+   */
   rewrapEscrow(key: string, escrow: { keyHex: string; deviceId: string }): void;
 ```
 
@@ -1785,8 +2250,36 @@ import { escrowKeysFrom, openEscrowCopy, type EscrowKeys } from './escrow';
 بـ:
 ```tsx
   const pendingKey = useRef<string | null>(null);
-  /** Web: the key this session's PIN opened; a password login wraps the escrow copy again with it after a master key rotation (R-M6). */
-  const unlockedKey = useRef<string | null>(null);
+  /** The key the open database was opened with (every vault); a password login makes the escrow copy open with its escrow key (D1). */
+  const openKey = useRef<string | null>(null);
+```
+
+بدّل (في `openWith`):
+```tsx
+    dbRef.current = opened;
+    setDb(opened);
+    return opened;
+```
+بـ:
+```tsx
+    dbRef.current = opened;
+    openKey.current = key;
+    setDb(opened);
+    return opened;
+```
+
+بدّل (في `resetSession`):
+```tsx
+    connectorRef.current = null;
+    dbRef.current = null;
+    setDb(null);
+```
+بـ:
+```tsx
+    connectorRef.current = null;
+    dbRef.current = null;
+    openKey.current = null;
+    setDb(null);
 ```
 
 بدّل:
@@ -1802,8 +2295,8 @@ import { escrowKeysFrom, openEscrowCopy, type EscrowKeys } from './escrow';
 بـ:
 ```tsx
   /**
-   * C2: the escrow key from a password login reopens the web database that a PIN lockout closed. R-M6: a copy wrapped
-   * before the master key rotated opens with the previous key and is wrapped again with the current one at once.
+   * C2: the escrow key from a password login reopens the web database that a PIN lockout closed. R-M6 + D1: a copy
+   * wrapped before the master key rotated opens with a previous key and is wrapped again with the current one at once.
    */
   async function openWithEscrow(keys: EscrowKeys, deviceId: string): Promise<AbstractPowerSyncDatabase> {
     const opened = openEscrowCopy(keys, (hex) => keyVault.unlockWithEscrow(hex));
@@ -1831,53 +2324,43 @@ import { escrowKeysFrom, openEscrowCopy, type EscrowKeys } from './escrow';
 ```
 بـ:
 ```tsx
-    if (!opened) {
-      opened = await openWithEscrow({ current: response.dbKeyEscrowHex, previous: response.dbKeyEscrowPreviousHex }, response.device.id);
-    } else if (keyVault.pinUnlocksKey && unlockedKey.current && keyVault.hasEscrowCopy() && !keyVault.unlockWithEscrow(response.dbKeyEscrowHex)) {
-      // R-M6: the PIN opened this session's key, and the escrow copy no longer opens with the server's current key (the
-      // master key rotated). Wrap it again now, so a later PIN lockout still reopens the same database.
-      keyVault.rewrapEscrow(unlockedKey.current, { keyHex: response.dbKeyEscrowHex, deviceId: response.device.id });
+    if (!opened) opened = await openWithEscrow({ current: response.dbKeyEscrowHex, previous: response.dbKeyEscrowPreviousHex ?? [] }, response.device.id);
+```
+
+بدّل:
+```tsx
+    await completeLogin(opened, API_URL, response);
+    if (!keyVault.pinUnlocksKey) await unlockPinAfterPasswordLogin(opened);
+```
+بـ:
+```tsx
+    await completeLogin(opened, API_URL, response);
+    // D1 (review I2): from now on the escrow copy (the browser's; the desktop's too from Task 13) opens with this login's
+    // escrow key: written when this device has none yet, wrapped again when it opened only with an older master's key.
+    // The server recorded this login's master for the device (devices.escrow_key_id), which the old-key check reads.
+    // After completeLogin only: the device check above never lets another device's copy be wrapped. Native keeps no
+    // escrow copy: unlockWithEscrow is null there and rewrapEscrow does nothing.
+    const keyNow = openKey.current;
+    if (keyNow !== null && keyVault.unlockWithEscrow(response.dbKeyEscrowHex) === null) {
+      keyVault.rewrapEscrow(keyNow, { keyHex: response.dbKeyEscrowHex, deviceId: response.device.id });
     }
+    if (!keyVault.pinUnlocksKey) await unlockPinAfterPasswordLogin(opened);
 ```
 
-بدّل:
-```tsx
-      const opened = await openWith(result.dbKeyHex);
-      await afterOpen(opened, undefined, true);
-      return;
-```
-بـ:
-```tsx
-      unlockedKey.current = result.dbKeyHex;
-      const opened = await openWith(result.dbKeyHex);
-      await afterOpen(opened, undefined, true);
-      return;
-```
+- [ ] **Step 6: شغّل الاختبارات وطبّق على dev**
 
-بدّل:
-```tsx
-    resetSession();
-    pendingKey.current = null;
-    lastLogin.current = null;
+Run:
+```bash
+pnpm test && pnpm typecheck && pnpm lint
+pnpm --filter @engaz/db db:migrate
 ```
-بـ:
-```tsx
-    resetSession();
-    pendingKey.current = null;
-    unlockedKey.current = null;
-    lastLogin.current = null;
-```
+Expected: api `280 passed` (272 + 4 + 3 + 1)، data `118 passed` (117 + 1)، app `92 passed` (89 + 3)، db `23 passed` (الـ migration الجديدة بتتطبق في كل Testcontainer)، والباقي زي ما هو. الـ typecheck بيمسك أي استخدام قديم لـ `dbKeyEscrowHex` في الـ outcome أو لـ `startSession` من غير `escrow` (مفيش غير اللي اتغيّر فوق). اختبارات `auth.test.ts` القديمة بتعدّي زي ما هي (القايمة فاضية فالردود مافيهاش `dbKeyEscrowPreviousHex`، والـ refresh مافيهوش `dbKeyEscrowHex`). و`migrations applied` (`0012` على `engaz-dev`).
 
-- [ ] **Step 5: شغّل الاختبارات**
-
-Run: `pnpm test && pnpm typecheck && pnpm lint`
-Expected: api `274 passed` (270 + 3 + 1)، app `92 passed` (89 + 3)، data زي ما هو (`LoginResponse` نوع بس). الـ typecheck بيمسك أي استخدام قديم لـ `dbKeyEscrowHex` في الـ outcome (مفيش غير اللي اتغيّر فوق).
-
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add apps/api packages/data apps/app
-git commit -m "feat: master key rotation keeps old sync files and escrow copies working (R-M6)"
+git add packages/db apps/api packages/data apps/app
+git commit -m "feat: a master key rotation keeps every previous key until no device needs it: refresh hands out the current file key, devices record their keys (R-M6, D1)"
 git push
 ```
 
@@ -2048,7 +2531,7 @@ import { loadIngestContext, sendDeviceRefusal, sendSourceRefusal, unknownDeviceC
 - [ ] **Step 4: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/api test && pnpm --filter @engaz/domain test && pnpm typecheck`
-Expected: api `274 passed` (الاختبار اتبدّل، العدد زي ما هو)، domain `117 passed` (اختبار `schemas.test.ts:242` بيفحص إن كل سبب من القايمة، فالسبب الجديد بيعدّي)، typecheck نضيف. converge مالوش دعوة (فحص 10 بيستورد ملف جهاز اتمسح `source_device_revoked`).
+Expected: api `280 passed` (الاختبار اتبدّل، العدد زي ما هو)، domain `117 passed` (اختبار `schemas.test.ts:242` بيفحص إن كل سبب من القايمة، فالسبب الجديد بيعدّي)، typecheck نضيف. converge مالوش دعوة (فحص 10 بيستورد ملف جهاز اتمسح `source_device_revoked`).
 
 - [ ] **Step 5: Commit**
 
@@ -2073,7 +2556,7 @@ git push
   - `bootstrapCompany(db: Db, raw: unknown): Promise<{ companyId: string; ownerId: string; password: string }>`: أول شركة وصاحبها (الـ seed بتاع dev ممنوع على السيرفر). بيشتغل بدور الـ API نفسه تحت RLS، وبيرفض إيميل موجود، والباسورد عشوائي 20 حرف بيظهر مرة واحدة. CLI: `node dist/bootstrap-company.mjs` جوه كونتينر الـ API (Task 14 بيبنيه) بـ `ENGAZ_COMPANY_NAME` و`ENGAZ_OWNER_EMAIL` و`ENGAZ_OWNER_NAME`.
   - حزمة `@engaz/admin`: `openAdminClient(apiUrl, email, password, fetchImpl?)`، و`demoPlanSchema` و`runPlan(client, plan, password?)`، وCLI: `apply <plan.json>` (مشروعات ثم مستخدمين ثم خزائن، وكل باسورد جديد بيظهر مرة واحدة)، و`devices`، و`assign-box <box-id> <device-code>`. القيم من البيئة بس (`ENGAZ_API_URL`، `ENGAZ_ADMIN_EMAIL`، `ENGAZ_ADMIN_PASSWORD`). الـ CLI بيدخل كجهاز ويب لصاحب الشركة وبيعمل تسجيل خروج في الآخر، فبيظهر عنده في الأجهزة "سجّل خروج".
   - ملفات الخطة الحقيقية (فيها إيميلات ناس) محلية بس: `tools/admin/*.local.json` في `.gitignore`.
-  - api: 274 → 277. admin: 4 جديد.
+  - api: 280 → 283. admin: 4 جديد.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
 
@@ -2509,7 +2992,7 @@ Run:
 pnpm install
 pnpm --filter @engaz/api test && pnpm --filter @engaz/admin test && pnpm typecheck && pnpm lint
 ```
-Expected: api `277 passed` (274 + 3)، admin `4 passed`، typecheck (ومعاه `@engaz/admin`) نضيف، الـ lint نضيف.
+Expected: api `283 passed` (280 + 3)، admin `4 passed`، typecheck (ومعاه `@engaz/admin`) نضيف، الـ lint نضيف.
 
 - [ ] **Step 5: Commit**
 
@@ -2521,7 +3004,7 @@ git push
 
 ---
 
-### Task 9: باقي ملاحظات M1b: `t()` مابيقعش، والتباين، والحجب حسب نوعه، والتنبيه مع الحجب، ونص الجهاز اللي ماتسجلش
+### Task 9: باقي ملاحظات M1b: `t()` مابيقعش، والتباين، والحجب حسب نوعه (D3)، والتنبيه مع الحجب، ونص الجهاز اللي ماتسجلش، وسبب فشل ملف المزامنة، وقاعدة الفترة المقفولة
 
 **Files:**
 - Modify: `packages/i18n/src/translate.ts`، `packages/i18n/src/messages/ar.ts`، `packages/i18n/src/messages/en.ts`
@@ -2532,19 +3015,24 @@ git push
 - Modify: `apps/app/src/state/types.ts`، `apps/app/src/state/messages.ts`، `apps/app/src/state/messages.test.ts`، `apps/app/src/state/AppProvider.tsx`، `apps/app/src/shell/SyncBlockBanner.tsx`، `apps/app/src/screens/ApprovalLimitsScreen.tsx`، `apps/app/src/stale/stale.ts`، `apps/app/src/stale/StaleGate.tsx`، `apps/app/src/theme/AppTheme.tsx`
 - Create: `apps/app/src/stale/stale-paused.test.ts`
 - Modify: `packages/data/src/device.ts`
+- Modify: `apps/app/src/sync-files/errors.ts`، `copy.native.ts`، `pick.native.ts`، `pick.web.ts`، `backups.native.ts`
+- Create: `apps/app/src/sync-files/errors.test.ts`
+- Modify: `packages/data/src/vouchers.ts`، `packages/data/test/vouchers.test.ts`، `apps/app/app/vouchers.tsx`
 
 **Interfaces:**
 - Consumes: `AuthFailure` (`@engaz/data`)، والمفاتيح `state.block.expired`/`unknown` و`state.blocked.revoked`/`disabled`.
 - Produces:
   - `createTranslator` مابيرميش لمفتاح مش في القاموس (M1b m3): النص العربي لو الإنجليزي ناقصه، وإلا المفتاح نفسه.
   - ألوان الحالة الفاتحة: ok وdone `#03694c`، وdanger `#b91c1c` (M1b m4، T8-m4)، و`blendOver(rgba, base): string` في `@engaz/ui/color`، واختبار لكل حالة على لونها فوق الصفحة وفوق الكارت الصلب في الثيمين (اتحسبت وقت كتابة الخطة: أقل قيمة 4.69).
-  - `SyncBlockKind = 'expired' | 'unknown' | 'revoked' | 'disabled'`، و`syncBlockKindOf(failure)`، و`canPasswordLogin(kind)` (دخول بالباسورد بس لـ expired وunknown)، و`SYNC_BLOCK_TEXT` في `apps/app/src/state/sync-block.ts`.
+  - `SyncBlockKind = 'expired' | 'unknown' | 'revoked' | 'disabled'`، و`syncBlockKindOf(failure)`، و`canPasswordLogin(kind)` (الدخول بالباسورد لكل نوع ما عدا `revoked`، قرار D3)، و`SYNC_BLOCK_TEXT` في `apps/app/src/state/sync-block.ts`.
   - `AppState.syncBlockKind: SyncBlockKind | null` جنب `syncBlock` (النص بقى بيتحسب من النوع وقت العرض، فبيتبع اللغة الحالية).
-  - شريط الحجب: الجهاز اللي اتلغى من غير مسح أو المستخدم المتوقف مابيشوفوش "دخول بالباسورد" (كان طريق مسدود، re-review)، وبيشوفوا نص `state.blocked.*` (صدّر وبعدين امسح الجهاز).
+  - شريط الحجب (قرار D3): الجهاز اللي اتلغى من غير مسح بس هو اللي مابيشوفش "دخول بالباسورد" (كان طريق مسدود، re-review)، وبيشوف `state.blocked.revoked` (صدّر وبعدين امسح الجهاز). المستخدم المتوقف بيفضل معاه الزرار: طول ما الحساب متوقف الدخول بيرجّع نفس الرفض (نفس الشريط، `AppProvider` من M1b)، ولما صاحب الشركة يرجّعه بيكمل على نفس الجهاز من غير مسح؛ ونصه `state.blocked.disabled` بقى: صدّر شغلك، ولو الحساب فضل متوقف امسح الجهاز (عربي وإنجليزي في Step 3).
   - `showStaleWarning(stale: boolean, syncPaused: boolean): boolean` في `apps/app/src/stale/stale.ts`: كارت وشريط الـ 7 أيام مابيظهروش طول ما المزامنة محجوبة (re-review: كانوا بيقولوا "وصّل الجهاز بالنت" والجهاز متصل).
   - `NoLocalDeviceError` في `@engaz/data` (من `requireLocalDevice`)، ونصه في القاموس `state.noDeviceYet` (re-review: تصدير على تسطيبة جديدة كان بيطلّع إنجليزي).
   - `setThemePref`/`setLitePref` مابيرموش أبداً (T14-m2).
-  - i18n 86 → 87، ui 12 → 15، app 92 → 97.
+  - `asSyncFileError(cause, key): SyncFileError` في `apps/app/src/sync-files/errors.ts` (M1b T13-m1): أي فشل في كتابة ملف المزامنة أو مشاركته أو قرايته أو مسح نسخته بيتحوّل لرسالة القاموس بعد `console.warn` للسبب الأصلي، بدل ما السبب يضيع.
+  - `isPeriodClosed(db, companyId, year, month): Promise<boolean>` في `@engaz/data` (M1b T15-m5): قاعدة الفترة المقفولة في مكان واحد، لشاشة السندات ولـ `finalizeVoucher`.
+  - i18n 86 → 87، ui 12 → 15، app 92 → 98، data 118 → 119.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
 
@@ -2598,12 +3086,12 @@ describe('paused sync by kind (M1b final re-review)', () => {
     expect(syncBlockKindOf({ kind: 'signed_out', reason: 'invalid_refresh' })).toBe('expired');
   });
 
-  it('offers the password login only where it leads somewhere', () => {
+  it('offers the password login everywhere but on a device revoked without wipe (D3)', () => {
     const kinds: (SyncBlockKind | null)[] = ['expired', 'unknown', 'revoked', 'disabled', null];
-    expect(kinds.map(canPasswordLogin)).toEqual([true, true, false, false, false]);
+    expect(kinds.map(canPasswordLogin)).toEqual([true, true, false, true, false]);
   });
 
-  it('tells a revoked device and a disabled user to export, then erase the device', () => {
+  it('tells a revoked device to export, then erase; a disabled user to export, and to erase only if the account stays disabled (D3)', () => {
     expect(SYNC_BLOCK_TEXT.revoked).toBe('state.blocked.revoked');
     expect(SYNC_BLOCK_TEXT.disabled).toBe('state.blocked.disabled');
   });
@@ -2641,15 +3129,72 @@ describe('the stale warning while sync is paused (M1b final re-review)', () => {
 });
 ```
 
+`apps/app/src/sync-files/errors.test.ts`:
+```ts
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { asSyncFileError, SyncFileError } from './errors';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('a sync-file failure keeps its cause (M1b T13-m1)', () => {
+  it('passes a SyncFileError through, and warns the cause of anything else before it maps it to the catalog', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const known = new SyncFileError('syncFiles.shareUnavailable');
+    expect(asSyncFileError(known, 'syncFiles.copyFailed')).toBe(known);
+    expect(warn).not.toHaveBeenCalled();
+    const disk = new Error('ENOSPC: no space left on device');
+    const mapped = asSyncFileError(disk, 'syncFiles.copyFailed');
+    expect([mapped instanceof SyncFileError, mapped.key]).toEqual([true, 'syncFiles.copyFailed']);
+    expect(warn).toHaveBeenCalledWith('ENGAZ: syncFiles.copyFailed', disk);
+  });
+});
+```
+
+في `packages/data/test/vouchers.test.ts` بدّل:
+```ts
+  InvalidVoucherError,
+  NotDraftError,
+```
+بـ:
+```ts
+  InvalidVoucherError,
+  isPeriodClosed,
+  NotDraftError,
+```
+وبدّل:
+```ts
+    const id = await createDraftVoucher(db, { ...voucherInput, docDate: '2026-10-15' });
+    await expect(finalizeVoucher(db, id)).rejects.toBeInstanceOf(PeriodClosedError);
+  });
+```
+بـ:
+```ts
+    const id = await createDraftVoucher(db, { ...voucherInput, docDate: '2026-10-15' });
+    await expect(finalizeVoucher(db, id)).rejects.toBeInstanceOf(PeriodClosedError);
+  });
+
+  it('reads a closed period the same way for the voucher screen and for finalize (M1b T15-m5)', async () => {
+    const opened = await openRegisteredDb();
+    db = opened;
+    await opened.execute('INSERT INTO periods (id, company_id, year, month, status) VALUES (?, ?, ?, ?, ?)', [newId(), DEV_COMPANY_ID, 2026, 10, 'closed']);
+    await opened.execute('INSERT INTO periods (id, company_id, year, month, status) VALUES (?, ?, ?, ?, ?)', [newId(), DEV_COMPANY_ID, 2026, 11, 'open']);
+    const closed = await Promise.all([10, 11, 12].map((month) => isPeriodClosed(opened, DEV_COMPANY_ID, 2026, month)));
+    expect(closed).toEqual([true, false, false]);
+  });
+```
+
 - [ ] **Step 2: شغّلهم واتأكد إنهم فاشلين**
 
 Run:
 ```bash
 pnpm --filter @engaz/i18n exec vitest run src/translate-fallback.test.ts
 pnpm --filter @engaz/ui exec vitest run src/status-contrast.test.ts
-pnpm --filter @engaz/app exec vitest run src/state/sync-block.test.ts src/state/messages.test.ts src/stale/stale-paused.test.ts
+pnpm --filter @engaz/app exec vitest run src/state/sync-block.test.ts src/state/messages.test.ts src/stale/stale-paused.test.ts src/sync-files/errors.test.ts
+pnpm --filter @engaz/data exec vitest run test/vouchers.test.ts
 ```
-Expected: FAIL: i18n `TypeError: Cannot read properties of undefined (reading 'replace')`؛ ui `blendOver is not a function` (وبعد ما يتكتب: `light ok on #edf0f4: expected 4.19… to be greater than or equal to 4.5`)؛ app `Cannot find module './sync-block'`، و`NoLocalDeviceError` مش متصدّر، و`showStaleWarning is not a function`.
+Expected: FAIL: i18n `TypeError: Cannot read properties of undefined (reading 'replace')`؛ ui `blendOver is not a function` (وبعد ما يتكتب: `light ok on #edf0f4: expected 4.19… to be greater than or equal to 4.5`)؛ app `Cannot find module './sync-block'`، و`NoLocalDeviceError` مش متصدّر، و`showStaleWarning is not a function`، و`asSyncFileError is not a function`؛ data `isPeriodClosed is not a function`.
 
 - [ ] **Step 3: اكتب الكود**
 
@@ -2685,6 +3230,14 @@ export function createTranslator(language: Language): Translate {
   // M1c-1 Task 9
   'state.noDeviceYet': 'الجهاز ده لسه ماسجّلش دخول على السيرفر، فمفيش شغل يتصدّر.',
 ```
+وبدّل (قرار D3: المستخدم المتوقف بيصدّر، وبيمسح بس لو الحساب فضل متوقف):
+```ts
+  'state.blocked.disabled': 'الحساب ده اتوقف وبيانات الجهاز لسه عليه. صدّر الشغل اللي ماترفعش في ملف مزامنة وابعته للمحاسب، وبعدين امسح بيانات الجهاز.',
+```
+بـ:
+```ts
+  'state.blocked.disabled': 'الحساب ده متوقف، وشغلك المحلي محفوظ على الجهاز. صدّر شغلك في ملف مزامنة وابعته للمحاسب. لو الحساب فضل متوقف، امسح بيانات الجهاز.',
+```
 
 في `packages/i18n/src/messages/en.ts` امسح السطرين:
 ```ts
@@ -2697,6 +3250,14 @@ export function createTranslator(language: Language): Translate {
 ```ts
   // M1c-1 Task 9
   'state.noDeviceYet': 'This device has not signed in to the server yet, so there is no work to export.',
+```
+وبدّل (قرار D3):
+```ts
+  'state.blocked.disabled': 'This account was disabled and the device data is still on it. Export the work that was not uploaded to a sync file, send it to the accountant, then erase this device.',
+```
+بـ:
+```ts
+  'state.blocked.disabled': 'This account is disabled, and your local work is kept on this device. Export your work to a sync file and send it to the accountant. If the account stays disabled, erase this device.',
 ```
 
 في `packages/ui/src/tokens.ts` (الثيم الفاتح بس) بدّل:
@@ -2756,12 +3317,14 @@ export function syncBlockKindOf(failure: AuthFailure): SyncBlockKind {
 }
 
 /**
- * M1b final re-review: a password login is a way on only for an expired session (it resumes as the same device) and
- * for an unknown device (the login screen's guarded wipe registers a new one). A device the owner revoked, or a
- * disabled user, gets the same refusal again; those see the export and how to erase the device instead.
+ * M1b final re-review + D3: the password login is a way on for an expired session (it resumes as the same device), for
+ * an unknown device (the login screen's guarded wipe registers a new one), and for a disabled user: while the account
+ * stays disabled it brings the same refusal back, and once the owner enables it again it resumes as the same device,
+ * with no wipe. Only a device revoked without wipe never gets past it (the re-review's dead end): that one sees the
+ * export and how to erase the device instead.
  */
 export function canPasswordLogin(kind: SyncBlockKind | null): boolean {
-  return kind === 'expired' || kind === 'unknown';
+  return kind !== null && kind !== 'revoked';
 }
 
 export const SYNC_BLOCK_TEXT: Readonly<Record<SyncBlockKind, MessageKey>> = {
@@ -3057,16 +3620,166 @@ export async function requireLocalDevice(db: AbstractPowerSyncDatabase): Promise
 }
 ```
 
+في آخر `apps/app/src/sync-files/errors.ts` ضيف:
+```ts
+
+/**
+ * M1b T13-m1: maps an unexpected failure to the catalog message the screen shows, and warns the original cause first,
+ * so the reason a file could not be written, shared or read is not lost. A SyncFileError passes through as it is.
+ */
+export function asSyncFileError(cause: unknown, key: MessageKey): SyncFileError {
+  if (cause instanceof SyncFileError) return cause;
+  console.warn(`ENGAZ: ${key}`, cause);
+  return new SyncFileError(key);
+}
+```
+
+في `apps/app/src/sync-files/copy.native.ts` بدّل:
+```ts
+import { SyncFileError } from './errors';
+```
+بـ:
+```ts
+import { asSyncFileError } from './errors';
+```
+وبدّل:
+```ts
+  } catch {
+    // The export must fail: without its copy on the device it would hold nothing the user can keep.
+    throw new SyncFileError('syncFiles.copyFailed');
+  }
+```
+بـ:
+```ts
+  } catch (cause) {
+    // The export must fail: without its copy on the device it would hold nothing the user can keep.
+    throw asSyncFileError(cause, 'syncFiles.copyFailed');
+  }
+```
+
+في `apps/app/src/sync-files/pick.native.ts` بدّل:
+```ts
+import { SyncFileError } from './errors';
+```
+بـ:
+```ts
+import { asSyncFileError, SyncFileError } from './errors';
+```
+وبدّل:
+```ts
+  } catch (cause) {
+    if (cause instanceof SyncFileError) throw cause;
+    throw new SyncFileError('syncFiles.unreadable');
+```
+بـ:
+```ts
+  } catch (cause) {
+    throw asSyncFileError(cause, 'syncFiles.unreadable');
+```
+
+في `apps/app/src/sync-files/pick.web.ts` بدّل:
+```ts
+import { SyncFileError } from './errors';
+```
+بـ:
+```ts
+import { asSyncFileError, SyncFileError } from './errors';
+```
+وبدّل:
+```ts
+        () => reject(new SyncFileError('syncFiles.unreadable')),
+```
+بـ:
+```ts
+        (cause: unknown) => reject(asSyncFileError(cause, 'syncFiles.unreadable')),
+```
+
+في `apps/app/src/sync-files/backups.native.ts` بدّل:
+```ts
+import { SyncFileError } from './errors';
+```
+بـ:
+```ts
+import { asSyncFileError, SyncFileError } from './errors';
+```
+وبدّل:
+```ts
+    throw cause instanceof SyncFileError ? cause : new SyncFileError('syncFiles.shareUnavailable');
+```
+بـ:
+```ts
+    throw asSyncFileError(cause, 'syncFiles.shareUnavailable');
+```
+وبدّل:
+```ts
+    throw cause instanceof SyncFileError ? cause : new SyncFileError('syncFiles.deleteFailed');
+```
+بـ:
+```ts
+    throw asSyncFileError(cause, 'syncFiles.deleteFailed');
+```
+
+في `packages/data/src/vouchers.ts` بدّل:
+```ts
+/** Gives the draft its official number and posts its entry, all in one local transaction. */
+```
+بـ:
+```ts
+/** M1b T15-m5: the one closed-period rule on the device, for the voucher screen and for finalizeVoucher. */
+export async function isPeriodClosed(db: Pick<Transaction, 'getOptional'>, companyId: string, year: number, month: number): Promise<boolean> {
+  const period = await db.getOptional<{ status: string }>('SELECT status FROM periods WHERE company_id = ? AND year = ? AND month = ?', [companyId, year, month]);
+  return period?.status === 'closed';
+}
+
+/** Gives the draft its official number and posts its entry, all in one local transaction. */
+```
+وبدّل:
+```ts
+    const period = await tx.getOptional<{ status: string }>('SELECT status FROM periods WHERE company_id = ? AND year = ? AND month = ?', [
+      voucher.company_id,
+      year,
+      month,
+    ]);
+    if (period?.status === 'closed') throw new PeriodClosedError(`Period ${year}-${month} is closed`);
+```
+بـ:
+```ts
+    if (await isPeriodClosed(tx, voucher.company_id, year, month)) throw new PeriodClosedError(`Period ${year}-${month} is closed`);
+```
+
+في `apps/app/app/vouchers.tsx` بدّل:
+```tsx
+  getLocalPrincipal,
+  InvalidVoucherError,
+```
+بـ:
+```tsx
+  getLocalPrincipal,
+  InvalidVoucherError,
+  isPeriodClosed,
+```
+وبدّل:
+```tsx
+          isPeriodClosed: async (companyId, year, month) => {
+            const rows = await db.getAll<{ status: string }>('SELECT status FROM periods WHERE company_id = ? AND year = ? AND month = ?', [companyId, year, month]);
+            return rows[0]?.status === 'closed';
+          },
+```
+بـ:
+```tsx
+          isPeriodClosed: (companyId, year, month) => isPeriodClosed(db, companyId, year, month),
+```
+
 - [ ] **Step 4: شغّل الاختبارات**
 
 Run: `pnpm test && pnpm typecheck && pnpm lint`
-Expected: i18n `87 passed` (اختبار التطابق بين القاموسين بيعدّي: المفتاحين اتشالوا من الاتنين والجديد اتضاف للاتنين)، ui `15 passed` (12 + 3)، app `97 passed` (92 + 3 + 1 + 1)، data زي ما هو. `git grep -n "state.block.revoked\|state.block.disabled" -- apps packages` مابيطلّعش حاجة.
+Expected: i18n `87 passed` (اختبار التطابق بين القاموسين بيعدّي: المفتاحين اتشالوا من الاتنين، والجديد اتضاف للاتنين، و`state.blocked.disabled` اتغيّر في الاتنين)، ui `15 passed` (12 + 3)، app `98 passed` (92 + 3 + 1 + 1 + 1)، data `119 passed` (118 + 1). `git grep -n "state.block.revoked\|state.block.disabled" -- apps packages` مابيطلّعش حاجة.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add packages/i18n packages/ui packages/data apps/app
-git commit -m "fix(app): t() never throws, readable light status pills, the paused banner by kind, no stale card while paused, fresh-install export text"
+git commit -m "fix(app): t() never throws, readable light status pills, the paused banner by kind (D3), no stale card while paused, fresh-install export text, sync-file failures keep their cause, one closed-period rule"
 git push
 ```
 
@@ -3082,10 +3795,10 @@ git push
 - Produces:
   - `decideClearance(steps: ClearanceSteps): Promise<WipeClearance | null>`: قاعدة "الشغل المحلي مابيضيعش" لكل مسح غير A6 (العدّ، التصدير الأول، الموافقة الصريحة، العدّ تاني). `clearForWipe(opened, why)` بقى بيوصّل الحاجات الحقيقية بيها بس.
   - `clearLocalData(steps: WipeSteps, clearance: WipeClearance): Promise<void>`: المسح نفسه وكل قرارات فشله (PendingWorkError، A6، البيانات اللي ماتتقريش، "انسى البيانات" بشرط m6). بيخلص لما المفتاح يقدر يتشال، وبيرمي (بعد ما يرجّع المزامنة) لما المفتاح لازم يفضل. `runWipe` في `AppProvider` بقى بيستخدمه.
-  - T11-m6: الرجوع للمزامنة بعد مسح فشل بيحصل بس لو الجلسة لسه موجودة في الداتابيز (`getSession`).
-  - T11-m7: `afterOpen` بيفحص تاني قبل `start()` إن مفيش مسح بدأ وإن الداتابيز هي نفسها.
-  - مراجعة M1b النهائية I2: كل فرع متغطي باختبار وحدة؛ ومسارات المستخدم الكاملة (C1، والخروج بشغل معلّق) في E2E في Task 15.
-  - app: 97 → 107.
+  - T11-m6 (مراجعة الخطة m8): الرجوع للمزامنة بعد مسح فشل بيحصل بس لو صف الجلسة لسه موجود في الداتابيز: `WipeSteps.hasSession()`، والقرار جوه `clearLocalData` ومتختبر.
+  - T11-m7: `afterOpen` بيفحص تاني قبل `start()` إن مفيش مسح بدأ وإن الداتابيز هي نفسها. السطر ده جوه الـ provider ومالوش اختبار آلي (السبب في المؤجلات تحت).
+  - مراجعة M1b النهائية I2: كل فرع في `wipe-flow.ts` متغطي باختبار وحدة؛ ومسارات المستخدم الكاملة (C1، والخروج بشغل معلّق) في E2E في Task 16.
+  - app: 98 → 109.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -3109,8 +3822,11 @@ function clearanceSteps(overrides: Partial<ClearanceSteps> = {}): ClearanceSteps
   };
 }
 
-/** counts: the answers of countPending, one per call (the last one repeats); null: the queue could not be read. */
-function wipeSteps(failure: unknown, counts: (number | null)[] = [0], confirm = true): WipeSteps & { reconnected: number; asked: number } {
+/**
+ * counts: the answers of countPending, one per call (the last one repeats); null: the queue could not be read.
+ * session: whether the session row is still there after the failure (T11-m6).
+ */
+function wipeSteps(failure: unknown, counts: (number | null)[] = [0], confirm = true, session = true): WipeSteps & { reconnected: number; asked: number } {
   let call = 0;
   const steps = {
     reconnected: 0,
@@ -3124,6 +3840,7 @@ function wipeSteps(failure: unknown, counts: (number | null)[] = [0], confirm = 
       steps.asked += 1;
       return confirm;
     },
+    hasSession: async () => session,
     reconnect: async () => {
       steps.reconnected += 1;
     },
@@ -3199,6 +3916,12 @@ describe('a wipe that fails (final review M1, review m6, T11-m6)', () => {
     await expect(clearLocalData(exported, { discardPending: true, expectedPending: 3 })).rejects.toThrow('disk');
     expect([exported.reconnected, exported.asked]).toEqual([1, 0]);
   });
+
+  it('does not sync again when the failed clear already removed the session row (T11-m6)', async () => {
+    const steps = wipeSteps(new Error('disk'), [3], true, false);
+    await expect(clearLocalData(steps, { discardPending: false })).rejects.toThrow('disk');
+    expect([steps.reconnected, steps.asked]).toEqual([0, 0]);
+  });
 });
 ```
 
@@ -3250,8 +3973,18 @@ export interface WipeSteps {
   isPendingWork(cause: unknown): boolean;
   countPending(): Promise<number | null>;
   confirmForget(cause: unknown): Promise<boolean>;
-  /** Sync again after a failed wipe disconnected it; a no-op when no session is left to sync with (T11-m6). */
+  /** M1b T11-m6: whether the session row is still there; a failed clear may already have removed it. */
+  hasSession(): Promise<boolean>;
+  /** Sync again after a failed wipe disconnected it (a no-op while sync is paused). */
   reconnect(): Promise<void>;
+}
+
+/**
+ * M1b T11-m6: sync again only while the session row is there. With it gone, syncing would download with the old
+ * in-memory token into a database that names no device.
+ */
+async function reconnectWithSession(steps: WipeSteps): Promise<void> {
+  if (await steps.hasSession().catch(() => false)) await steps.reconnect();
 }
 
 /**
@@ -3266,13 +3999,13 @@ export async function clearLocalData(steps: WipeSteps, clearance: WipeClearance)
     return;
   } catch (cause) {
     if (steps.isPendingWork(cause)) {
-      await steps.reconnect();
+      await reconnectWithSession(steps);
       throw cause;
     }
     if (failsOpen(clearance)) return;
     const forget = await forgetAfterFailedWipe(() => steps.countPending(), () => steps.confirmForget(cause));
     if (forget && failsOpen(forget)) return;
-    await steps.reconnect();
+    await reconnectWithSession(steps);
     throw cause;
   }
 }
@@ -3350,29 +4083,6 @@ import { covers, type WipeClearance } from './wipe-rules';
 
 بدّل:
 ```tsx
-  /** wipeLocalData disconnected sync before it failed; reconnect so queued work uploads. No-op while sync is paused (connectorRef null). */
-  function reconnect(opened: AbstractPowerSyncDatabase): void {
-    const connector = connectorRef.current;
-    if (connector) opened.connect(connector).catch(() => undefined);
-  }
-```
-بـ:
-```tsx
-  /**
-   * wipeLocalData disconnected sync before it failed; reconnect so queued work uploads. A no-op while sync is paused
-   * (connectorRef null), and (M1b T11-m6) when the clear already removed the session row: syncing then would download
-   * with the old in-memory token into a database that names no device.
-   */
-  async function reconnect(opened: AbstractPowerSyncDatabase): Promise<void> {
-    const connector = connectorRef.current;
-    if (!connector) return;
-    if (!(await getSession(opened).catch(() => null))) return;
-    opened.connect(connector).catch(() => undefined);
-  }
-```
-
-بدّل:
-```tsx
     const current = dbRef.current;
     if (current) {
       try {
@@ -3415,7 +4125,9 @@ import { covers, type WipeClearance } from './wipe-rules';
           isPendingWork: (cause) => cause instanceof PendingWorkError,
           countPending: () => countPending(current),
           confirmForget: (cause) => ask(t('state.forgetTitle'), t('state.forgetBody', { reason: errorText(cause) }), t('state.forgetConfirm')),
-          reconnect: () => reconnect(current),
+          // M1b T11-m6: clearLocalData syncs again only while the session row is still there.
+          hasSession: async () => (await getSession(current)) !== null,
+          reconnect: async () => reconnect(current),
         },
         clearance,
       );
@@ -3427,7 +4139,7 @@ import { covers, type WipeClearance } from './wipe-rules';
 - [ ] **Step 4: شغّل الاختبارات وفحص الويب القديم**
 
 Run: `pnpm --filter @engaz/app test && pnpm typecheck && pnpm lint`
-Expected: app `107 passed` (97 + 10)، وtypecheck والـ lint نضاف. السلوك على الشاشة ماتغيّرش؛ الإثبات من البداية للنهاية في Task 15 (`sign-out-export-wipe.mjs` وC1).
+Expected: app `109 passed` (98 + 11)، وtypecheck والـ lint نضاف. السلوك على الشاشة ماتغيّرش؛ الإثبات من البداية للنهاية في Task 16 (`sign-out-export-wipe.mjs` وC1).
 
 - [ ] **Step 5: Commit**
 
@@ -3451,10 +4163,10 @@ git push
   - `sqlcipherKey(hex: string, format: KeyFormat): string`، و`keyFormatOf(stored: string | null): KeyFormat`، و`databaseFileUris(dir: string, name: string): string[]` في `apps/app/src/db/key-format.ts`.
   - `KeyVault.databaseKey(key: string): Promise<string>`: native بيرجّع `x'<hex>'` لمفتاح معلّم `raw`، والـ hex زي ما هو لمفتاح من قبل M1c (قرار C3، من غير rekey)؛ الويب وElectron بيرجّعوا المفتاح زي ما هو (wa-sqlite).
   - SecureStore بـ `keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY` لكل اللي بيتكتب من M1c (قرار C13؛ مفيش iPhone عليه داتا قبل M1c).
-  - `android.allowBackup: false` في `app.json` (قرار C14).
+  - `android.allowBackup: false` في `app.json` كقفل تاني (قرار C14). قواعد الباك أب بتاعة plugin الـ `expo-secure-store` (الافتراضي `configureAndroidBackup`) بتفضل زي ما هي: هي اللي مخلّية الداتابيز برا باك أب السحابة وبرا النقل لموبايل تاني، و`allowBackup: false` لوحده مابيمنعش النقل ده على API 31+ (مراجعة الخطة m17). Step 4 بيفحص إن مفيش `configureAndroidBackup: false`.
   - `destroy()` على native بيمسح ملف الداتابيز القديم وملفات الـ journal بتاعته (review R-M10).
-  - الإثبات على Android (الداتابيز القديمة بتفتح، والملف القديم بيتمسح، والـ manifest) في Task 16.
-  - app: 107 → 111.
+  - الإثبات على Android (الداتابيز القديمة بتفتح، والملف القديم بيتمسح، والـ manifest) في Task 17.
+  - app: 109 → 113.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -3696,8 +4408,8 @@ export const keyVault: KeyVault = {
 
 - [ ] **Step 4: شغّل الاختبارات**
 
-Run: `pnpm --filter @engaz/app test && pnpm typecheck && pnpm lint && pnpm --filter @engaz/app exec expo config --type public --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const c=JSON.parse(s);if(c.android.allowBackup!==false)process.exit(1);console.log('allowBackup false')})"`
-Expected: app `111 passed` (107 + 4)، typecheck والـ lint نضاف، و`allowBackup false`. البناء على Android والفحص على الجهاز في Task 16.
+Run: `pnpm --filter @engaz/app test && pnpm typecheck && pnpm lint && pnpm --filter @engaz/app exec expo config --type public --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const c=JSON.parse(s);if(c.android.allowBackup!==false)process.exit(1);console.log('allowBackup false')})" && node -e "const a=require('./apps/app/app.json');const p=a.expo.plugins.find((x)=>(Array.isArray(x)?x[0]:x)==='expo-secure-store');if(!p||(Array.isArray(p)&&p[1]&&p[1].configureAndroidBackup===false))process.exit(1);console.log('secure-store backup rules kept')"`
+Expected: app `113 passed` (109 + 4)، typecheck والـ lint نضاف، و`allowBackup false`، و`secure-store backup rules kept`. البناء على Android والفحص على الجهاز في Task 17.
 
 - [ ] **Step 5: Commit**
 
@@ -4487,7 +5199,7 @@ pnpm --filter @engaz/desktop test && pnpm --filter @engaz/i18n test && pnpm type
 pnpm --filter @engaz/desktop build
 pnpm --filter @engaz/app export:web
 ```
-Expected: desktop `33 passed` (12 + 13 + 5 + 2 + 1)، i18n `87 passed` (القاموسين متطابقين)، typecheck (ومعاه `@engaz/desktop`) والـ lint نضاف، و`apps/desktop/dist/main.cjs` و`dist/endpoints.json` (`{"origins":[]}`) اتعملوا. الفحص الكامل من غير نافذة (الأدوار الستة، وCSP من غير أي خطأ في الـ console) في Task 15.
+Expected: desktop `33 passed` (12 + 13 + 5 + 2 + 1)، i18n `87 passed` (القاموسين متطابقين)، typecheck (ومعاه `@engaz/desktop`) والـ lint نضاف، و`apps/desktop/dist/main.cjs` و`dist/endpoints.json` (`{"origins":[]}`) اتعملوا. الفحص الكامل من غير نافذة (الأدوار الستة، وCSP من غير أي خطأ في الـ console) في Task 16.
 
 - [ ] **Step 5: Commit**
 
@@ -4499,24 +5211,26 @@ git push
 
 ---
 
-### Task 13: مفتاح الديسكتوب في `safeStorage`، ونسخة ملف المزامنة على الديسكتوب ملف حقيقي
+### Task 13: مفتاح الديسكتوب في `safeStorage` ومعاه نسخة escrow (D2)، ونسخة ملف المزامنة على الديسكتوب ملف حقيقي
 
 **Files:**
 - Create: `apps/desktop/src/key-store.ts`، `src/backups.ts`، `src/ipc-channels.ts`، `src/ipc.ts`، `src/preload.ts`، ومعاهم `src/key-store.test.ts`، `src/backups.test.ts`، `src/ipc.test.ts`
 - Modify: `apps/desktop/src/main.ts`، `apps/desktop/scripts/build.ts`
 - Rename: `apps/app/src/db/key.web.ts` → `apps/app/src/db/key.browser.ts`
-- Create: `apps/app/src/db/key.web.ts` (جديد)، `apps/app/src/db/key.desktop.ts`، `apps/app/src/db/desktop-bridge.ts`، `apps/app/src/db/vault-choice.ts`، `apps/app/src/db/vault-choice.test.ts`
-- Modify: `apps/app/src/sync-files/copy.web.ts`
+- Create: `apps/app/src/db/key.web.ts` (جديد)، `apps/app/src/db/key.desktop.ts`، `apps/app/src/db/desktop-bridge.ts`، `apps/app/src/db/vault-choice.ts`، `apps/app/src/db/startup-key.ts`، ومعاهم `vault-choice.test.ts` و`key.desktop.test.ts` و`startup-key.test.ts`
+- Modify: `apps/app/src/db/key.ts`، `apps/app/src/db/key.native.ts`، `apps/app/src/state/AppProvider.tsx`، `apps/app/src/sync-files/copy.web.ts`، `packages/i18n/src/messages/ar.ts`، `packages/i18n/src/messages/en.ts`
 
 **Interfaces:**
-- Consumes: Task 12 (`isAppUrl`، `windowOptions`، `desktopOptions().testKeyStore`/`documents`)؛ `KeyVault` بـ `databaseKey` (Task 11) و`rewrapEscrow` (Task 6)؛ `PIN_KDF` (`@engaz/data`).
+- Consumes: Task 12 (`isAppUrl`، `windowOptions`، `desktopOptions().testKeyStore`/`documents`)؛ `KeyVault` بـ `databaseKey` (Task 11) و`rewrapEscrow` (Task 6)؛ قاعدة نسخة الـ escrow بعد كل دخول بالباسورد و`openWithEscrow` في `AppProvider` (Task 6)؛ `PIN_KDF` و`wrapDbKeyWithEscrow`/`unwrapDbKeyWithEscrow` (`@engaz/data`)؛ `asSyncFileError` (Task 9).
 - Produces:
   - Desktop: `createKeyStore(dir, cipher): KeyStore` (`available()`، `hasKey()`، `load()`، `save(hex)`، `clear()`؛ الملف `userData/engaz-db-key.bin` متشفّر بـ `safeStorage`)، و`safeStorageCipher(safeStorage, platform)` (DPAPI على ويندوز وKeychain على ماك؛ على Linux بس لو فيه keyring حقيقي، مش `basic_text`)، و`testFileCipher` (seam للفحص بس)، و`createBackups(dir): Backups` (`save(name, content)` في `Documents/ENGAZ/backups`، أسامي ملفات المزامنة بس، ومابيكتبش فوق نسخة)، و`registerIpc(ipcMain, { appOrigin, keys, backups })` (بيرد على صفحة التطبيق بس)، و`CHANNELS`، والـ preload بيحط `window.engazDesktop` (version 1).
-  - التطبيق: `DesktopBridge` و`desktopBridge()`، و`chooseVault(bridge, browserHasCopies): 'desktop' | 'browser'`، و`createDesktopVault(bridge): KeyVault` (`pinUnlocksKey: false` زي الموبايل: المفتاح في الـ keychain والـ PIN hash جوه الداتابيز المشفّرة، فنسخة profile المتصفح مافيهاش مفتاح ولا نسخة متغلّفة بالـ PIN، A16)، و`browserVault` و`deleteWebDatabase` (اتنقلوا من `key.web.ts` لـ `key.browser.ts` زي ما هم).
-  - قاعدة الاختيار: مفتاح موجود في الـ keychain بيكسب دايماً (لو الـ keychain وقع، شاشة الخطأ، مش داتابيز جديدة فاضية)؛ profile ديسكتوب من قبل M1c عليه مفتاح متغلّف في المتصفح بيفضل عليه لحد أول مسح (الشغل المحلي مابيضيعش)؛ غير كده الـ keychain لو حقيقي، وإلا الـ browser vault.
+  - التطبيق: `DesktopBridge` و`desktopBridge()`، و`chooseVault(bridge, copies: { browser; desktopEscrow }): 'desktop' | 'browser'`، و`createDesktopVault(bridge): KeyVault` (`pinUnlocksKey: false` زي الموبايل: المفتاح في الـ keychain والـ PIN hash جوه الداتابيز المشفّرة، فالـ profile مافيهوش نسخة متغلّفة بالـ PIN ومحدش يقدر يجرّب PINs على نسخة منه، A16)، و`browserVault` و`deleteWebDatabase` (اتنقلوا من `key.web.ts` لـ `key.browser.ts`)، و`KeyVault.resealKey(key)` (الديسكتوب بس بيعمل حاجة).
+  - قرار D2 (مراجعة الخطة I5): الديسكتوب بيحتفظ بنسخة escrow من مفتاح الداتابيز في الـ profile (`engaz.desktop.key.escrow`، اسم غير نسخة المتصفح)، بتتكتب في أول دخول بالباسورد وبتتغلّف تاني بعد تغيير المفتاح الرئيسي بنفس قاعدة Task 6، و`unlockWithEscrow`/`escrowDeviceId`/`hasEscrowCopy` بيقروها. `startupKey(vault)` في `apps/app/src/db/startup-key.ts`: لو نسخة الـ keychain مش موجودة أو مابتتقريش (DPAPI بعد ما الإدارة غيّرت باسورد ويندوز، أو profile اتنقل لجهاز تاني) وفيه نسخة escrow، التطبيق بيفتح شاشة الدخول بالباسورد بنص `state.keychainLost` (عربي وإنجليزي) بدل شاشة الخطأ، ومابيعملش مفتاح جديد فوقها. الدخول بالباسورد (online) بيفتح **نفس** الداتابيز بمفتاح الـ escrow، و`resealKey` بيرجّع نفس المفتاح للـ keychain. مفتاح الـ escrow مابيجيش غير من دخول بالباسورد لنفس الجهاز، فتجريب الـ PIN من نسخة profile لسه مقفول (A16). من غير نسخة escrow: شاشة الخطأ زي الأول.
+  - قاعدة الاختيار: مفتاح موجود في الـ keychain أو نسخة escrow بتاعة الديسكتوب بيكسبوا دايماً (لو الـ keychain وقع، الدخول بالباسورد بيرجّع نفس الداتابيز، مش داتابيز جديدة فاضية)؛ profile ديسكتوب من قبل M1c عليه مفتاح متغلّف في المتصفح بيفضل عليه لحد أول مسح (الشغل المحلي مابيضيعش)؛ غير كده الـ keychain لو حقيقي، وإلا الـ browser vault. `keyVault` في `key.web.ts` بيختار تاني بعد كل `destroy()`، فـ profile من قبل M1c بيتنقل للـ keychain بعد أول مسح في نفس الجلسة، من غير reload (مراجعة الخطة m10).
+  - مراجعة الخطة m10: قبل أول مفتاح للديسكتوب، لو مفيش أي نسخة لأي مفتاح (لا keychain ولا escrow ولا نسخ المتصفح)، الداتابيز اللي اسمها في الـ profile محدش يقدر يفتحها أبداً (مفتاح اتعمل في شباك أول دخول ومااتحفظش)، فمفيش شغل محلي ممكن يضيع: بتتمسح والمفتاح الجديد بياخد ملف جديد، زي ما الـ browser vault بيعمل. لو فيه أي نسخة، مفيش حاجة بتتمسح.
   - `keepSyncFileCopy` على الديسكتوب بيكتب النسخة بنفسه ويرجّع مسارها (M1b m8)، فرسالة "فيه نسخة محفوظة على الجهاز" بقت صح.
   - على الديسكتوب: فحص المسح قبل الـ PIN (I3) شغال زي الموبايل، لأن الفتح بقى بالمفتاح المحفوظ.
-  - desktop: 33 → 43. app: 111 → 113.
+  - desktop: 33 → 43. app: 113 → 121.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
 
@@ -4684,16 +5398,166 @@ describe('the preload bridge in the main process', () => {
 import { describe, expect, it } from 'vitest';
 import { chooseVault } from './vault-choice';
 
-describe('desktop or browser vault (spec 5.12, A16)', () => {
+const none = { browser: false, desktopEscrow: false };
+
+describe('desktop or browser vault (spec 5.12, A16, D2)', () => {
   it('uses the keychain when it is real and the profile holds no older browser-wrapped key', () => {
-    expect(chooseVault({ keyStoreAvailable: true, hasStoredKey: false }, false)).toBe('desktop');
-    expect(chooseVault(null, false)).toBe('browser');
-    expect(chooseVault({ keyStoreAvailable: false, hasStoredKey: false }, false)).toBe('browser');
+    expect(chooseVault({ keyStoreAvailable: true, hasStoredKey: false }, none)).toBe('desktop');
+    expect(chooseVault(null, none)).toBe('browser');
+    expect(chooseVault({ keyStoreAvailable: false, hasStoredKey: false }, none)).toBe('browser');
   });
 
   it('never strands a database: a stored keychain key always wins, an older browser key stays until the next wipe', () => {
-    expect(chooseVault({ keyStoreAvailable: false, hasStoredKey: true }, false)).toBe('desktop');
-    expect(chooseVault({ keyStoreAvailable: true, hasStoredKey: false }, true)).toBe('browser');
+    expect(chooseVault({ keyStoreAvailable: false, hasStoredKey: true }, none)).toBe('desktop');
+    expect(chooseVault({ keyStoreAvailable: true, hasStoredKey: false }, { browser: true, desktopEscrow: false })).toBe('browser');
+  });
+
+  it("keeps the desktop vault while its escrow copy is there, even with the keychain key gone (D2)", () => {
+    expect(chooseVault({ keyStoreAvailable: true, hasStoredKey: false }, { browser: false, desktopEscrow: true })).toBe('desktop');
+    expect(chooseVault({ keyStoreAvailable: false, hasStoredKey: false }, { browser: true, desktopEscrow: true })).toBe('desktop');
+  });
+});
+```
+
+`apps/app/src/db/key.desktop.test.ts`:
+```ts
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DesktopBridge } from './desktop-bridge';
+import { createDesktopVault, DESKTOP_ESCROW } from './key.desktop';
+
+const DEVICE = '0193a0c4-0000-7000-8000-0000000000d1';
+const ESCROW = '44'.repeat(32);
+const OTHER = '55'.repeat(32);
+const KEY = 'ab'.repeat(32);
+
+/** localStorage of one profile, and the browser databases the vault deleted. */
+let storage: Map<string, string>;
+let deleted: string[];
+
+beforeEach(() => {
+  storage = new Map();
+  deleted = [];
+  vi.stubGlobal('localStorage', {
+    getItem: (name: string) => storage.get(name) ?? null,
+    setItem: (name: string, value: string) => void storage.set(name, value),
+    removeItem: (name: string) => void storage.delete(name),
+  });
+  vi.stubGlobal('indexedDB', {
+    deleteDatabase(name: string) {
+      deleted.push(name);
+      const request: { onsuccess?: () => void } = {};
+      queueMicrotask(() => request.onsuccess?.());
+      return request;
+    },
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** The preload bridge with a keychain copy (or none); broken: the copy is there but cannot be read (D2). */
+function fakeBridge(stored: string | null, broken = false): DesktopBridge & { saved: string[] } {
+  let key = stored;
+  let unreadable = broken;
+  const saved: string[] = [];
+  return {
+    version: 1,
+    keyStoreAvailable: true,
+    hasStoredKey: stored !== null,
+    saved,
+    loadKey: async () => {
+      if (unreadable) throw new Error('safeStorage cannot decrypt this file');
+      return key;
+    },
+    saveKey: async (hex) => {
+      saved.push(hex);
+      key = hex;
+      unreadable = false;
+    },
+    clearKey: async () => {
+      key = null;
+    },
+    saveBackup: async (name) => `/docs/ENGAZ/backups/${name}`,
+  };
+}
+
+describe('the desktop vault keeps an escrow copy (D2, review I5)', () => {
+  it('keeps one escrow copy that opens only with this device escrow key, and never a PIN copy (A16)', async () => {
+    const vault = createDesktopVault(fakeBridge(null));
+    const key = await vault.createKey();
+    expect(vault.hasEscrowCopy()).toBe(false);
+    vault.rewrapEscrow(key, { keyHex: ESCROW, deviceId: DEVICE });
+    expect([vault.hasEscrowCopy(), vault.escrowDeviceId(), vault.unlockWithEscrow(ESCROW), vault.unlockWithEscrow(OTHER)]).toEqual([true, DEVICE, key, null]);
+    expect([vault.pinUnlocksKey, vault.hasProtectedKey()]).toEqual([false, false]);
+    // The profile holds the file name and the escrow copy, nothing else: no PIN-wrapped copy, no raw key.
+    expect([...storage.keys()].sort()).toEqual(['engaz.db.name', DESKTOP_ESCROW]);
+    expect(storage.get(DESKTOP_ESCROW)).not.toContain(key);
+  });
+
+  it('seals the same key into the keychain again after the escrow copy reopened the database', async () => {
+    const bridge = fakeBridge(KEY, true);
+    const vault = createDesktopVault(bridge);
+    await expect(vault.loadKey()).rejects.toThrow('cannot decrypt');
+    await vault.resealKey(KEY);
+    expect(bridge.saved).toEqual([KEY]);
+    expect(await vault.loadKey()).toBe(KEY);
+  });
+
+  it('deletes, before its first key, only a database that no copy of any key can open (review m10)', async () => {
+    storage.set('engaz.db.name', 'engaz-orphan.db');
+    const vault = createDesktopVault(fakeBridge(null));
+    await vault.createKey();
+    expect(deleted).toEqual(['engaz-orphan.db']);
+    expect(await vault.dbFilename()).not.toBe('engaz-orphan.db');
+    // A copy left anywhere (here the browser vault's escrow copy of a desktop profile from before M1c): nothing goes.
+    storage.clear();
+    deleted = [];
+    storage.set('engaz.db.name', 'engaz-kept.db');
+    storage.set('engaz.db.key.escrow', JSON.stringify({ v: 1, deviceId: DEVICE, iv: '00', data: '00' }));
+    await createDesktopVault(fakeBridge(null)).createKey();
+    expect([deleted, storage.get('engaz.db.name')]).toEqual([[], 'engaz-kept.db']);
+  });
+});
+```
+
+`apps/app/src/db/startup-key.test.ts`:
+```ts
+import { describe, expect, it } from 'vitest';
+import { startupKey } from './startup-key';
+
+const STORED = 'ab'.repeat(32);
+const NEW = 'cd'.repeat(32);
+
+function vault(options: { stored?: string; unreadable?: boolean; escrow?: boolean }) {
+  const created: string[] = [];
+  return {
+    created,
+    loadKey: async () => {
+      if (options.unreadable) throw new Error('safeStorage cannot decrypt this file');
+      return options.stored ?? null;
+    },
+    createKey: async () => {
+      created.push(NEW);
+      return NEW;
+    },
+    hasEscrowCopy: () => options.escrow === true,
+  };
+}
+
+describe('the key a start opens with (D2, review I5)', () => {
+  it('opens with the stored key, and makes a new one only when no copy of any key is left', async () => {
+    expect(await startupKey(vault({ stored: STORED, escrow: true }))).toBe(STORED);
+    const fresh = vault({});
+    expect([await startupKey(fresh), fresh.created]).toEqual([NEW, [NEW]]);
+  });
+
+  it('waits for the password login when the keychain copy is gone or unreadable beside an escrow copy; the error screen only without one', async () => {
+    for (const options of [{ unreadable: true, escrow: true }, { escrow: true }]) {
+      const waiting = vault(options);
+      expect([await startupKey(waiting), waiting.created]).toEqual([null, []]);
+    }
+    await expect(startupKey(vault({ unreadable: true }))).rejects.toThrow('cannot decrypt');
   });
 });
 ```
@@ -4703,9 +5567,9 @@ describe('desktop or browser vault (spec 5.12, A16)', () => {
 Run:
 ```bash
 pnpm --filter @engaz/desktop exec vitest run src/key-store.test.ts src/backups.test.ts src/ipc.test.ts
-pnpm --filter @engaz/app exec vitest run src/db/vault-choice.test.ts
+pnpm --filter @engaz/app exec vitest run src/db/vault-choice.test.ts src/db/key.desktop.test.ts src/db/startup-key.test.ts
 ```
-Expected: FAIL: `Cannot find module './key-store'` و`./backups` و`./ipc-channels`، و`./vault-choice`.
+Expected: FAIL: `Cannot find module './key-store'` و`./backups` و`./ipc-channels`، و`./vault-choice` و`./key.desktop` و`./startup-key`.
 
 - [ ] **Step 3: اكتب كود الديسكتوب**
 
@@ -4959,13 +5823,68 @@ export async function deleteWebDatabase(name: string): Promise<void> {
 ```
 وبدّل:
 ```ts
+/**
+ * Web and Electron (A5, A16, C2): the key is never stored raw. One copy is wrapped by a PIN-derived key, the other by
+ * the device escrow key that only a password login returns, so 5 wrong PINs never lose the database.
+ * The PIN parameters stay at PIN_KDF: the wrapped copy sits in localStorage, readable by anyone with the profile.
+ */
 export const keyVault: KeyVault = {
   pinUnlocksKey: true,
 ```
 بـ:
 ```ts
+/**
+ * The browser (A5, A16, C2), and a desktop profile from before M1c until its next wipe: the key is never stored raw.
+ * One copy is wrapped by a PIN-derived key, the other by the device escrow key that only a password login returns, so
+ * 5 wrong PINs never lose the database. The PIN parameters stay at PIN_KDF: the wrapped copy sits in localStorage,
+ * readable by anyone with the profile.
+ */
 export const browserVault: KeyVault = {
   pinUnlocksKey: true,
+```
+وبدّل:
+```ts
+  rewrapEscrow(key, escrow) {
+    write(ESCROW, wrapDbKeyWithEscrow(key, escrow.keyHex, escrow.deviceId));
+  },
+```
+بـ:
+```ts
+  rewrapEscrow(key, escrow) {
+    write(ESCROW, wrapDbKeyWithEscrow(key, escrow.keyHex, escrow.deviceId));
+  },
+  // D2: nothing to seal again here; after an escrow login the PIN setup writes the PIN copy.
+  resealKey: async () => undefined,
+```
+
+في `apps/app/src/db/key.ts` بدّل:
+```ts
+  rewrapEscrow(key: string, escrow: { keyHex: string; deviceId: string }): void;
+```
+بـ:
+```ts
+  rewrapEscrow(key: string, escrow: { keyHex: string; deviceId: string }): void;
+  /**
+   * Desktop (D2, review I5): after the escrow copy reopened the database because the keychain copy was gone or could
+   * not be read, seals the same key into the OS keychain again. Web and native: nothing to do.
+   */
+  resealKey(key: string): Promise<void>;
+```
+
+في `apps/app/src/db/key.native.ts` بدّل:
+```ts
+  rewrapEscrow() {
+    // Native keeps no escrow copy: the key is in the OS keychain.
+  },
+```
+بـ:
+```ts
+  rewrapEscrow() {
+    // Native keeps no escrow copy: the key is in the OS keychain.
+  },
+  async resealKey() {
+    // Native keeps no escrow copy, so nothing ever reopens a database without the keychain.
+  },
 ```
 
 `apps/app/src/db/desktop-bridge.ts`:
@@ -4998,39 +5917,77 @@ export interface BridgeKeyState {
   hasStoredKey: boolean;
 }
 
+/** The key copies a profile already holds. */
+export interface ProfileCopies {
+  /** The browser vault's PIN or escrow copy: a desktop profile from before M1c. */
+  browser: boolean;
+  /** The desktop vault's own escrow copy (D2). */
+  desktopEscrow: boolean;
+}
+
 /**
- * Which vault a window uses (spec 5.12, A16). A key already sealed in the keychain store always wins: if the keychain
- * later fails, the error screen shows, never a new empty database. A desktop profile from before M1c whose key the
- * browser vault wrapped keeps it until its next wipe (local work is never lost). Otherwise the keychain when it is a
- * real one, else the browser vault.
+ * Which vault a window uses (spec 5.12, A16, D2). A key sealed in the keychain store, or the desktop's escrow copy,
+ * always wins: if the keychain fails later, the password login reopens the same database (D2), never a new empty one.
+ * A desktop profile from before M1c whose key the browser vault wrapped keeps it until its next wipe (local work is
+ * never lost); key.web.ts chooses again after every wipe, so that profile moves to the keychain then (review m10).
+ * Otherwise the keychain when it is a real one, else the browser vault.
  */
-export function chooseVault(bridge: BridgeKeyState | null, browserHasCopies: boolean): 'desktop' | 'browser' {
+export function chooseVault(bridge: BridgeKeyState | null, copies: ProfileCopies): 'desktop' | 'browser' {
   if (!bridge) return 'browser';
-  if (bridge.hasStoredKey) return 'desktop';
-  return bridge.keyStoreAvailable && !browserHasCopies ? 'desktop' : 'browser';
+  if (bridge.hasStoredKey || copies.desktopEscrow) return 'desktop';
+  return bridge.keyStoreAvailable && !copies.browser ? 'desktop' : 'browser';
 }
 ```
 
 `apps/app/src/db/key.desktop.ts`:
 ```ts
-import { PIN_KDF } from '@engaz/data';
+import { PIN_KDF, unwrapDbKeyWithEscrow, wrapDbKeyWithEscrow, type EscrowWrappedDbKey } from '@engaz/data';
 import { toHex } from '@engaz/sync';
 import type { DesktopBridge } from './desktop-bridge';
 import type { KeyVault } from './key';
-import { deleteWebDatabase } from './key.browser';
+import { browserVault, deleteWebDatabase } from './key.browser';
 
 const DB_NAME = 'engaz.db.name';
+/** D2: the desktop's escrow copy, under its own name, so chooseVault never takes it for a browser-vault copy. */
+export const DESKTOP_ESCROW = 'engaz.desktop.key.escrow';
+
+function readEscrow(): EscrowWrappedDbKey | null {
+  const raw = globalThis.localStorage.getItem(DESKTOP_ESCROW);
+  return raw ? (JSON.parse(raw) as EscrowWrappedDbKey) : null;
+}
+
+export function hasDesktopEscrowCopy(): boolean {
+  return readEscrow() !== null;
+}
+
+/**
+ * Review m10, before the first key: with no keychain key, no escrow copy and no browser copy, nobody can ever open the
+ * database file this profile names (a key made in a first-login window and never protected), so no local work can be
+ * lost: the new key gets a new file and the old one goes, as the browser vault's boot does. Any copy left: nothing goes.
+ */
+async function forgetUnopenableDatabase(): Promise<void> {
+  if (hasDesktopEscrowCopy() || browserVault.hasProtectedKey() || browserVault.hasEscrowCopy()) return;
+  const old = globalThis.localStorage.getItem(DB_NAME) ?? 'engaz.db';
+  globalThis.localStorage.setItem(DB_NAME, `engaz-${Date.now().toString(36)}.db`);
+  await deleteWebDatabase(old);
+}
 
 /**
  * The desktop app with the OS keychain (spec 5.12, A16): the key sits in safeStorage behind the preload bridge, and the
- * PIN hash inside the encrypted database, as on the phone (pinUnlocksKey false). A copied browser profile holds neither
- * the key nor a PIN-wrapped copy of it. The PIN parameters stay at PIN_KDF: V8 derives them in about 100 ms.
+ * PIN hash inside the encrypted database, as on the phone (pinUnlocksKey false). The profile holds no PIN-wrapped copy
+ * of the key, so nobody can guess the PIN from a copied profile (A16).
+ * D2 (review I5): a second copy, wrapped with this device's escrow key (written at each password login that needs it,
+ * as on the web), stays in the profile. When the keychain copy cannot be read (Windows after an administrator reset the
+ * account password, a profile moved to another computer), the online password login reopens the same database with
+ * it, and resealKey puts the key back into the keychain. The escrow key comes only from that login, never from a PIN.
+ * The PIN parameters stay at PIN_KDF: V8 derives them in about 100 ms.
  */
 export function createDesktopVault(bridge: DesktopBridge): KeyVault {
   let keyPromise: Promise<string> | undefined;
   const loadOrCreate = async (): Promise<string> => {
     const existing = await bridge.loadKey();
     if (existing) return existing;
+    await forgetUnopenableDatabase();
     const key = toHex(globalThis.crypto.getRandomValues(new Uint8Array(32)));
     await bridge.saveKey(key);
     return key;
@@ -5058,18 +6015,25 @@ export function createDesktopVault(bridge: DesktopBridge): KeyVault {
     dropPinCopy() {
       // No PIN copy of the key on the desktop.
     },
-    unlockWithEscrow: () => null,
-    rewrapEscrow() {
-      // No escrow copy: the key is in the OS keychain.
+    unlockWithEscrow(escrowKeyHex) {
+      const copy = readEscrow();
+      return copy ? unwrapDbKeyWithEscrow(copy, escrowKeyHex) : null;
     },
-    escrowDeviceId: () => null,
+    rewrapEscrow(key, escrow) {
+      globalThis.localStorage.setItem(DESKTOP_ESCROW, JSON.stringify(wrapDbKeyWithEscrow(key, escrow.keyHex, escrow.deviceId)));
+    },
+    async resealKey(key) {
+      await bridge.saveKey(key);
+    },
+    escrowDeviceId: () => readEscrow()?.deviceId ?? null,
     hasProtectedKey: () => false,
-    hasEscrowCopy: () => false,
+    hasEscrowCopy: hasDesktopEscrowCopy,
     async destroy() {
       keyPromise = undefined;
       const old = globalThis.localStorage.getItem(DB_NAME) ?? 'engaz.db';
       // The new file name first, as on the phone: a crash in between leaves the old key with a new, empty file.
       globalThis.localStorage.setItem(DB_NAME, `engaz-${Date.now().toString(36)}.db`);
+      globalThis.localStorage.removeItem(DESKTOP_ESCROW);
       await bridge.clearKey();
       await deleteWebDatabase(old);
     },
@@ -5083,20 +6047,133 @@ export function createDesktopVault(bridge: DesktopBridge): KeyVault {
 import { desktopBridge } from './desktop-bridge';
 import type { KeyVault } from './key';
 import { browserVault } from './key.browser';
-import { createDesktopVault } from './key.desktop';
+import { createDesktopVault, hasDesktopEscrowCopy } from './key.desktop';
 import { chooseVault } from './vault-choice';
 
 const bridge = desktopBridge();
+let chosen: KeyVault | null = null;
 
 /** Web and desktop share this bundle: the desktop app gets the keychain vault, a browser the PIN-wrapped one (A16). */
-export const keyVault: KeyVault =
-  bridge && chooseVault(bridge, browserVault.hasProtectedKey() || browserVault.hasEscrowCopy()) === 'desktop' ? createDesktopVault(bridge) : browserVault;
+function vault(): KeyVault {
+  if (chosen === null) {
+    const copies = { browser: browserVault.hasProtectedKey() || browserVault.hasEscrowCopy(), desktopEscrow: hasDesktopEscrowCopy() };
+    chosen = bridge && chooseVault(bridge, copies) === 'desktop' ? createDesktopVault(bridge) : browserVault;
+  }
+  return chosen;
+}
+
+/**
+ * The vault is chosen when first used, and again after every wipe (review m10): a desktop profile from before M1c
+ * keeps the browser vault until its first wipe, then moves to the keychain, with no window reload.
+ */
+export const keyVault: KeyVault = {
+  get pinUnlocksKey() {
+    return vault().pinUnlocksKey;
+  },
+  get pinKdf() {
+    return vault().pinKdf;
+  },
+  loadKey: () => vault().loadKey(),
+  createKey: () => vault().createKey(),
+  databaseKey: (key) => vault().databaseKey(key),
+  protectWithPin: (key, pin, escrow) => vault().protectWithPin(key, pin, escrow),
+  unlockWithPin: (pin) => vault().unlockWithPin(pin),
+  dropPinCopy: () => vault().dropPinCopy(),
+  unlockWithEscrow: (escrowKeyHex) => vault().unlockWithEscrow(escrowKeyHex),
+  rewrapEscrow: (key, escrow) => vault().rewrapEscrow(key, escrow),
+  resealKey: (key) => vault().resealKey(key),
+  escrowDeviceId: () => vault().escrowDeviceId(),
+  hasProtectedKey: () => vault().hasProtectedKey(),
+  hasEscrowCopy: () => vault().hasEscrowCopy(),
+  async destroy() {
+    await vault().destroy();
+    chosen = null;
+  },
+  dbFilename: () => vault().dbFilename(),
+};
+```
+
+`apps/app/src/db/startup-key.ts`:
+```ts
+import type { KeyVault } from './key';
+
+/**
+ * D2 (review I5): the key a start opens the database with, for a vault whose key is not behind the PIN (native, the
+ * desktop). null: the keychain copy is gone or cannot be read (Windows after an administrator reset the account
+ * password, a profile moved to another computer) while an escrow copy is left, so the password login reopens that same
+ * database. Never a new key while such a copy exists; without one, an unreadable keychain still reaches the error screen.
+ */
+export async function startupKey(vault: Pick<KeyVault, 'loadKey' | 'createKey' | 'hasEscrowCopy'>): Promise<string | null> {
+  let stored: string | null;
+  try {
+    stored = await vault.loadKey();
+  } catch (cause) {
+    if (vault.hasEscrowCopy()) return null;
+    throw cause;
+  }
+  if (stored !== null) return stored;
+  if (vault.hasEscrowCopy()) return null;
+  return vault.createKey();
+}
+```
+
+في `apps/app/src/state/AppProvider.tsx`:
+
+بعد السطر `import { openDb } from '../db/open';` ضيف:
+```tsx
+import { startupKey } from '../db/startup-key';
+```
+
+بدّل (في `boot`):
+```tsx
+      const opened = await openWith((await keyVault.loadKey()) ?? (await keyVault.createKey()));
+      await afterOpen(opened, message, false);
+```
+بـ:
+```tsx
+      // D2 (review I5): a keychain copy that is gone or cannot be read, beside an escrow copy, waits for the password
+      // login that reopens the same database: never a new key over it, and never the error screen.
+      const key = await startupKey(keyVault);
+      if (key === null) {
+        setPhase({ name: 'login', message: message ?? t('state.keychainLost') });
+        return;
+      }
+      const opened = await openWith(key);
+      await afterOpen(opened, message, false);
+```
+
+بدّل (في `openWithEscrow`):
+```tsx
+    pendingKey.current = opened.key;
+    return openWith(opened.key);
+  }
+```
+بـ:
+```tsx
+    pendingKey.current = opened.key;
+    const reopened = await openWith(opened.key);
+    // D2 (review I5): the desktop's keychain copy was lost or unreadable; the same key goes back into the keychain. Best
+    // effort: without it the next start asks for the password again, and the database stays the same one.
+    await keyVault.resealKey(opened.key).catch((cause: unknown) => console.warn('ENGAZ: the database key was not sealed into the keychain again', cause));
+    return reopened;
+  }
+```
+
+في `packages/i18n/src/messages/ar.ts` بعد السطر `'desktop.loadFailed': ...` (Task 12) ضيف:
+```ts
+  // M1c-1 Task 13 (D2: the desktop's keychain copy of the data key cannot be read)
+  'state.keychainLost': 'مفتاح بياناتك اللي محفوظ على الجهاز مابقاش يتقري (باسورد النظام اتغيّر من الإدارة، أو البرنامج اتنقل لجهاز تاني). سجّل دخول بالباسورد وهيفتح نفس البيانات.',
+```
+وفي `packages/i18n/src/messages/en.ts` بعد السطر `'desktop.loadFailed': ...` ضيف:
+```ts
+  // M1c-1 Task 13 (D2: the desktop's keychain copy of the data key cannot be read)
+  'state.keychainLost': 'The data key saved on this computer cannot be read any more (an administrator reset the system password, or the app moved to another computer). Sign in with your password to open the same data.',
 ```
 
 `apps/app/src/sync-files/copy.web.ts` (الملف كله):
 ```ts
 import { desktopBridge } from '../db/desktop-bridge';
-import { SyncFileError } from './errors';
+import { asSyncFileError } from './errors';
 
 /**
  * Web: the browser download is the copy that survives the wipe (it lands outside the browser's site storage); the app
@@ -5108,8 +6185,9 @@ export async function keepSyncFileCopy(name: string, content: string): Promise<s
   if (bridge) {
     try {
       return await bridge.saveBackup(name, content);
-    } catch {
-      throw new SyncFileError('syncFiles.copyFailed');
+    } catch (cause) {
+      // M1b T13-m1 (Task 9): the export fails with the catalog message, and the cause is warned, not dropped.
+      throw asSyncFileError(cause, 'syncFiles.copyFailed');
     }
   }
   const url = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
@@ -5126,42 +6204,43 @@ export async function keepSyncFileCopy(name: string, content: string): Promise<s
 
 Run:
 ```bash
-pnpm --filter @engaz/desktop test && pnpm --filter @engaz/app test && pnpm typecheck && pnpm lint
+pnpm --filter @engaz/desktop test && pnpm --filter @engaz/app test && pnpm --filter @engaz/i18n test && pnpm typecheck && pnpm lint
 pnpm --filter @engaz/desktop build && ls apps/desktop/dist
 pnpm --filter @engaz/app export:web
 ```
-Expected: desktop `43 passed` (33 + 4 + 3 + 3)، app `113 passed` (111 + 2)، typecheck والـ lint نضاف، و`dist/` فيه `main.cjs` و`preload.cjs` و`endpoints.json`. فحص الديسكتوب المستخبي (المفتاح في `engaz-db-key.bin`، ومفيش نسخة متغلّفة في الـ localStorage، والنسخة في `Documents/ENGAZ/backups`) في Task 15.
+Expected: desktop `43 passed` (33 + 4 + 3 + 3)، app `121 passed` (113 + 3 + 3 + 2)، i18n `87 passed` (`state.keychainLost` في القاموسين)، typecheck والـ lint نضاف، و`dist/` فيه `main.cjs` و`preload.cjs` و`endpoints.json`. فحص الديسكتوب المستخبي (المفتاح في `engaz-db-key.bin`، ومفيش نسخة متغلّفة بالـ PIN في الـ localStorage لكن فيه نسخة escrow الديسكتوب، والنسخة في `Documents/ENGAZ/backups`، والـ keychain اللي وقع بيرجع بالباسورد لنفس الجهاز ونفس المفتاح) في Task 16.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add -A apps/desktop apps/app/src/db apps/app/src/sync-files/copy.web.ts
-git commit -m "feat(desktop): database key in safeStorage behind a guarded preload bridge; export copies the app writes itself"
+git add -A apps/desktop apps/app/src/db apps/app/src/sync-files/copy.web.ts apps/app/src/state/AppProvider.tsx packages/i18n
+git commit -m "feat(desktop): database key in safeStorage behind a guarded preload bridge, with an escrow copy a password login reopens when the keychain fails (D2); export copies the app writes itself"
 git push
 ```
 
 ---
-### Task 14: stack السيرفر في الريبو: صورة API صغيرة، وdigests، وhealthchecks، وحدود، وpgBackRest، وUptime Kuma، وتجربة كاملة على Docker محلي
+### Task 14: stack السيرفر في الريبو (1 من 2): صورة API صغيرة، وdigests، وhealthchecks، وحدود، وUptime Kuma، و`make-env.sh` وأدوات المفتاح الرئيسي
 
 **Files:**
 - Rename: `infra/staging/` → `infra/server/` (`git mv`، والملفات القديمة `nginx/*` و`web.htaccess` و`robots.txt` بتتنقل زي ما هي؛ M1c-2 بيحدّثهم)
 - Replace: `infra/server/docker-compose.yaml`، `infra/server/api.Dockerfile`، `infra/server/.env.example`
-- Create: `infra/server/postgres/Dockerfile`، `infra/server/postgres/pgbackrest.conf`، `infra/server/postgres/backup-loop.sh`، `infra/server/postgres/restore-drill.sh`، `infra/server/powersync/service.yaml`، `infra/server/make-env.sh`، `infra/server/smoke.sh`
-- Create: `apps/api/scripts/bundle.mjs`، `tools/ops/package.json`، `tools/ops/tsconfig.json`، `tools/ops/vitest.config.ts`، `tools/ops/test/make-env.test.ts`
+- Create: `infra/server/powersync/service.yaml`، `infra/server/make-env.sh`، `infra/server/master-key.sh`، `infra/server/RUNBOOK.md`
+- Create: `apps/api/scripts/bundle.mjs`، `tools/ops/package.json`، `tools/ops/tsconfig.json`، `tools/ops/vitest.config.ts`، `tools/ops/test/make-env.test.ts`، `tools/ops/test/master-key.test.ts`
 - Modify: `apps/api/package.json`، `infra/dev/docker-compose.yaml`، `infra/dev/.env.example`، `.dockerignore`، `.gitignore`
 
 **Interfaces:**
-- Consumes: `packages/db/sql/server-roles.sql` (Task 3)، و`migrate.ts` و`bootstrap-company.ts` (Task 8)، و`/api/health` و`CORS_ORIGINS` و`SYNC_FILE_KEY_PREVIOUS_HEX` (Tasks 4 و6)، وconverge (`tools/spike`) والـ seed (`apps/api/scripts/seed-dev.ts`).
+- Consumes: `packages/db/sql/server-roles.sql` (Task 3)، و`migrate.ts` و`bootstrap-company.ts` (Task 8)، و`scripts/master-keys.ts` و`masterKeyId` (Task 6)، و`/api/health` و`CORS_ORIGINS` و`SYNC_FILE_KEY_PREVIOUS_HEX` (Tasks 4 و6).
 - Produces:
-  - `infra/server/docker-compose.yaml` (اسم المشروع الافتراضي `engaz-staging`، فالـ volumes بتاعة staging `engaz-staging_pg_data` و`engaz-staging_pg_storage_data` بتتاخد زي ما هي): `pg-db` (صورة `engaz-postgres:18` = Postgres 18 بالـ digest + pgBackRest، وWAL archiving)، و`pg-storage`، و`powersync` (بالـ digest، بدور `engaz_powersync`، و`service.yaml` بتاع السيرفر بـ audience `engaz-server`)، و`api` (صورة `engaz-api:${ENGAZ_RELEASE:-local}`، بدور `engaz_api`)، و`migrate` (profile `tools`، بصاحب الداتابيز)، و`backup` (باك أب كل يوم 01:30 بتوقيت القاهرة: full يوم الجمعة وdiff باقي الأيام، repo1 وrepo2 لو متعرّف)، و`uptime-kuma` (profile `monitoring`). كل البورتات على `127.0.0.1` (`ENGAZ_API_PORT` 3110، `ENGAZ_POWERSYNC_PORT` 8110، `ENGAZ_PG_PORT` 5442، `ENGAZ_KUMA_PORT` 3410)، وكل خدمة ليها `mem_limit` و`cpus` وlogs محدودة (10MB × 3، سيرفر مشترك)، وapi وpowersync وPostgres ليهم healthcheck (تقرير M0).
-  - صورة الـ API multi-stage: `node dist/server.mjs` على Node من غير devDependencies ولا tsx (تقرير M0: 1.33GB)، ومعاها `dist/migrate.mjs` و`dist/bootstrap-company.mjs` و`migrations/`، والـ native الوحيد `argon2@0.45.2`. `pnpm --filter @engaz/api bundle` بيعمل الـ bundles بـ esbuild.
-  - `infra/server/make-env.sh new|upgrade`: `.env` و`<env>.pgbackrest` بأسرار جديدة وصلاحية 600، ومابيطبعش غير أسامي المفاتيح، و`upgrade` بيحافظ على باسوردات الداتابيز (الـ volumes اتعملت بيها)، و`--previous-key-from-old` لتغيير المفتاح الرئيسي في production بعدين (R-M6).
-  - `infra/server/postgres/restore-drill.sh <project> [repo]`: تجربة استرجاع في volume مؤقت من غير ما الـ archive يتلمس؛ Postgres المسترجع بيقوم من غير شبكة، وخطوة الاسترجاع من repo2 (S3) بس هي اللي بتاخد شبكة.
-  - `infra/server/smoke.sh [local|ci]`: الـ stack كله على الجهاز (أو CI): build، migrate، roles، seed بباسورد للتشغيلة دي بس، converge (`36/36 PASS`)، باك أب، استرجاع. Task 15 بيضيف عليه فحوصات الويب والديسكتوب. مابيسيبش حاجة شغالة.
+  - `infra/server/docker-compose.yaml` (اسم المشروع الافتراضي `engaz-staging`، فالـ volumes بتاعة staging `engaz-staging_pg_data` و`engaz-staging_pg_storage_data` بتتاخد زي ما هي): `pg-db` (Postgres 18 بالـ digest، `wal_level=logical`، وسكريبت الأدوار متركّب على `/engaz/server-roles.sql`)، و`pg-storage`، و`powersync` (بالـ digest، بدور `engaz_powersync`، و`service.yaml` بتاع السيرفر بـ audience `engaz-server`)، و`api` (صورة `engaz-api:${ENGAZ_RELEASE:-local}`، بدور `engaz_api`)، و`migrate` (profile `tools`، بصاحب الداتابيز)، و`uptime-kuma` (profile `monitoring`). كل البورتات على `127.0.0.1` (`ENGAZ_API_PORT` 3110، `ENGAZ_POWERSYNC_PORT` 8110، `ENGAZ_PG_PORT` 5442، `ENGAZ_KUMA_PORT` 3410)، وكل خدمة ليها `mem_limit` و`cpus` وlogs محدودة (10MB × 3، سيرفر مشترك)، وapi وpowersync وPostgres ليهم healthcheck (تقرير M0). pgBackRest وخدمة الباك أب وتجربة الاسترجاع في Task 15.
+  - صورة الـ API multi-stage: `node dist/server.mjs` على Node من غير devDependencies ولا tsx (تقرير M0: 1.33GB)، ومعاها `dist/migrate.mjs` و`dist/bootstrap-company.mjs` و`dist/master-keys.mjs` و`migrations/`، والـ native الوحيد `argon2@0.45.2`. `pnpm --filter @engaz/api bundle` بيعمل الـ bundles بـ esbuild.
+  - `infra/server/make-env.sh new|upgrade` (مراجعة الخطة I3): `new` بيكتب `.env` و`<env>.pgbackrest` بأسرار جديدة. `upgrade <old> <new>` بيحافظ على كل قيمة في `<old>` و`<old>.pgbackrest` (باسوردات الداتابيز اللي الـ volumes اتعملت بيها، والمفتاح الرئيسي، وسر الـ JWT، وكلمة سر تشفير الباك أب، وrepo2، وأي مفتاح تاني زي `ENGAZ_RELEASE`)، وبيزوّد الناقص بس. التدوير بفلاج صريح: `--rotate-master-key` بيحط المفتاح القديم أول القايمة في `SYNC_FILE_KEY_PREVIOUS_HEX` (قرار D1)، و`--no-previous-key` معاه بيسيبه (لـ C17 بس: مفيش جهاز خد مفتاح من القديم)، و`--rotate-jwt`. الملفين بصلاحية 600 ومابيتكتبش عليهم أبداً، ومابيطبعش غير أسامي المفاتيح، و`ENGAZ_PGBACKREST_ENV` مسار absolute (m12).
+  - `infra/server/master-key.sh` (قرار D1): `ids <env-file>` بيطبع id المفتاح الحالي وكل مفتاح قديم (زي `masterKeyId`)، و`drop <env-file> <key-id> --project <p>` بيشغّل `master-keys.mjs devices-on` في خدمة `migrate` وبيرفض طول ما فيه جهاز محتاج المفتاح، وبعدها بس بيشيله من القايمة. ولا واحد منهم بيطبع مفتاح.
+  - `infra/server/RUNBOOK.md`: `upgrade` من غير ما قيمة تضيع (I3، وملاحظة C1)، وتغيير المفتاح الرئيسي وشيل القديم (D1).
   - `infra/dev/docker-compose.yaml` بقى مثبت بالـ digest كمان (تقرير M0: الـ tags `postgres:18` وPowerSync من غير digest).
-  - ops: 3 اختبارات جديدة.
+  - `.gitignore` و`.dockerignore` بيغطّوا `*.env` و`*.env.pgbackrest` (m13)، و`.dockerignore` بيشيل `e2e/out` بس مش `e2e` كله (m4: `e2e` بيبقى حزمة في الـ workspace في Task 16، والـ lockfile فيه importer ليها).
+  - ops: 7 اختبارات جديدة.
 
-- [ ] **Step 1: اكتب الاختبار الفاشل**
+- [ ] **Step 1: اكتب الاختبارات الفاشلة**
 
 `tools/ops/package.json`:
 ```json
@@ -5200,7 +6279,7 @@ export default defineConfig({ test: { include: ['test/**/*.test.ts'] } });
 `tools/ops/test/make-env.test.ts`:
 ```ts
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5219,7 +6298,7 @@ function tempDir(): string {
   return dir;
 }
 
-const run = (...args: string[]): string => execFileSync('bash', [SCRIPT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const run = (args: string[], cwd?: string): string => execFileSync('bash', [SCRIPT, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 function parse(file: string): Record<string, string> {
   const entries = readFileSync(file, 'utf8')
@@ -5229,52 +6308,173 @@ function parse(file: string): Record<string, string> {
   return Object.fromEntries(entries);
 }
 
+/** An env file from before: the database owner and storage, a master key and a JWT secret (and whatever else is given). */
+function oldEnv(dir: string, extra: string[] = []): string {
+  const file = path.join(dir, 'old.env');
+  const lines = [
+    'PG_USER=engaz',
+    'PG_PASSWORD=old-owner-password',
+    'PG_DB=engaz',
+    'PG_STORAGE_USER=powersync_storage',
+    'PG_STORAGE_PASSWORD=old-storage-password',
+    'PG_STORAGE_DB=powersync_storage',
+    `SYNC_FILE_KEY_HEX=${'cd'.repeat(32)}`,
+    `PS_JWT_SECRET_B64URL=${'j'.repeat(43)}`,
+    'ENGAZ_BACKUP_DIR=/backups/engaz/pgbackrest',
+    ...extra,
+  ];
+  writeFileSync(file, `${lines.join('\n')}\n`);
+  return file;
+}
+
 describe('make-env.sh (M1c)', () => {
-  it('writes every key with fresh secrets, mode 600, and prints no value', () => {
-    const file = path.join(tempDir(), 'server.env');
-    const output = run('new', file, '--backup-dir', '/backups/engaz/pgbackrest');
+  it('writes every key with fresh secrets, mode 600, an absolute path to its pgBackRest file, and prints no value', () => {
+    const dir = tempDir();
+    // A relative <env-file>: Compose would read a relative ENGAZ_PGBACKREST_ENV from infra/server/ (review m12).
+    const output = run(['new', 'server.env', '--backup-dir', '/backups/engaz/pgbackrest'], dir);
+    const file = path.join(dir, 'server.env');
     const env = parse(file);
+    expect(Object.keys(env)).toHaveLength(20);
     expect(env.SYNC_FILE_KEY_HEX).toMatch(/^[0-9a-f]{64}$/);
     expect(env.SYNC_FILE_KEY_PREVIOUS_HEX).toBe('');
     expect(Buffer.from(env.PS_JWT_SECRET_B64URL ?? '', 'base64url')).toHaveLength(32);
     expect(env.ENGAZ_API_DB_PASSWORD).toMatch(/^[0-9a-f]{48}$/);
     expect(env.ENGAZ_POWERSYNC_DB_PASSWORD).toMatch(/^[0-9a-f]{48}$/);
     expect(env.ENGAZ_BACKUP_DIR).toBe('/backups/engaz/pgbackrest');
-    expect(env.ENGAZ_PGBACKREST_ENV).toBe(`${file}.pgbackrest`);
+    expect(path.isAbsolute(env.ENGAZ_PGBACKREST_ENV ?? '')).toBe(true);
+    expect(realpathSync(env.ENGAZ_PGBACKREST_ENV ?? '')).toBe(realpathSync(`${file}.pgbackrest`));
     expect(parse(`${file}.pgbackrest`).PGBACKREST_REPO1_CIPHER_PASS).toMatch(/^[0-9a-f]{64}$/);
     for (const target of [file, `${file}.pgbackrest`]) expect(statSync(target).mode & 0o777).toBe(0o600);
     for (const value of Object.values(env).filter((entry) => entry.length >= 24)) expect(output).not.toContain(value);
   });
 
-  it('keeps the database passwords on an upgrade and makes every other secret new', () => {
+  it('keeps every value of the old pair on an upgrade and only adds the missing keys (review I3)', () => {
     const dir = tempDir();
-    const old = path.join(dir, 'old.env');
-    writeFileSync(
-      old,
-      `PG_USER=engaz\nPG_PASSWORD=old-owner-password\nPG_DB=engaz\nPG_STORAGE_USER=powersync_storage\nPG_STORAGE_PASSWORD=old-storage-password\nPG_STORAGE_DB=powersync_storage\nSYNC_FILE_KEY_HEX=${'cd'.repeat(32)}\n`,
-    );
+    const old = oldEnv(dir, ['POWERSYNC_TAG=1.29.1']);
+    writeFileSync(`${old}.pgbackrest`, `PGBACKREST_REPO1_CIPHER_PASS=${'ef'.repeat(32)}\nPGBACKREST_REPO2_TYPE=s3\n`);
     const file = path.join(dir, 'server.env');
-    run('upgrade', old, file, '--backup-dir', '/backups/engaz/pgbackrest');
+    run(['upgrade', old, file]);
     const env = parse(file);
-    expect([env.PG_PASSWORD, env.PG_STORAGE_PASSWORD]).toEqual(['old-owner-password', 'old-storage-password']);
-    expect(env.SYNC_FILE_KEY_HEX).not.toBe('cd'.repeat(32));
-    expect(env.SYNC_FILE_KEY_PREVIOUS_HEX).toBe('');
+    expect(env).toMatchObject({
+      PG_PASSWORD: 'old-owner-password',
+      PG_STORAGE_PASSWORD: 'old-storage-password',
+      SYNC_FILE_KEY_HEX: 'cd'.repeat(32),
+      SYNC_FILE_KEY_PREVIOUS_HEX: '',
+      PS_JWT_SECRET_B64URL: 'j'.repeat(43),
+      ENGAZ_BACKUP_DIR: '/backups/engaz/pgbackrest',
+      POWERSYNC_TAG: '1.29.1',
+    });
+    expect(env.ENGAZ_API_DB_PASSWORD).toMatch(/^[0-9a-f]{48}$/);
+    expect(parse(`${file}.pgbackrest`)).toEqual({ PGBACKREST_REPO1_CIPHER_PASS: 'ef'.repeat(32), PGBACKREST_REPO2_TYPE: 's3' });
+    // An upgrade of the result changes nothing but the path of its own pgBackRest file.
+    const again = path.join(dir, 'again.env');
+    run(['upgrade', file, again]);
+    expect({ ...parse(again), ENGAZ_PGBACKREST_ENV: '' }).toEqual({ ...env, ENGAZ_PGBACKREST_ENV: '' });
+    expect(parse(`${again}.pgbackrest`)).toEqual(parse(`${file}.pgbackrest`));
+  });
+
+  it('rotates only on request: the old master key leads the previous list, and the JWT secret is replaced (review I3, D1)', () => {
+    const dir = tempDir();
+    const old = oldEnv(dir, [`SYNC_FILE_KEY_PREVIOUS_HEX=${'ab'.repeat(32)}`]);
     const rotated = path.join(dir, 'rotated.env');
-    run('upgrade', old, rotated, '--backup-dir', '/backups/engaz/pgbackrest', '--previous-key-from-old');
-    expect(parse(rotated).SYNC_FILE_KEY_PREVIOUS_HEX).toBe('cd'.repeat(32));
+    const output = run(['upgrade', old, rotated, '--rotate-master-key', '--rotate-jwt']);
+    const env = parse(rotated);
+    expect(env.SYNC_FILE_KEY_HEX).toMatch(/^[0-9a-f]{64}$/);
+    expect(env.SYNC_FILE_KEY_HEX).not.toBe('cd'.repeat(32));
+    expect(env.SYNC_FILE_KEY_PREVIOUS_HEX).toBe(`${'cd'.repeat(32)},${'ab'.repeat(32)}`);
+    expect(env.PS_JWT_SECRET_B64URL).not.toBe('j'.repeat(43));
+    for (const value of [env.SYNC_FILE_KEY_HEX ?? '', 'cd'.repeat(32), env.PS_JWT_SECRET_B64URL ?? '']) expect(output).not.toContain(value);
+    // Decision C17 only (M0 to M1c, no device ever got a key from the old master): --no-previous-key forgets it.
+    const fresh = path.join(dir, 'fresh-start.env');
+    run(['upgrade', old, fresh, '--rotate-master-key', '--no-previous-key']);
+    expect([parse(fresh).SYNC_FILE_KEY_PREVIOUS_HEX, parse(fresh).PS_JWT_SECRET_B64URL]).toEqual(['ab'.repeat(32), 'j'.repeat(43)]);
   });
 
   it('never writes over an existing file', () => {
     const file = path.join(tempDir(), 'server.env');
     writeFileSync(file, 'KEEP=1\n');
-    expect(() => run('new', file, '--backup-dir', '/backups/engaz/pgbackrest')).toThrow();
+    expect(() => run(['new', file, '--backup-dir', '/backups/engaz/pgbackrest'])).toThrow();
     expect(readFileSync(file, 'utf8')).toBe('KEEP=1\n');
   });
 });
 ```
 
+`tools/ops/test/master-key.test.ts`:
+```ts
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const SCRIPT = fileURLToPath(new URL('../../../infra/server/master-key.sh', import.meta.url));
+const CURRENT = 'ab'.repeat(32);
+const NEWER = 'cd'.repeat(32);
+const OLDER = 'ef'.repeat(32);
+/** The id apps/api/src/master-keys.ts gives a key; its test pins the same vector. */
+const idOf = (key: string): string => createHash('sha256').update(`engaz-master-key-id-v1:${key.toLowerCase()}`).digest('hex').slice(0, 16);
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'engaz-keys-'));
+  dirs.push(dir);
+  return dir;
+}
+
+function envFile(dir: string): string {
+  const file = path.join(dir, 'server.env');
+  writeFileSync(file, `PG_USER=engaz\nSYNC_FILE_KEY_HEX=${CURRENT}\nSYNC_FILE_KEY_PREVIOUS_HEX=${NEWER},${OLDER}\nENGAZ_RELEASE=abc\n`, { mode: 0o600 });
+  return file;
+}
+
+/** A docker on PATH that logs its arguments and answers like the device check: exit FAKE_DOCKER_EXIT. */
+function withFakeDocker(dir: string, exitCode: number): NodeJS.ProcessEnv {
+  const bin = path.join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'docker'), '#!/bin/sh\necho "$@" >>"$FAKE_DOCKER_LOG"\nexit "$FAKE_DOCKER_EXIT"\n');
+  chmodSync(path.join(bin, 'docker'), 0o755);
+  return { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, FAKE_DOCKER_LOG: path.join(dir, 'docker.log'), FAKE_DOCKER_EXIT: String(exitCode) };
+}
+
+const run = (args: string[], env: NodeJS.ProcessEnv = process.env): string =>
+  execFileSync('bash', [SCRIPT, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
+
+describe('master-key.sh (D1, review I2)', () => {
+  it('names every key by the id the API records, never by the key', () => {
+    expect(idOf('ab'.repeat(32))).toBe('19179fcec722c4db');
+    const output = run(['ids', envFile(tempDir())]);
+    expect(output).toBe(`current ${idOf(CURRENT)}\nprevious ${idOf(NEWER)}\nprevious ${idOf(OLDER)}\n`);
+  });
+
+  it('keeps a previous key while the device check refuses, and leaves the file as it was', () => {
+    const dir = tempDir();
+    const file = envFile(dir);
+    const before = readFileSync(file, 'utf8');
+    const env = withFakeDocker(dir, 1);
+    expect(() => run(['drop', file, idOf(OLDER), '--project', 'engaz-staging'], env)).toThrow();
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    expect(readFileSync(path.join(dir, 'docker.log'), 'utf8')).toContain(`--profile tools run --rm -T migrate node dist/master-keys.mjs devices-on ${idOf(OLDER)}`);
+  });
+
+  it('takes only that key out once no device needs it, keeps every other line and mode 600, and prints no key', () => {
+    const dir = tempDir();
+    const file = envFile(dir);
+    const output = run(['drop', file, idOf(OLDER), '--project', 'engaz-staging'], withFakeDocker(dir, 0));
+    expect(readFileSync(file, 'utf8')).toBe(`PG_USER=engaz\nSYNC_FILE_KEY_HEX=${CURRENT}\nSYNC_FILE_KEY_PREVIOUS_HEX=${NEWER}\nENGAZ_RELEASE=abc\n`);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    for (const key of [CURRENT, NEWER, OLDER]) expect(output).not.toContain(key);
+  });
+});
+```
+
 Run: `pnpm install && pnpm --filter @engaz/ops test`
-Expected: FAIL: الـ 3 بيقعوا بـ `bash: .../infra/server/make-env.sh: No such file or directory`.
+Expected: FAIL: الـ 7 بيقعوا بـ `bash: .../infra/server/make-env.sh: No such file or directory` (وبنفس الشكل لـ `master-key.sh`).
 
 - [ ] **Step 2: انقل الفولدر واكتب السكريبتات**
 
@@ -5289,28 +6489,59 @@ infra/staging/.env
 بـ:
 ```
 infra/server/.env
+# make-env.sh writes <name>.env and <name>.env.pgbackrest anywhere (review m13)
+*.env
+*.env.pgbackrest
 ```
-(باقي ملفات الأسرار `infra/server/*.env*` متغطية بـ `.env.*` من M0.)
+(`.env` و`.env.*` متغطيين من M0 زي ما هم.)
 
 `infra/server/make-env.sh`:
 ```bash
 #!/usr/bin/env bash
-# Writes the server stack's .env and its pgBackRest secrets file (<env>.pgbackrest) with fresh random secrets, mode 600.
-# It never prints a value, only key names. On the server it runs there, so no secret travels.
+# Writes the server stack's .env and its pgBackRest secrets file (<env>.pgbackrest), mode 600. Never prints a value,
+# only key names. On the server it runs there, so no secret travels.
 #   make-env.sh new <env-file> --backup-dir <dir> [--cors <origins>] [--rate-limit <n>]
-#   make-env.sh upgrade <old-env> <env-file> --backup-dir <dir> [--cors <origins>] [--previous-key-from-old]
-# upgrade keeps the database passwords of <old-env> (its volumes were made with them) and makes every other secret new.
-# --previous-key-from-old keeps the old SYNC_FILE_KEY_HEX as SYNC_FILE_KEY_PREVIOUS_HEX (a rotation with devices, R-M6).
+#   make-env.sh upgrade <old-env> <env-file> [--backup-dir <dir>] [--cors <origins>] [--rate-limit <n>]
+#                       [--rotate-master-key [--no-previous-key]] [--rotate-jwt]
+# upgrade keeps every value of <old-env> and <old-env>.pgbackrest (the database passwords its volumes were made with,
+# the master key, the JWT secret, the backup cipher pass, repo2) and only adds the keys that are missing (review I3).
+# A rotation is a flag: --rotate-master-key puts the old SYNC_FILE_KEY_HEX first in SYNC_FILE_KEY_PREVIOUS_HEX (D1),
+# or drops it with --no-previous-key, only when no device ever got a key from it (M0 to M1c, decision C17);
+# --rotate-jwt makes a new PS_JWT_SECRET_B64URL. Neither file is ever overwritten.
 set -euo pipefail
 umask 077
 
 usage() {
-  sed -n '2,8p' "$0" >&2
+  sed -n '2,11p' "$0" >&2
   exit 2
 }
 hex() { openssl rand -hex "$1"; }
 b64url() { openssl rand -base64 "$1" | tr '+/' '-_' | tr -d '=\n'; }
+has_key() { grep -qE "^$1=" "$2"; }
 value_of() { grep -E "^$1=" "$2" | tail -n 1 | cut -d= -f2-; }
+
+KEYS='PG_USER PG_PASSWORD PG_DB PG_STORAGE_USER PG_STORAGE_PASSWORD PG_STORAGE_DB ENGAZ_API_DB_PASSWORD
+ENGAZ_POWERSYNC_DB_PASSWORD PS_JWT_SECRET_B64URL SYNC_FILE_KEY_HEX SYNC_FILE_KEY_PREVIOUS_HEX CORS_ORIGINS
+AUTH_RATE_LIMIT_PER_MINUTE ENGAZ_BACKUP_DIR ENGAZ_PGBACKREST_ENV ENGAZ_BACKUP_PUSH_URL ENGAZ_API_PORT
+ENGAZ_POWERSYNC_PORT ENGAZ_PG_PORT ENGAZ_KUMA_PORT'
+
+# The value a key gets when the old file does not have it.
+fresh() {
+  case $1 in
+    PG_USER | PG_DB) echo engaz ;;
+    PG_STORAGE_USER | PG_STORAGE_DB) echo powersync_storage ;;
+    PG_PASSWORD | PG_STORAGE_PASSWORD | ENGAZ_API_DB_PASSWORD | ENGAZ_POWERSYNC_DB_PASSWORD) hex 24 ;;
+    PS_JWT_SECRET_B64URL) b64url 32 ;;
+    SYNC_FILE_KEY_HEX) hex 32 ;;
+    CORS_ORIGINS) echo 'https://fin.ahmedhelal.dev,http://127.0.0.1:40031' ;;
+    AUTH_RATE_LIMIT_PER_MINUTE) echo 10 ;;
+    ENGAZ_API_PORT) echo 3110 ;;
+    ENGAZ_POWERSYNC_PORT) echo 8110 ;;
+    ENGAZ_PG_PORT) echo 5442 ;;
+    ENGAZ_KUMA_PORT) echo 3410 ;;
+    *) echo '' ;;
+  esac
+}
 
 mode=${1:-}
 [ "$mode" = new ] || [ "$mode" = upgrade ] || usage
@@ -5324,65 +6555,148 @@ fi
 out=${1:-}
 [ -n "$out" ] || usage
 shift
-backup_dir='' cors='https://fin.ahmedhelal.dev,http://127.0.0.1:40031' rate=10 previous_from_old=0
+backup_dir='' cors='' rate='' rotate_master=0 no_previous=0 rotate_jwt=0
 while [ $# -gt 0 ]; do
   case $1 in
     --backup-dir) backup_dir=${2:?}; shift 2 ;;
     --cors) cors=${2:?}; shift 2 ;;
     --rate-limit) rate=${2:?}; shift 2 ;;
-    --previous-key-from-old) previous_from_old=1; shift ;;
+    --rotate-master-key) rotate_master=1; shift ;;
+    --no-previous-key) no_previous=1; shift ;;
+    --rotate-jwt) rotate_jwt=1; shift ;;
     *) usage ;;
   esac
 done
-[ -n "$backup_dir" ] || { echo '--backup-dir is required' >&2; exit 2; }
+if [ "$mode" = new ] && [ "$rotate_master$rotate_jwt" != 00 ]; then usage; fi
+if [ "$no_previous" = 1 ] && [ "$rotate_master" = 0 ]; then usage; fi
+if [ -n "$old" ]; then
+  for name in PG_USER PG_PASSWORD PG_DB PG_STORAGE_USER PG_STORAGE_PASSWORD PG_STORAGE_DB; do
+    if ! has_key "$name" "$old" || [ -z "$(value_of "$name" "$old")" ]; then
+      echo "$old has no $name: its database volumes were made with one" >&2
+      exit 2
+    fi
+  done
+fi
+if [ -z "$backup_dir" ] && { [ -z "$old" ] || ! has_key ENGAZ_BACKUP_DIR "$old" || [ -z "$(value_of ENGAZ_BACKUP_DIR "$old")" ]; }; then
+  echo '--backup-dir is required (the old file has no ENGAZ_BACKUP_DIR)' >&2
+  exit 2
+fi
 if [ -e "$out" ] || [ -e "$out.pgbackrest" ]; then
   echo "$out or $out.pgbackrest exists: move it away first (never overwritten)" >&2
   exit 2
 fi
+# Review m12: Compose reads a relative env_file path from infra/server/, not from here, so the path is absolute.
+out_abs="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 
-pg_user=engaz pg_password=$(hex 24) pg_db=engaz
-storage_user=powersync_storage storage_password=$(hex 24) storage_db=powersync_storage
-previous=''
-if [ "$mode" = upgrade ]; then
-  for name in PG_USER PG_PASSWORD PG_DB PG_STORAGE_USER PG_STORAGE_PASSWORD PG_STORAGE_DB; do
-    [ -n "$(value_of "$name" "$old")" ] || { echo "$old has no $name" >&2; exit 2; }
+old_master=''
+for key in $KEYS; do
+  if [ -n "$old" ] && has_key "$key" "$old"; then value=$(value_of "$key" "$old"); else value=$(fresh "$key"); fi
+  case $key in
+    PS_JWT_SECRET_B64URL) if [ "$rotate_jwt" = 1 ]; then value=$(b64url 32); fi ;;
+    SYNC_FILE_KEY_HEX) if [ "$rotate_master" = 1 ]; then
+      old_master=$value
+      value=$(hex 32)
+    fi ;;
+    SYNC_FILE_KEY_PREVIOUS_HEX) if [ -n "$old_master" ] && [ "$no_previous" = 0 ]; then value=$old_master${value:+,$value}; fi ;;
+    CORS_ORIGINS) if [ -n "$cors" ]; then value=$cors; fi ;;
+    AUTH_RATE_LIMIT_PER_MINUTE) if [ -n "$rate" ]; then value=$rate; fi ;;
+    ENGAZ_BACKUP_DIR) if [ -n "$backup_dir" ]; then value=$backup_dir; fi ;;
+    ENGAZ_PGBACKREST_ENV) value="$out_abs.pgbackrest" ;;
+  esac
+  printf '%s=%s\n' "$key" "$value" >>"$out"
+done
+# Every other key of the old file stays as it was (ENGAZ_RELEASE, a key a later milestone adds, an M0 leftover).
+if [ -n "$old" ]; then
+  known=" $(printf '%s' "$KEYS" | tr '\n' ' ') "
+  (grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$old" || true) | while IFS= read -r line; do
+    case $known in
+      *" ${line%%=*} "*) ;;
+      *) printf '%s\n' "$line" >>"$out" ;;
+    esac
   done
-  pg_user=$(value_of PG_USER "$old")
-  pg_password=$(value_of PG_PASSWORD "$old")
-  pg_db=$(value_of PG_DB "$old")
-  storage_user=$(value_of PG_STORAGE_USER "$old")
-  storage_password=$(value_of PG_STORAGE_PASSWORD "$old")
-  storage_db=$(value_of PG_STORAGE_DB "$old")
-  if [ "$previous_from_old" = 1 ]; then previous=$(value_of SYNC_FILE_KEY_HEX "$old"); fi
 fi
+# The backup cipher pass and repo2 stay: a new pass cannot read the backups the repo already holds.
+if [ -n "$old" ] && [ -f "$old.pgbackrest" ]; then cat "$old.pgbackrest" >"$out.pgbackrest"; else : >"$out.pgbackrest"; fi
+has_key PGBACKREST_REPO1_CIPHER_PASS "$out.pgbackrest" || printf 'PGBACKREST_REPO1_CIPHER_PASS=%s\n' "$(hex 32)" >>"$out.pgbackrest"
 
-cat >"$out" <<EOF
-PG_USER=$pg_user
-PG_PASSWORD=$pg_password
-PG_DB=$pg_db
-PG_STORAGE_USER=$storage_user
-PG_STORAGE_PASSWORD=$storage_password
-PG_STORAGE_DB=$storage_db
-ENGAZ_API_DB_PASSWORD=$(hex 24)
-ENGAZ_POWERSYNC_DB_PASSWORD=$(hex 24)
-PS_JWT_SECRET_B64URL=$(b64url 32)
-SYNC_FILE_KEY_HEX=$(hex 32)
-SYNC_FILE_KEY_PREVIOUS_HEX=$previous
-CORS_ORIGINS=$cors
-AUTH_RATE_LIMIT_PER_MINUTE=$rate
-ENGAZ_BACKUP_DIR=$backup_dir
-ENGAZ_PGBACKREST_ENV=$out.pgbackrest
-ENGAZ_BACKUP_PUSH_URL=
-ENGAZ_API_PORT=3110
-ENGAZ_POWERSYNC_PORT=8110
-ENGAZ_PG_PORT=5442
-ENGAZ_KUMA_PORT=3410
-EOF
-cat >"$out.pgbackrest" <<EOF
-PGBACKREST_REPO1_CIPHER_PASS=$(hex 32)
-EOF
 echo "wrote $out and $out.pgbackrest (mode 600) with these keys:"
 cut -d= -f1 "$out" "$out.pgbackrest" | paste -sd' ' -
+if [ "$rotate_master" = 1 ] && [ "$no_previous" = 0 ]; then
+  echo 'SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX: see the ids with master-key.sh ids (RUNBOOK.md)'
+elif [ "$rotate_master" = 1 ]; then
+  echo 'SYNC_FILE_KEY_HEX is new and the old one is gone (--no-previous-key)'
+fi
+```
+
+`infra/server/master-key.sh`:
+```bash
+#!/usr/bin/env bash
+# The master key after a rotation (D1, review I2). The API keeps every key of SYNC_FILE_KEY_PREVIOUS_HEX (newest first)
+# for sync-file import and escrow copies, and a key may leave that list only when no device needs it any more.
+#   master-key.sh ids <env-file>                                         the id of the current key, then of each previous
+#   master-key.sh drop <env-file> <key-id> --project <compose-project>   takes that previous key out, after the check
+# A key is named by its id, never printed: the first 16 hex of SHA-256 over "engaz-master-key-id-v1:<key>", as
+# apps/api/src/master-keys.ts. The check runs master-keys.mjs devices-on <key-id> in the stack's migrate service (the
+# database owner) and refuses while any device still needs the key (RUNBOOK.md). Restart the API afterwards.
+set -euo pipefail
+umask 077
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+usage() {
+  sed -n '2,8p' "$0" >&2
+  exit 2
+}
+value_of() { grep -E "^$1=" "$2" | tail -n 1 | cut -d= -f2-; }
+# printf is a shell builtin: a key reaches openssl on stdin, never on a command line.
+key_id() { printf 'engaz-master-key-id-v1:%s' "$1" | tr 'A-F' 'a-f' | openssl dgst -sha256 -r | cut -c1-16; }
+
+mode=${1:-}
+[ "$mode" = ids ] || [ "$mode" = drop ] || usage
+shift
+env_file=${1:-}
+[ -f "$env_file" ] || { echo "no such file: $env_file" >&2; exit 2; }
+shift
+previous=''
+if grep -qE '^SYNC_FILE_KEY_PREVIOUS_HEX=' "$env_file"; then previous=$(value_of SYNC_FILE_KEY_PREVIOUS_HEX "$env_file" | tr ',' ' '); fi
+
+if [ "$mode" = ids ]; then
+  echo "current $(key_id "$(value_of SYNC_FILE_KEY_HEX "$env_file")")"
+  for key in $previous; do echo "previous $(key_id "$key")"; done
+  exit 0
+fi
+
+id=${1:-}
+[ -n "$id" ] || usage
+shift
+project=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    --project) project=${2:?}; shift 2 ;;
+    *) usage ;;
+  esac
+done
+[ -n "$project" ] || { echo '--project is required' >&2; exit 2; }
+keep='' found=0
+for key in $previous; do
+  if [ "$(key_id "$key")" = "$id" ]; then found=1; else keep=${keep:+$keep,}$key; fi
+done
+[ "$found" = 1 ] || { echo "SYNC_FILE_KEY_PREVIOUS_HEX in $env_file holds no key with id $id (see: master-key.sh ids)" >&2; exit 2; }
+# The check: exit 1, with the devices listed, while any device can still bring something sealed with that key.
+if ! docker compose -p "$project" -f "$HERE/docker-compose.yaml" --env-file "$env_file" --profile tools \
+  run --rm -T migrate node dist/master-keys.mjs devices-on "$id"; then
+  echo "kept: master key $id stays in SYNC_FILE_KEY_PREVIOUS_HEX until no device needs it (RUNBOOK.md)" >&2
+  exit 1
+fi
+tmp=$(mktemp "$(dirname "$env_file")/.master-key.XXXXXX")
+while IFS= read -r line || [ -n "$line" ]; do
+  case $line in
+    SYNC_FILE_KEY_PREVIOUS_HEX=*) printf 'SYNC_FILE_KEY_PREVIOUS_HEX=%s\n' "$keep" ;;
+    *) printf '%s\n' "$line" ;;
+  esac
+done <"$env_file" >"$tmp"
+mv "$tmp" "$env_file"
+echo "master key $id left SYNC_FILE_KEY_PREVIOUS_HEX; restart the API so it reads the list again:"
+echo "  docker compose -p $project -f $HERE/docker-compose.yaml --env-file $env_file up -d api"
 ```
 
 `infra/server/.env.example` (الملف كله):
@@ -5402,7 +6716,8 @@ ENGAZ_POWERSYNC_DB_PASSWORD=generate-me
 # HS256 secret shared by the API and PowerSync (base64url of 32 random bytes) and the master key (64 hex)
 PS_JWT_SECRET_B64URL=generate-me
 SYNC_FILE_KEY_HEX=generate-me
-# Only while the master key rotates (R-M6); empty otherwise
+# The master keys before a rotation, newest first, separated by commas, while a device may still need one (R-M6, D1;
+# infra/server/master-key.sh and RUNBOOK.md); empty otherwise
 SYNC_FILE_KEY_PREVIOUS_HEX=
 # Browser origins of the web app and the desktop app
 CORS_ORIGINS=https://fin.ahmedhelal.dev,http://127.0.0.1:40031
@@ -5450,7 +6765,13 @@ import { build } from 'esbuild';
 // and installed beside them; pg-native is an optional pg add-on that is never loaded. The banner gives the CommonJS
 // parts of the bundle (Fastify, pg) a require() inside an ES module.
 await build({
-  entryPoints: { server: 'src/server.ts', migrate: '../../packages/db/scripts/migrate.ts', 'bootstrap-company': 'scripts/bootstrap-company.ts' },
+  entryPoints: {
+    server: 'src/server.ts',
+    migrate: '../../packages/db/scripts/migrate.ts',
+    'bootstrap-company': 'scripts/bootstrap-company.ts',
+    // D1: the old-master-key check (infra/server/master-key.sh), run in the migrate service as the database owner.
+    'master-keys': 'scripts/master-keys.ts',
+  },
   outdir: 'dist',
   outExtension: { '.js': '.mjs' },
   bundle: true,
@@ -5462,7 +6783,7 @@ await build({
   sourcemap: 'linked',
   logLevel: 'warning',
 });
-console.log('api bundles: dist/server.mjs, dist/migrate.mjs, dist/bootstrap-company.mjs');
+console.log('api bundles: dist/server.mjs, dist/migrate.mjs, dist/bootstrap-company.mjs, dist/master-keys.mjs');
 ```
 
 ```bash
@@ -5476,144 +6797,6 @@ pnpm --filter @engaz/api add -D esbuild@0.28.2
 ```json
     "seed:dev": "tsx --env-file=../../infra/dev/.env scripts/seed-dev.ts",
     "bundle": "node scripts/bundle.mjs",
-```
-
-`infra/server/postgres/Dockerfile`:
-```dockerfile
-# Postgres 18 with pgBackRest from the PGDG repository the official image already uses (spec 11: daily backups + WAL).
-FROM postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends pgbackrest curl ca-certificates tzdata \
-  && rm -rf /var/lib/apt/lists/* \
-  && install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
-COPY pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
-COPY --chmod=0755 backup-loop.sh /usr/local/bin/engaz-backup-loop
-```
-
-`infra/server/postgres/pgbackrest.conf`:
-```ini
-# pgBackRest for the ENGAZ stack (spec 11). repo1 is this server's backup folder (ENGAZ_BACKUP_DIR, bind-mounted).
-# repo2, the copy in another place (decision C8), exists only when PGBACKREST_REPO2_* are set in the .env.pgbackrest
-# file, with its cipher pass. Both repos are encrypted; PGBACKREST_REPO1_CIPHER_PASS lives only in that file.
-[global]
-repo1-path=/var/lib/pgbackrest
-repo1-cipher-type=aes-256-cbc
-repo1-retention-full-type=time
-repo1-retention-full=14
-repo1-bundle=y
-compress-type=zst
-start-fast=y
-archive-async=y
-archive-push-queue-max=4GiB
-spool-path=/var/spool/pgbackrest
-log-path=/var/log/pgbackrest
-log-level-console=info
-log-level-file=detail
-
-[engaz]
-pg1-path=/var/lib/postgresql/18/docker
-pg1-socket-path=/var/run/postgresql
-```
-
-`infra/server/postgres/backup-loop.sh`:
-```sh
-#!/bin/sh
-# The backup service (spec 11): every day at ENGAZ_BACKUP_AT (Cairo time, default 01:30) a full backup on Friday and a
-# differential on the other days, to repo1 and, when it is set, repo2; then a check, then the monitor's heartbeat.
-#   engaz-backup-loop          run forever
-#   engaz-backup-loop --now    one backup now, then exit (the smoke run and the restore drill use it)
-set -eu
-STANZA=engaz
-RUN_AT=${ENGAZ_BACKUP_AT:-01:30}
-
-log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
-repos() { if [ -n "${PGBACKREST_REPO2_TYPE:-}" ]; then echo '1 2'; else echo 1; fi; }
-
-backup_once() {
-  type=diff
-  if [ "$(TZ=Africa/Cairo date +%u)" = 5 ]; then type=full; fi
-  for repo in $(repos); do
-    log "backup repo$repo type=$type"
-    pgbackrest --stanza="$STANZA" --repo="$repo" --type="$type" backup
-  done
-  pgbackrest --stanza="$STANZA" check
-  if [ -n "${ENGAZ_BACKUP_PUSH_URL:-}" ]; then
-    curl -fsS -m 10 "${ENGAZ_BACKUP_PUSH_URL}?status=up&msg=backup-ok" >/dev/null || log 'the monitor did not take the heartbeat'
-  fi
-  log 'backup done'
-}
-
-until pg_isready -q -h /var/run/postgresql; do sleep 5; done
-# Idempotent: creates the stanza the first time, checks it afterwards. Until it exists, archive_command keeps the WAL.
-pgbackrest --stanza="$STANZA" stanza-create
-if [ "${1:-}" = --now ]; then
-  backup_once
-  exit 0
-fi
-while true; do
-  now=$(date +%s)
-  next=$(TZ=Africa/Cairo date -d "today $RUN_AT" +%s)
-  if [ "$next" -le "$now" ]; then next=$(TZ=Africa/Cairo date -d "tomorrow $RUN_AT" +%s); fi
-  log "next backup at $(TZ=Africa/Cairo date -d "@$next" '+%Y-%m-%d %H:%M') Cairo time"
-  sleep $((next - now))
-  # A failed run is logged; the monitor alerts when its heartbeat stops.
-  backup_once || log 'backup FAILED'
-done
-```
-
-`infra/server/postgres/restore-drill.sh`:
-```bash
-#!/usr/bin/env bash
-# Restore drill (spec 11: one every month). Restores the newest backup of repo N into a throwaway volume, starts
-# Postgres on it with no network and with archiving off, and compares its row counts with the live database. The live
-# stack is only read; repo1 is mounted read-only, and repo2 (S3, decision C8) is read over the network by the restore
-# step only.
-#   bash infra/server/postgres/restore-drill.sh <compose-project> [repo]
-set -euo pipefail
-PROJECT=${1:?usage: restore-drill.sh <compose-project> [repo]}
-REPO=${2:-1}
-LIVE="$PROJECT-pg-db-1"
-DRILL="$PROJECT-restore-drill"
-IMAGE=$(docker inspect -f '{{.Config.Image}}' "$LIVE")
-REPO_DIR=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/pgbackrest"}}{{.Source}}{{end}}{{end}}' "$LIVE")
-PG_USER=$(docker exec "$LIVE" printenv POSTGRES_USER)
-PG_DB=$(docker exec "$LIVE" printenv POSTGRES_DB)
-SECRETS=$(mktemp)
-cleanup() {
-  docker rm -f "$DRILL" >/dev/null 2>&1 || true
-  docker volume rm -f "$DRILL" >/dev/null 2>&1 || true
-  rm -f "$SECRETS"
-}
-trap cleanup EXIT
-
-# The cipher pass (and repo2's settings) exactly as the live container has them; never printed.
-docker exec "$LIVE" sh -c 'env | grep "^PGBACKREST_"' >"$SECRETS"
-RESTORE_NETWORK=none
-if [ "$REPO" != 1 ]; then RESTORE_NETWORK=bridge; fi
-docker volume create "$DRILL" >/dev/null
-docker run --rm --network "$RESTORE_NETWORK" --user postgres --env-file "$SECRETS" \
-  -v "$DRILL:/var/lib/postgresql" -v "$REPO_DIR:/var/lib/pgbackrest:ro" "$IMAGE" \
-  sh -c "install -d -m 0700 /var/lib/postgresql/18/docker && pgbackrest --stanza=engaz --repo=$REPO --pg1-path=/var/lib/postgresql/18/docker --archive-mode=off restore"
-docker run -d --name "$DRILL" --network none --user postgres --env-file "$SECRETS" -e PGDATA=/var/lib/postgresql/18/docker \
-  -v "$DRILL:/var/lib/postgresql" -v "$REPO_DIR:/var/lib/pgbackrest:ro" "$IMAGE" postgres -c archive_mode=off >/dev/null
-
-recovered() { [ "$(docker exec "$DRILL" psql -U "$PG_USER" -d "$PG_DB" -tAc 'select pg_is_in_recovery()' 2>/dev/null || true)" = f ]; }
-for _ in $(seq 1 90); do
-  if recovered; then break; fi
-  sleep 2
-done
-recovered || { echo 'FAIL restore drill: the restored database did not finish recovery'; docker logs --tail 40 "$DRILL"; exit 1; }
-
-count() { docker exec "$1" psql -U "$PG_USER" -d "$PG_DB" -tAc "select count(*) from $2"; }
-for table in companies users devices payment_vouchers journal_entries audit_log drizzle.__drizzle_migrations; do
-  live=$(count "$LIVE" "$table")
-  restored=$(count "$DRILL" "$table")
-  echo "$table live=$live restored=$restored"
-  [ "$restored" -le "$live" ] || { echo "FAIL restore drill: $table has more rows restored than live"; exit 1; }
-done
-[ "$(count "$DRILL" companies)" -gt 0 ] || { echo 'FAIL restore drill: no company was restored'; exit 1; }
-[ "$(count "$DRILL" drizzle.__drizzle_migrations)" = "$(count "$LIVE" drizzle.__drizzle_migrations)" ] || { echo 'FAIL restore drill: the restored schema is not the live one'; exit 1; }
-echo "PASS restore drill repo$REPO"
 ```
 
 `infra/server/powersync/service.yaml`:
@@ -5658,11 +6841,6 @@ client_auth:
 # and project name). Every port is on 127.0.0.1: nginx on the host reaches the API and PowerSync. Images are pinned.
 name: engaz-staging
 
-x-pgbackrest: &pgbackrest
-  env_file:
-    - path: ${ENGAZ_PGBACKREST_ENV:?ENGAZ_PGBACKREST_ENV must be set in the .env}
-      required: true
-
 # A shared server: no container log grows without bound.
 x-logging: &logging
   logging:
@@ -5673,35 +6851,21 @@ x-logging: &logging
 
 services:
   pg-db:
-    build: ./postgres
-    image: engaz-postgres:18
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     restart: unless-stopped
-    <<: [*pgbackrest, *logging]
+    <<: *logging
     environment:
       POSTGRES_USER: ${PG_USER:?PG_USER must be set in the .env}
       POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD must be set in the .env}
       POSTGRES_DB: ${PG_DB:?PG_DB must be set in the .env}
-      PGBACKREST_PG1_USER: ${PG_USER:?PG_USER must be set in the .env}
       # Read by packages/db/sql/server-roles.sql through psql's \getenv, never from a command line.
       ENGAZ_API_DB_PASSWORD: ${ENGAZ_API_DB_PASSWORD:?ENGAZ_API_DB_PASSWORD must be set in the .env}
       ENGAZ_POWERSYNC_DB_PASSWORD: ${ENGAZ_POWERSYNC_DB_PASSWORD:?ENGAZ_POWERSYNC_DB_PASSWORD must be set in the .env}
-    command:
-      - postgres
-      - -c
-      - wal_level=logical
-      - -c
-      - archive_mode=on
-      - -c
-      - archive_command=pgbackrest --stanza=engaz archive-push %p
-      - -c
-      - archive_timeout=900
+    command: ["postgres", "-c", "wal_level=logical"]
     ports:
       - "127.0.0.1:${ENGAZ_PG_PORT:-5442}:5432"
     volumes:
       - pg_data:/var/lib/postgresql
-      - pg_socket:/var/run/postgresql
-      - pg_spool:/var/spool/pgbackrest
-      - ${ENGAZ_BACKUP_DIR:?ENGAZ_BACKUP_DIR must be set in the .env}:/var/lib/pgbackrest
       - ../../packages/db/sql/server-roles.sql:/engaz/server-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
@@ -5805,26 +6969,6 @@ services:
       DATABASE_URL: postgres://${PG_USER:?PG_USER must be set in the .env}:${PG_PASSWORD:?PG_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
     command: ["node", "dist/migrate.mjs"]
 
-  backup:
-    image: engaz-postgres:18
-    restart: unless-stopped
-    <<: [*pgbackrest, *logging]
-    user: postgres
-    depends_on:
-      pg-db:
-        condition: service_healthy
-    environment:
-      PGBACKREST_PG1_USER: ${PG_USER:?PG_USER must be set in the .env}
-      ENGAZ_BACKUP_PUSH_URL: ${ENGAZ_BACKUP_PUSH_URL:-}
-      ENGAZ_BACKUP_AT: ${ENGAZ_BACKUP_AT:-01:30}
-    entrypoint: ["engaz-backup-loop"]
-    volumes:
-      - pg_data:/var/lib/postgresql
-      - pg_socket:/var/run/postgresql
-      - ${ENGAZ_BACKUP_DIR:?ENGAZ_BACKUP_DIR must be set in the .env}:/var/lib/pgbackrest
-    mem_limit: 256m
-    cpus: 0.5
-
   uptime-kuma:
     image: louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a
     profiles: ["monitoring"]
@@ -5840,74 +6984,11 @@ services:
 volumes:
   pg_data:
   pg_storage_data:
-  pg_socket:
-  pg_spool:
   kuma_data:
 ```
 
-`infra/server/smoke.sh`:
 ```bash
-#!/usr/bin/env bash
-# The production-like stack on this machine, never on the server (M1c): build the images, migrate, create the roles,
-# seed the dev company with a password made for this run (never printed), run converge against the containers, take
-# one backup and run a restore drill. Usage, from anywhere in the repo:
-#   bash infra/server/smoke.sh [local|ci]
-# Leaves nothing running: the stack and its volumes go at the end, and the logs stay in $OUT.
-set -euo pipefail
-MODE=${1:-local}
-ROOT=$(git rev-parse --show-toplevel)
-OUT=${ENGAZ_SMOKE_OUT:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/engaz-smoke}
-PROJECT=engaz-smoke
-ENV_FILE="$OUT/server.env"
-cd "$ROOT"
-rm -rf "$OUT"
-mkdir -p "$OUT/pgbackrest"
-compose() { docker compose -p "$PROJECT" -f infra/server/docker-compose.yaml --env-file "$ENV_FILE" "$@"; }
-WEB_PID=''
-cleanup() {
-  status=$?
-  if [ -n "$WEB_PID" ]; then kill "$WEB_PID" 2>/dev/null || true; fi
-  compose --profile tools --profile monitoring logs --no-color >"$OUT/stack.log" 2>&1 || true
-  compose --profile tools --profile monitoring down -v --remove-orphans >/dev/null 2>&1 || true
-  if [ "$status" -eq 0 ]; then echo "PASS smoke ($MODE)"; else echo "FAIL smoke ($MODE): logs in $OUT"; fi
-}
-trap cleanup EXIT
-
-# 1. Secrets for this run only. The backup repo must belong to the container's postgres user (uid 999) on Linux.
-bash infra/server/make-env.sh new "$ENV_FILE" --backup-dir "$OUT/pgbackrest" --cors "http://localhost:8081,http://127.0.0.1:40031" --rate-limit 1000 >/dev/null
-if [ "$(uname -s)" = Linux ]; then sudo chown 999:999 "$OUT/pgbackrest"; fi
-set -a
-. "$ENV_FILE"
-set +a
-
-# 2. Images, the database, its roles, then the rest.
-compose build
-compose up -d --wait pg-db pg-storage
-compose run --rm migrate
-compose exec -T pg-db psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -f /engaz/server-roles.sql >/dev/null
-compose up -d --wait powersync api backup
-
-# 3. The dev company with this run's password, then converge against the API and PowerSync containers.
-OWNER_URL="postgres://$PG_USER:$PG_PASSWORD@127.0.0.1:$ENGAZ_PG_PORT/$PG_DB"
-DEV_SEED_PASSWORD=$(openssl rand -hex 16)
-export DEV_SEED_PASSWORD
-DATABASE_URL="$OWNER_URL" pnpm --filter @engaz/api exec tsx scripts/seed-dev.ts
-if ! SPIKE_API_URL="http://127.0.0.1:$ENGAZ_API_PORT" POWERSYNC_URL="http://127.0.0.1:$ENGAZ_POWERSYNC_PORT" DATABASE_URL="$OWNER_URL" \
-  pnpm --filter @engaz/spike exec tsx src/converge.ts >"$OUT/converge.log" 2>&1; then
-  tail -n 60 "$OUT/converge.log"
-  exit 1
-fi
-grep -E '^36/36 PASS$' "$OUT/converge.log"
-
-# 4. (Task 15) the web and desktop checks.
-
-# 5. One backup to repo1, then a restore drill into a throwaway volume.
-compose exec -T backup engaz-backup-loop --now >"$OUT/backup.log" 2>&1 || { tail -n 40 "$OUT/backup.log"; exit 1; }
-bash infra/server/postgres/restore-drill.sh "$PROJECT" 1
-```
-
-```bash
-chmod +x infra/server/make-env.sh infra/server/smoke.sh infra/server/postgres/backup-loop.sh infra/server/postgres/restore-drill.sh
+chmod +x infra/server/make-env.sh infra/server/master-key.sh
 ```
 
 في `infra/dev/docker-compose.yaml` بدّل الحتتين:
@@ -5946,6 +7027,8 @@ chmod +x infra/server/make-env.sh infra/server/smoke.sh infra/server/postgres/ba
 **/.env
 **/.env.*
 !**/.env.example
+**/*.env
+**/*.env.pgbackrest
 **/dist
 **/*.pem
 **/*.key
@@ -5957,12 +7040,62 @@ apps/app/ios
 apps/app/android
 apps/desktop/release
 docs
-e2e
+e2e/out
 *.mp4
 SERVER.md
 ```
 
-- [ ] **Step 3: شغّل الاختبارات والفحص الكامل على Docker محلي**
+`infra/server/RUNBOOK.md`:
+````markdown
+# ENGAZ: تشغيل stack السيرفر
+
+الملف ده للي بيشغّل `infra/server` على سيرفر. كل أمر بيتشغّل على السيرفر نفسه من فولدر الريبو، ومفيش سر بيتطبع أو بيتكتب على سطر أمر. `<env-file>` هو ملف الـ stack اللي `make-env.sh` كتبه (ومعاه `<env-file>.pgbackrest`)، و`<project>` اسم مشروع Compose (staging: `engaz-staging`).
+
+## ملف الأسرار: `make-env.sh upgrade` مابيضيّعش قيمة
+
+- `upgrade` بياخد كل قيمة من الملف القديم ومن `<old>.pgbackrest` زي ما هي: باسوردات الداتابيز (الـ volumes اتعملت بيها)، والمفتاح الرئيسي، وسر الـ JWT، وكلمة سر تشفير الباك أب، وإعدادات repo2، وأي مفتاح تاني. بيزوّد المفاتيح الناقصة بس.
+- ممنوع `make-env.sh new` لسيرفر عليه داتا: كلمة سر باك أب جديدة مابتقراش الباك أبات اللي في الـ repo، ومفتاح رئيسي جديد من غير القديم بيضيّع ملفات المزامنة ونسخ الـ escrow اللي اتعملت بيه.
+- من ساعة ما شركة الديمو بقى عليها أجهزة (قرار C1)، staging مابقاش للتجربة وبس: كل upgrade وكل تغيير للمفتاح الرئيسي لازم يحافظ على المفتاح القديم وعلى كلمة سر الباك أب. `upgrade` من غير فلاجات بيعمل كده.
+- الملفين مابيتكتبش عليهم أبداً، و`ENGAZ_PGBACKREST_ENV` جواهم مسار absolute. عشان كده: انقل الزوج القديم لاسم تاني، واعمل الجديد بالاسم الأصلي، وبعدين شغّل الـ stack:
+
+```bash
+mv <env-file> <env-file>.before
+mv <env-file>.pgbackrest <env-file>.before.pgbackrest
+bash infra/server/make-env.sh upgrade <env-file>.before <env-file>
+docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> up -d --wait
+```
+
+- نسخة من القيم اللي لو ضاعت الداتا مابتتقريش (المفتاح الرئيسي وكلمات سر الباك أب) بتتحفظ برا السيرفر في مدير الباسوردات بتاع أحمد، ولا في الريبو ولا في الشات.
+
+## تغيير المفتاح الرئيسي (`SYNC_FILE_KEY_HEX`، قرار D1)
+
+1. نفس خطوات الـ upgrade اللي فوق، بس بـ `--rotate-master-key`: المفتاح القديم بيبقى أول واحد في `SYNC_FILE_KEY_PREVIOUS_HEX`. الـ API بيفضل يقبل ملفات المزامنة اللي اتقفلت بمفتاح قديم، وبيدي مفاتيح الـ escrow القديمة في الدخول بالباسورد، فمفيش ملف ولا نسخة escrow بتضيع. (`--no-previous-key` مرة واحدة بس، من M0 لـ M1c، قرار C17: migration `0004` مسحت كل جهاز خد مفتاح من القديم.)
+2. أسامي المفاتيح (id، مش المفتاح نفسه):
+
+```bash
+bash infra/server/master-key.sh ids <env-file>
+```
+
+3. الأجهزة بتنقل لوحدها: كل refresh بيدي الجهاز مفتاح ملف المزامنة الجديد، وكل دخول بالباسورد على الويب أو الديسكتوب بيغلّف نسخة الـ escrow بالمفتاح الجديد. مين لسه محتاج مفتاح قديم:
+
+```bash
+docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> --profile tools run --rm -T migrate node dist/master-keys.mjs devices-on <id>
+```
+
+   - جهاز ويب أو ديسكتوب: صاحبه يسجّل دخول بالباسورد مرة.
+   - موبايل: أول ما يتصل بالنت ويعمل refresh.
+   - جهاز اتلغى من غير مسح: ملفاته لسه بتتقبل وبتتحجز (A6)، فبيفضل محسوب. لما المحاسب يستورد آخر ملف منه، صاحب الشركة يقدر يحوّله لـ "إلغاء ومسح".
+   - جهاز مستخدم متوقف: لحد ما صاحب الشركة يرجّعه ويسجّل دخول بالباسورد، أو يلغي الجهاز.
+4. قبل الشيل: كل ملف مزامنة وصل للمحاسب اتستورد (ملف اتصدّر قبل ما الجهاز ياخد المفتاح الجديد مقفول بالقديم).
+5. الشيل خطوة متفحوصة: الأمر بيشغّل نفس الفحص وبيرفض طول ما فيه جهاز محتاج المفتاح، ولما مفيش بيشيله من الملف. وبعدها الـ API يقوم تاني عشان يقرا القايمة:
+
+```bash
+bash infra/server/master-key.sh drop <env-file> <id> --project <project>
+docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> up -d --wait api
+```
+````
+
+- [ ] **Step 3: شغّل الاختبارات، وفحص قصير للصور والأدوار على Docker محلي**
 
 Run:
 ```bash
@@ -5970,36 +7103,499 @@ pnpm install
 pnpm --filter @engaz/ops test && pnpm lint && pnpm typecheck
 CHECK=$(mktemp -d)
 bash infra/server/make-env.sh new "$CHECK/server.env" --backup-dir "$CHECK/pgbackrest" >/dev/null
-docker compose -p engaz-check -f infra/server/docker-compose.yaml --env-file "$CHECK/server.env" --profile tools --profile monitoring config -q && echo compose-ok
+check() { docker compose -p engaz-check -f infra/server/docker-compose.yaml --env-file "$CHECK/server.env" "$@"; }
+check --profile tools --profile monitoring config -q && echo compose-ok
+check build api && docker image ls engaz-api:local --format '{{.Size}}'
+check up -d --wait pg-db pg-storage
+check --profile tools run --rm -T migrate
+set -a; . "$CHECK/server.env"; set +a
+check exec -T pg-db psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -f /engaz/server-roles.sql >/dev/null
+check up -d --wait powersync api
+curl -fsS "http://127.0.0.1:$ENGAZ_API_PORT/api/ready"; echo
+check exec -T pg-db psql -U "$PG_USER" -d "$PG_DB" -tAc "select usename from pg_stat_activity where usename in ('engaz_api', 'engaz_powersync') group by 1 order by 1"
+check --profile tools --profile monitoring down -v --remove-orphans
 rm -rf "$CHECK"
 pnpm stack:down && pnpm stack:up   # the dev stack on its new digests; same images as before (the digests are the ones it ran)
-bash infra/server/smoke.sh local
 ```
 Expected:
-- ops `3 passed`؛ الـ lint والـ typecheck نضاف (ومعاهم `@engaz/ops`)؛ `compose-ok`.
+- ops `7 passed`؛ الـ lint والـ typecheck نضاف (ومعاهم `@engaz/ops`)؛ `compose-ok`.
+- صورة `engaz-api:local` أصغر من 300MB (أول بناء حوالي 5 دقايق).
+- `migrations applied` (`0000..0012`)، وسكريبت الأدوار عدّى، و`{"ok":true}` من `/api/ready`، وسطرين `engaz_api` و`engaz_powersync` (الـ API وPowerSync شغالين بالأدوار الجديدة، مش بصاحب الداتابيز). بعدها `docker ps --filter name=engaz-check -q` فاضي.
 - الـ dev stack بيرجع healthy على نفس الصور.
-- `smoke.sh local` (حوالي 10 دقايق أول مرة بسبب البناء): صورة `engaz-api:local` أصغر من 300MB (`docker image ls engaz-api:local`)، والـ migrations `0000..0011`، وسكريبت الأدوار عدّى، و`36/36 PASS` من converge قصاد الـ API وPowerSync جوه الكونتينرات (يعني PowerSync شغال بـ `engaz_powersync` والـ API بـ `engaz_api`)، وسطر `backup done`، و`PASS restore drill repo1` بأعداد صفوف (companies ≥ 1)، وفي الآخر `PASS smoke (local)`. بعدها `docker ps --filter name=engaz-smoke -q` فاضي و`docker volume ls -q --filter name=engaz-smoke` فاضي.
-- لو converge فشل في فحص بيقرا داتا PowerSync (مثلاً 0 صفوف): ده معناه إن دور `engaz_powersync` ناقصه صلاحية. شوف `$OUT/stack.log` (سطور powersync)؛ الصلاحيات المطلوبة في توثيق PowerSync لـ Postgres هي اللي في `server-roles.sql` بالظبط، فأي سطر زيادة لازم يتسجل في التقرير.
+- التجربة الكاملة (converge والباك أب والاسترجاع) في Task 15.
 
 - [ ] **Step 4: Commit**
 
 ```bash
 git add -A infra .dockerignore .gitignore apps/api/package.json apps/api/scripts/bundle.mjs tools/ops pnpm-lock.yaml
-git commit -m "feat(infra): server stack with least-privilege roles, digests, limits, healthchecks, pgBackRest, Uptime Kuma, and a local smoke run"
+git commit -m "feat(infra): server stack with least-privilege roles, digests, limits, healthchecks and Uptime Kuma; make-env keeps every value, rotations by flag; master-key tool and runbook"
 git push
 ```
 
 ---
-### Task 15: فحوصات التسليم في الريبو: الويب والديسكتوب، وC1 باسمه، والخروج بشغل معلّق
+### Task 15: stack السيرفر في الريبو (2 من 2): pgBackRest، وتجربة الاسترجاع من repo1 وrepo2، وتجربة كاملة على Docker محلي
+
+**Files:**
+- Create: `infra/server/postgres/Dockerfile`، `infra/server/postgres/pgbackrest.conf`، `infra/server/postgres/backup-loop.sh`، `infra/server/postgres/restore-drill.sh`، `infra/server/smoke-s3.yaml`، `infra/server/smoke.sh`
+- Modify: `infra/server/docker-compose.yaml`
+
+**Interfaces:**
+- Consumes: Task 14 (الـ compose، و`make-env.sh` اللي بيكتب `ENGAZ_BACKUP_DIR` و`ENGAZ_PGBACKREST_ENV` و`<env>.pgbackrest`، وصورة الـ API)، وconverge (`tools/spike`) والـ seed (`apps/api/scripts/seed-dev.ts`).
+- Produces:
+  - `pg-db` بقى صورة `engaz-postgres:18` (Postgres 18 بالـ digest + pgBackRest من PGDG) بـ WAL archiving، وخدمة `backup` (باك أب كل يوم 01:30 بتوقيت القاهرة: full يوم الجمعة وdiff باقي الأيام، repo1 وrepo2 لو متعرّف، وبعدها نبضة لـ Uptime Kuma لو `ENGAZ_BACKUP_PUSH_URL` موجود). الـ compose في الآخر هو نفس اللي M1c-2 بيستهلكه.
+  - `infra/server/postgres/restore-drill.sh <project> [repo]`: تجربة استرجاع في volume مؤقت من غير ما الـ archive يتلمس. repo1: الاسترجاع والـ recovery من غير شبكة خالص. repo تاني (S3): الاسترجاع والـ recovery الاتنين على شبكة الـ stack، لأن الـ `restore_command` اللي pgBackRest بيكتبه بيفضل فيه `--repo` فالـ recovery بيجيب الـ WAL من نفس الـ repo (مراجعة M1c-2، I9)؛ ومن غير ولا بورت، وبـ `archive_mode=off`.
+  - `infra/server/smoke-s3.yaml`: MinIO محلي (المخطط 4.3) على TLS بشهادة ومفاتيح للتشغيلة دي بس، لـ `smoke.sh` بس، فالاسترجاع من repo2 بيتجرب في كل smoke وفي كل CI قبل ما يتجرب على السيرفر. الصورة بالـ digest (Step 3).
+  - `infra/server/smoke.sh [local|ci]`: الـ stack كله على الجهاز (أو CI): build، migrate، roles، seed بباسورد للتشغيلة دي بس، converge (`36/36 PASS`)، باك أب على repo1 وrepo2، واسترجاع من الاتنين. بيرفض يبدأ لو 8081 مشغول، وبيتشغّل تاني على Linux بعد فولدر باك أب ملك uid 999 (m11). Task 16 بيضيف عليه فحوصات الويب والديسكتوب. مابيسيبش حاجة شغالة.
+
+- [ ] **Step 1: الفحص الفاشل**
+
+Run:
+```bash
+test -f infra/server/postgres/Dockerfile && test -f infra/server/smoke-s3.yaml \
+  && bash -n infra/server/postgres/restore-drill.sh && sh -n infra/server/postgres/backup-loop.sh && bash -n infra/server/smoke.sh \
+  && grep -q 'archive_command=pgbackrest' infra/server/docker-compose.yaml && grep -q '^  backup:' infra/server/docker-compose.yaml \
+  && echo PASS || echo FAIL
+```
+Expected: `FAIL`.
+
+- [ ] **Step 2: pgBackRest في الصورة والـ compose**
+
+`infra/server/postgres/Dockerfile`:
+```dockerfile
+# Postgres 18 with pgBackRest from the PGDG repository the official image already uses (spec 11: daily backups + WAL).
+FROM postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends pgbackrest curl ca-certificates tzdata \
+  && rm -rf /var/lib/apt/lists/* \
+  && install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
+COPY pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
+COPY --chmod=0755 backup-loop.sh /usr/local/bin/engaz-backup-loop
+```
+
+`infra/server/postgres/pgbackrest.conf`:
+```ini
+# pgBackRest for the ENGAZ stack (spec 11). repo1 is this server's backup folder (ENGAZ_BACKUP_DIR, bind-mounted).
+# repo2, the copy in another place (decision C8), exists only when PGBACKREST_REPO2_* are set in the .env.pgbackrest
+# file, with its cipher pass. Both repos are encrypted; PGBACKREST_REPO1_CIPHER_PASS lives only in that file.
+[global]
+repo1-path=/var/lib/pgbackrest
+repo1-cipher-type=aes-256-cbc
+repo1-retention-full-type=time
+repo1-retention-full=14
+repo1-bundle=y
+compress-type=zst
+start-fast=y
+archive-async=y
+archive-push-queue-max=4GiB
+spool-path=/var/spool/pgbackrest
+log-path=/var/log/pgbackrest
+log-level-console=info
+log-level-file=detail
+
+[engaz]
+pg1-path=/var/lib/postgresql/18/docker
+pg1-socket-path=/var/run/postgresql
+```
+
+`infra/server/postgres/backup-loop.sh`:
+```sh
+#!/bin/sh
+# The backup service (spec 11): every day at ENGAZ_BACKUP_AT (Cairo time, default 01:30) a full backup on Friday and a
+# differential on the other days, to repo1 and, when it is set, repo2; then a check, then the monitor's heartbeat.
+#   engaz-backup-loop          run forever
+#   engaz-backup-loop --now    one backup now, then exit (the smoke run and the restore drill use it)
+set -eu
+STANZA=engaz
+RUN_AT=${ENGAZ_BACKUP_AT:-01:30}
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+repos() { if [ -n "${PGBACKREST_REPO2_TYPE:-}" ]; then echo '1 2'; else echo 1; fi; }
+
+backup_once() {
+  type='diff'
+  if [ "$(TZ=Africa/Cairo date +%u)" = 5 ]; then type='full'; fi
+  for repo in $(repos); do
+    log "backup repo$repo type=$type"
+    pgbackrest --stanza="$STANZA" --repo="$repo" --type="$type" backup
+  done
+  pgbackrest --stanza="$STANZA" check
+  if [ -n "${ENGAZ_BACKUP_PUSH_URL:-}" ]; then
+    curl -fsS -m 10 "${ENGAZ_BACKUP_PUSH_URL}?status=up&msg=backup-ok" >/dev/null || log 'the monitor did not take the heartbeat'
+  fi
+  log 'backup done'
+}
+
+until pg_isready -q -h /var/run/postgresql; do sleep 5; done
+# Idempotent: creates the stanza the first time, checks it afterwards. Until it exists, archive_command keeps the WAL.
+pgbackrest --stanza="$STANZA" stanza-create
+if [ "${1:-}" = --now ]; then
+  backup_once
+  exit 0
+fi
+while true; do
+  now=$(date +%s)
+  next=$(TZ=Africa/Cairo date -d "today $RUN_AT" +%s)
+  if [ "$next" -le "$now" ]; then next=$(TZ=Africa/Cairo date -d "tomorrow $RUN_AT" +%s); fi
+  log "next backup at $(TZ=Africa/Cairo date -d "@$next" '+%Y-%m-%d %H:%M') Cairo time"
+  sleep $((next - now))
+  # A failed run is logged; the monitor alerts when its heartbeat stops.
+  backup_once || log 'backup FAILED'
+done
+```
+
+`infra/server/postgres/restore-drill.sh`:
+```bash
+#!/usr/bin/env bash
+# Restore drill (spec 11: one every month). Restores the newest backup of repo N into a throwaway volume, starts
+# Postgres on it with archiving off and no published port, and compares its row counts with the live database. The
+# live stack is only read, and repo1 is mounted read-only.
+#   bash infra/server/postgres/restore-drill.sh <compose-project> [repo]
+set -euo pipefail
+PROJECT=${1:?usage: restore-drill.sh <compose-project> [repo]}
+REPO=${2:-1}
+LIVE="$PROJECT-pg-db-1"
+DRILL="$PROJECT-restore-drill"
+IMAGE=$(docker inspect -f '{{.Config.Image}}' "$LIVE")
+REPO_DIR=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/pgbackrest"}}{{.Source}}{{end}}{{end}}' "$LIVE")
+PG_USER=$(docker exec "$LIVE" printenv POSTGRES_USER)
+PG_DB=$(docker exec "$LIVE" printenv POSTGRES_DB)
+SECRETS=$(mktemp)
+cleanup() {
+  docker rm -f "$DRILL" >/dev/null 2>&1 || true
+  docker volume rm -f "$DRILL" >/dev/null 2>&1 || true
+  rm -f "$SECRETS"
+}
+trap cleanup EXIT
+
+# The cipher pass (and repo2's settings) exactly as the live container has them; never printed.
+docker exec "$LIVE" sh -c 'env | grep "^PGBACKREST_"' >"$SECRETS"
+# Repo 1 is a folder on this host: its restore and its recovery run with no network at all. Another repo (S3: Cloudflare
+# R2 on the server, MinIO in the smoke run) is read over the network by the restore AND by the recovery, because the
+# restore_command pgBackRest writes keeps --repo (M1c-2 review I9): the recovery fetches its WAL from that repo too.
+# Both then run on the live stack's network; neither publishes a port, and archiving stays off.
+NETWORK=none
+if [ "$REPO" != 1 ]; then
+  NETWORK=$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}' "$LIVE" | awk '{ print $1 }')
+fi
+docker volume create "$DRILL" >/dev/null
+docker run --rm --network "$NETWORK" --user postgres --env-file "$SECRETS" \
+  -v "$DRILL:/var/lib/postgresql" -v "$REPO_DIR:/var/lib/pgbackrest:ro" "$IMAGE" \
+  sh -c "install -d -m 0700 /var/lib/postgresql/18/docker && pgbackrest --stanza=engaz --repo=$REPO --pg1-path=/var/lib/postgresql/18/docker --archive-mode=off restore"
+docker run -d --name "$DRILL" --network "$NETWORK" --user postgres --env-file "$SECRETS" -e PGDATA=/var/lib/postgresql/18/docker \
+  -v "$DRILL:/var/lib/postgresql" -v "$REPO_DIR:/var/lib/pgbackrest:ro" "$IMAGE" postgres -c archive_mode=off >/dev/null
+
+recovered() { [ "$(docker exec "$DRILL" psql -U "$PG_USER" -d "$PG_DB" -tAc 'select pg_is_in_recovery()' 2>/dev/null || true)" = f ]; }
+for _ in $(seq 1 90); do
+  if recovered; then break; fi
+  sleep 2
+done
+recovered || { echo "FAIL restore drill repo$REPO: the restored database did not finish recovery"; docker logs --tail 40 "$DRILL"; exit 1; }
+
+count() { docker exec "$1" psql -U "$PG_USER" -d "$PG_DB" -tAc "select count(*) from $2"; }
+for table in companies users devices payment_vouchers journal_entries audit_log drizzle.__drizzle_migrations; do
+  live=$(count "$LIVE" "$table")
+  restored=$(count "$DRILL" "$table")
+  echo "$table live=$live restored=$restored"
+  [ "$restored" -le "$live" ] || { echo "FAIL restore drill repo$REPO: $table has more rows restored than live"; exit 1; }
+done
+[ "$(count "$DRILL" companies)" -gt 0 ] || { echo "FAIL restore drill repo$REPO: no company was restored"; exit 1; }
+[ "$(count "$DRILL" drizzle.__drizzle_migrations)" = "$(count "$LIVE" drizzle.__drizzle_migrations)" ] || { echo "FAIL restore drill repo$REPO: the restored schema is not the live one"; exit 1; }
+echo "PASS restore drill repo$REPO"
+```
+
+في `infra/server/docker-compose.yaml` بدّل:
+```yaml
+name: engaz-staging
+
+# A shared server: no container log grows without bound.
+```
+بـ:
+```yaml
+name: engaz-staging
+
+x-pgbackrest: &pgbackrest
+  env_file:
+    - path: ${ENGAZ_PGBACKREST_ENV:?ENGAZ_PGBACKREST_ENV must be set in the .env}
+      required: true
+
+# A shared server: no container log grows without bound.
+```
+وبدّل:
+```yaml
+  pg-db:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      POSTGRES_USER: ${PG_USER:?PG_USER must be set in the .env}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD must be set in the .env}
+      POSTGRES_DB: ${PG_DB:?PG_DB must be set in the .env}
+      # Read by packages/db/sql/server-roles.sql through psql's \getenv, never from a command line.
+      ENGAZ_API_DB_PASSWORD: ${ENGAZ_API_DB_PASSWORD:?ENGAZ_API_DB_PASSWORD must be set in the .env}
+      ENGAZ_POWERSYNC_DB_PASSWORD: ${ENGAZ_POWERSYNC_DB_PASSWORD:?ENGAZ_POWERSYNC_DB_PASSWORD must be set in the .env}
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "127.0.0.1:${ENGAZ_PG_PORT:-5442}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - ../../packages/db/sql/server-roles.sql:/engaz/server-roles.sql:ro
+```
+بـ:
+```yaml
+  pg-db:
+    build: ./postgres
+    image: engaz-postgres:18
+    restart: unless-stopped
+    <<: [*pgbackrest, *logging]
+    environment:
+      POSTGRES_USER: ${PG_USER:?PG_USER must be set in the .env}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD must be set in the .env}
+      POSTGRES_DB: ${PG_DB:?PG_DB must be set in the .env}
+      PGBACKREST_PG1_USER: ${PG_USER:?PG_USER must be set in the .env}
+      # Read by packages/db/sql/server-roles.sql through psql's \getenv, never from a command line.
+      ENGAZ_API_DB_PASSWORD: ${ENGAZ_API_DB_PASSWORD:?ENGAZ_API_DB_PASSWORD must be set in the .env}
+      ENGAZ_POWERSYNC_DB_PASSWORD: ${ENGAZ_POWERSYNC_DB_PASSWORD:?ENGAZ_POWERSYNC_DB_PASSWORD must be set in the .env}
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=engaz archive-push %p
+      - -c
+      - archive_timeout=900
+    ports:
+      - "127.0.0.1:${ENGAZ_PG_PORT:-5442}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - pg_socket:/var/run/postgresql
+      - pg_spool:/var/spool/pgbackrest
+      - ${ENGAZ_BACKUP_DIR:?ENGAZ_BACKUP_DIR must be set in the .env}:/var/lib/pgbackrest
+      - ../../packages/db/sql/server-roles.sql:/engaz/server-roles.sql:ro
+```
+وبدّل:
+```yaml
+  uptime-kuma:
+```
+بـ:
+```yaml
+  backup:
+    image: engaz-postgres:18
+    restart: unless-stopped
+    <<: [*pgbackrest, *logging]
+    user: postgres
+    depends_on:
+      pg-db:
+        condition: service_healthy
+    environment:
+      PGBACKREST_PG1_USER: ${PG_USER:?PG_USER must be set in the .env}
+      ENGAZ_BACKUP_PUSH_URL: ${ENGAZ_BACKUP_PUSH_URL:-}
+      ENGAZ_BACKUP_AT: ${ENGAZ_BACKUP_AT:-01:30}
+    entrypoint: ["engaz-backup-loop"]
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - pg_socket:/var/run/postgresql
+      - ${ENGAZ_BACKUP_DIR:?ENGAZ_BACKUP_DIR must be set in the .env}:/var/lib/pgbackrest
+    mem_limit: 256m
+    cpus: 0.5
+
+  uptime-kuma:
+```
+وبدّل:
+```yaml
+volumes:
+  pg_data:
+  pg_storage_data:
+  kuma_data:
+```
+بـ:
+```yaml
+volumes:
+  pg_data:
+  pg_storage_data:
+  pg_socket:
+  pg_spool:
+  kuma_data:
+```
+
+- [ ] **Step 3: repo2 المحلي للـ smoke (MinIO) بالـ digest**
+
+`infra/server/smoke-s3.yaml`:
+```yaml
+# The smoke run's repo2 (decision C8: an S3 bucket in another place, Cloudflare R2 on the server): a local MinIO over
+# TLS with this run's throwaway key pair and certificate, on the stack's network. So the restore drill from repo2, whose
+# recovery fetches its WAL over the network (M1c-2 review I9), runs on every smoke before it runs on the server.
+# Only infra/server/smoke.sh uses this file, beside docker-compose.yaml; the server never does.
+services:
+  minio:
+    image: __MINIO_IMAGE__
+    command: ["server", "/data", "--address", ":9000", "--certs-dir", "/certs"]
+    environment:
+      MINIO_ROOT_USER: ${SMOKE_S3_KEY:?smoke.sh writes SMOKE_S3_KEY}
+      MINIO_ROOT_PASSWORD: ${SMOKE_S3_SECRET:?smoke.sh writes SMOKE_S3_SECRET}
+    volumes:
+      - ${SMOKE_S3_CERTS:?smoke.sh writes SMOKE_S3_CERTS}:/certs:ro
+      - s3_data:/data
+    mem_limit: 512m
+    cpus: 0.5
+
+volumes:
+  s3_data:
+```
+
+الخطة اتكتبت من غير نت، فالـ digest بيتقرا دلوقتي وبيتكتب مكان `__MINIO_IMAGE__` (الصورة للـ smoke والـ CI بس، عمرها ما بتشتغل على السيرفر):
+```bash
+docker pull minio/minio:latest >/dev/null
+MINIO_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' minio/minio:latest)
+case $MINIO_IMAGE in *minio/minio@sha256:*) echo "$MINIO_IMAGE" ;; *) echo "not a digest: $MINIO_IMAGE"; exit 1 ;; esac
+sed -i.bak "s#__MINIO_IMAGE__#$MINIO_IMAGE#" infra/server/smoke-s3.yaml && rm infra/server/smoke-s3.yaml.bak
+grep -c '__MINIO_IMAGE__' infra/server/smoke-s3.yaml
+```
+Expected: سطر `minio/minio@sha256:<64 hex>`، وبعدين `0`. (لو Docker Hub مابقاش فيه `minio/minio:latest`: نفس الأوامر على `quay.io/minio/minio:latest`.)
+
+- [ ] **Step 4: اكتب `smoke.sh`**
+
+`infra/server/smoke.sh`:
+```bash
+#!/usr/bin/env bash
+# The production-like stack on this machine, never on the server (M1c): build the images, migrate, create the roles,
+# seed the dev company with a password made for this run (never printed), run converge against the containers, take
+# one backup to repo1 and repo2 and run a restore drill from each. repo2 is a local MinIO over TLS (smoke-s3.yaml), so a
+# restore from an S3 repo has run before it runs on the server (M1c-2 review I9). Usage, from anywhere in the repo:
+#   bash infra/server/smoke.sh [local|ci]
+# Leaves nothing running: the stack and its volumes go at the end, and the logs stay in $OUT.
+set -euo pipefail
+MODE=${1:-local}
+ROOT=$(git rev-parse --show-toplevel)
+OUT=${ENGAZ_SMOKE_OUT:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/engaz-smoke}
+PROJECT=engaz-smoke
+ENV_FILE="$OUT/server.env"
+cd "$ROOT"
+
+# Review m11: the web checks serve the web build on :8081; a Metro (or anything else) there would be tested instead.
+port_busy() { (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; }
+if port_busy 127.0.0.1 8081 || port_busy ::1 8081; then
+  echo 'FAIL smoke: port 8081 is in use (a Metro or a web server?): stop it first'
+  exit 1
+fi
+# Review m11: after a run on Linux the backup repo belongs to the container's postgres user (uid 999).
+if [ -d "$OUT" ]; then
+  if [ "$(uname -s)" = Linux ]; then sudo rm -rf "$OUT"; else rm -rf "$OUT"; fi
+fi
+mkdir -p "$OUT/pgbackrest" "$OUT/s3-certs"
+compose() { docker compose -p "$PROJECT" -f infra/server/docker-compose.yaml -f infra/server/smoke-s3.yaml --env-file "$ENV_FILE" "$@"; }
+WEB_PID=''
+cleanup() {
+  status=$?
+  if [ -n "$WEB_PID" ]; then kill "$WEB_PID" 2>/dev/null || true; fi
+  compose --profile tools --profile monitoring logs --no-color >"$OUT/stack.log" 2>&1 || true
+  compose --profile tools --profile monitoring down -v --remove-orphans >/dev/null 2>&1 || true
+  if [ "$status" -eq 0 ]; then echo "PASS smoke ($MODE)"; else echo "FAIL smoke ($MODE): logs in $OUT"; fi
+}
+trap cleanup EXIT
+
+# 1. Secrets for this run only. The backup repo must belong to the container's postgres user (uid 999) on Linux.
+bash infra/server/make-env.sh new "$ENV_FILE" --backup-dir "$OUT/pgbackrest" --cors "http://localhost:8081,http://127.0.0.1:40031" --rate-limit 1000 >/dev/null
+# repo2 for this run: a local MinIO with a throwaway key pair and certificate (pgBackRest talks to S3 over TLS only).
+S3_KEY="smoke-$(openssl rand -hex 4)"
+S3_SECRET=$(openssl rand -hex 16)
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=minio -keyout "$OUT/s3-certs/private.key" -out "$OUT/s3-certs/public.crt" 2>/dev/null
+chmod 644 "$OUT/s3-certs/private.key" "$OUT/s3-certs/public.crt"
+printf 'SMOKE_S3_KEY=%s\nSMOKE_S3_SECRET=%s\nSMOKE_S3_CERTS=%s\n' "$S3_KEY" "$S3_SECRET" "$OUT/s3-certs" >>"$ENV_FILE"
+printf '%s\n' PGBACKREST_REPO2_TYPE=s3 PGBACKREST_REPO2_S3_ENDPOINT=minio PGBACKREST_REPO2_STORAGE_PORT=9000 \
+  PGBACKREST_REPO2_STORAGE_VERIFY_TLS=n PGBACKREST_REPO2_S3_BUCKET=engaz-smoke PGBACKREST_REPO2_S3_REGION=us-east-1 \
+  PGBACKREST_REPO2_S3_URI_STYLE=path PGBACKREST_REPO2_PATH=/engaz-smoke PGBACKREST_REPO2_CIPHER_TYPE=aes-256-cbc \
+  PGBACKREST_REPO2_RETENTION_FULL=2 >>"$ENV_FILE.pgbackrest"
+printf 'PGBACKREST_REPO2_S3_KEY=%s\nPGBACKREST_REPO2_S3_KEY_SECRET=%s\nPGBACKREST_REPO2_CIPHER_PASS=%s\n' "$S3_KEY" "$S3_SECRET" "$(openssl rand -hex 32)" >>"$ENV_FILE.pgbackrest"
+if [ "$(uname -s)" = Linux ]; then sudo chown 999:999 "$OUT/pgbackrest"; fi
+set -a
+# shellcheck source=/dev/null
+. "$ENV_FILE"
+set +a
+
+# 2. repo2's bucket first (the WAL goes to both repos from the start), then the images, the database, its roles and the rest.
+compose up -d minio
+# shellcheck disable=SC2016 # expanded inside the container: no secret on a command line here
+bucket() { compose exec -T minio sh -c 'MC_HOST_smoke="https://$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD@localhost:9000" mc --insecure mb --ignore-existing smoke/engaz-smoke' >/dev/null 2>&1; }
+for _ in $(seq 1 60); do
+  if bucket; then break; fi
+  sleep 2
+done
+bucket || { echo 'FAIL smoke: the local S3 (MinIO) did not come up'; exit 1; }
+compose build
+compose up -d --wait pg-db pg-storage
+compose run --rm migrate
+compose exec -T pg-db psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -f /engaz/server-roles.sql >/dev/null
+compose up -d --wait powersync api backup
+
+# 3. The dev company with this run's password, then converge against the API and PowerSync containers.
+OWNER_URL="postgres://$PG_USER:$PG_PASSWORD@127.0.0.1:$ENGAZ_PG_PORT/$PG_DB"
+DEV_SEED_PASSWORD=$(openssl rand -hex 16)
+export DEV_SEED_PASSWORD
+DATABASE_URL="$OWNER_URL" pnpm --filter @engaz/api exec tsx scripts/seed-dev.ts
+if ! SPIKE_API_URL="http://127.0.0.1:$ENGAZ_API_PORT" POWERSYNC_URL="http://127.0.0.1:$ENGAZ_POWERSYNC_PORT" DATABASE_URL="$OWNER_URL" \
+  pnpm --filter @engaz/spike exec tsx src/converge.ts >"$OUT/converge.log" 2>&1; then
+  tail -n 60 "$OUT/converge.log"
+  exit 1
+fi
+grep -E '^36/36 PASS$' "$OUT/converge.log"
+
+# 4. (Task 16) the web and desktop checks.
+
+# 5. One backup to repo1 and repo2, then a restore drill from each into a throwaway volume.
+compose exec -T backup engaz-backup-loop --now >"$OUT/backup.log" 2>&1 || { tail -n 40 "$OUT/backup.log"; exit 1; }
+grep -E 'backup repo2 type=' "$OUT/backup.log"
+bash infra/server/postgres/restore-drill.sh "$PROJECT" 1
+bash infra/server/postgres/restore-drill.sh "$PROJECT" 2
+```
+
+```bash
+chmod +x infra/server/smoke.sh infra/server/postgres/backup-loop.sh infra/server/postgres/restore-drill.sh
+```
+
+- [ ] **Step 5: شغّل الفحص والتجربة الكاملة على Docker محلي**
+
+Run:
+```bash
+# the Step 1 check again
+test -f infra/server/postgres/Dockerfile && test -f infra/server/smoke-s3.yaml \
+  && bash -n infra/server/postgres/restore-drill.sh && sh -n infra/server/postgres/backup-loop.sh && bash -n infra/server/smoke.sh \
+  && grep -q 'archive_command=pgbackrest' infra/server/docker-compose.yaml && grep -q '^  backup:' infra/server/docker-compose.yaml \
+  && echo PASS || echo FAIL
+CHECK=$(mktemp -d)
+bash infra/server/make-env.sh new "$CHECK/server.env" --backup-dir "$CHECK/pgbackrest" >/dev/null
+docker compose -p engaz-check -f infra/server/docker-compose.yaml --env-file "$CHECK/server.env" --profile tools --profile monitoring config -q && echo compose-ok
+SMOKE_S3_KEY=check SMOKE_S3_SECRET=check-only SMOKE_S3_CERTS="$CHECK" docker compose -p engaz-check -f infra/server/docker-compose.yaml -f infra/server/smoke-s3.yaml --env-file "$CHECK/server.env" config -q && echo smoke-compose-ok
+rm -rf "$CHECK"
+bash infra/server/smoke.sh local
+```
+Expected:
+- `PASS`، و`compose-ok`، و`smoke-compose-ok`.
+- `smoke.sh local` (حوالي 10 دقايق أول مرة بسبب البناء): الـ migrations `0000..0012`، وسكريبت الأدوار عدّى، و`36/36 PASS` من converge قصاد الـ API وPowerSync جوه الكونتينرات (يعني PowerSync شغال بـ `engaz_powersync` بقراية الجداول المنشورة بس، والـ API بـ `engaz_api`)، وسطر `backup repo2 type=...` و`backup done` في `$OUT/backup.log`، و`PASS restore drill repo1` و`PASS restore drill repo2` بأعداد صفوف (companies ≥ 1)، وفي الآخر `PASS smoke (local)`. بعدها `docker ps --filter name=engaz-smoke -q` فاضي و`docker volume ls -q --filter name=engaz-smoke` فاضي.
+- `bash infra/server/smoke.sh local` مرة تانية بيعدّي كمان (فولدر التشغيلة اللي فاتت بيتمسح، m11).
+- لو converge فشل في فحص بيقرا داتا PowerSync (مثلاً 0 صفوف): يبقى دور `engaz_powersync` ناقصه صلاحية. شوف `$OUT/stack.log` (سطور powersync). الصلاحيات المطلوبة في توثيق PowerSync لـ Postgres (REPLICATION، وBYPASSRLS، وSELECT على جداول الـ publication) هي اللي في `server-roles.sql` بالظبط؛ أي سطر زيادة يتسجل في التقرير، ومن غير ما `user_credentials` و`refresh_sessions` ياخدوا أي صلاحية (I4).
+- لو `PASS restore drill repo2` فشل بـ "did not finish recovery": `docker logs` للكونتينر في الرسالة؛ الـ recovery لازم يكون على نفس شبكة الاسترجاع (I9).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add -A infra/server
+git commit -m "feat(infra): pgBackRest with WAL archiving, a daily backup to both repos, a restore drill from each (S3 on the stack network), and a local smoke run with MinIO as repo2"
+git push
+```
+
+---
+### Task 16: فحوصات التسليم في الريبو: الويب والديسكتوب، وC1 باسمه، والخروج بشغل معلّق، والـ keychain اللي وقع
 
 **Files:**
 - Modify: `pnpm-workspace.yaml`، `.gitignore`، `infra/server/smoke.sh`
-- Create: `e2e/package.json`، `e2e/serve-web.mjs`، `e2e/lib/env.mjs`، `e2e/lib/check.mjs`، `e2e/lib/stack.mjs`، `e2e/lib/roles.mjs`، `e2e/web/six-roles.mjs`، `e2e/web/c1-paused-sync.mjs`، `e2e/web/sign-out-export-wipe.mjs`، `e2e/desktop/six-roles.mjs`
+- Create: `e2e/package.json`، `e2e/serve-web.mjs`، `e2e/lib/env.mjs`، `e2e/lib/check.mjs`، `e2e/lib/stack.mjs`، `e2e/lib/roles.mjs`، `e2e/web/six-roles.mjs`، `e2e/web/c1-paused-sync.mjs`، `e2e/web/sign-out-export-wipe.mjs`، `e2e/desktop/six-roles.mjs`، `e2e/desktop/keychain-lost.mjs`
 
 **Interfaces:**
-- Consumes: `smoke.sh` (Task 14)؛ الـ testIDs (`home-<role>`، `sync-block`، `sync-block-login`، `sync-lamp`)؛ `ENGAZ_DESKTOP_*` (Tasks 12 و13)؛ سكريبتات M1b اللي اتشغّلت فعلاً (`m1b-exit-web.mjs`، `m1b-exit-electron.mjs`، و`final-c1/c1-check.mjs` في الـ scratchpad) اتنقلت هنا من غير أي قيمة سيرفر.
+- Consumes: `smoke.sh` (Task 15)؛ الـ testIDs (`home-<role>`، `sync-block`، `sync-block-login`، `sync-lamp`)؛ `ENGAZ_DESKTOP_*` (Tasks 12 و13)؛ سكريبتات M1b اللي اتشغّلت فعلاً (`m1b-exit-web.mjs`، `m1b-exit-electron.mjs`، و`final-c1/c1-check.mjs` في الـ scratchpad) اتنقلت هنا من غير أي قيمة سيرفر.
 - Produces:
-  - حزمة `@engaz/e2e` (Playwright 1.65.1) وفيها: `six-roles.mjs` على الويب (شرط M1b: الأدوار الستة بالعربي RTL ثم الإنجليزي LTR، والمهندس بعرض موبايل كمان، وملفين لفحص الاستيراد على Android في `$E2E_OUT`)، و`c1-paused-sync.mjs` (C1 بالاسم، مراجعة M1b النهائية)، و`sign-out-export-wipe.mjs` (قاعدة الشغل المحلي من الأول للآخر: خروج بسند معلّق → تصدير → موافقة → مسح، والملف المستورد بيرحّل السند على السيرفر بنفس الجهاز)، و`desktop/six-roles.mjs` (Electron مستخبي: الأدوار الستة، والمفتاح في مخزن الديسكتوب ومفيش نسخة متغلّفة في الـ profile، ومفيش خطأ CSP، ونسخة التصدير في `Documents/ENGAZ/backups`).
+  - حزمة `@engaz/e2e` (Playwright 1.65.1) وفيها: `six-roles.mjs` على الويب (شرط M1b: الأدوار الستة بالعربي RTL ثم الإنجليزي LTR، والمهندس بعرض موبايل كمان، وملفين لفحص الاستيراد على Android في `$E2E_OUT`)، و`c1-paused-sync.mjs` (C1 بالاسم، مراجعة M1b النهائية)، و`sign-out-export-wipe.mjs` (قاعدة الشغل المحلي من الأول للآخر: خروج بسند معلّق → تصدير → موافقة → مسح، والملف المستورد بيرحّل السند على السيرفر بنفس الجهاز، والضغطة المزدوجة على "ترحيل" بترحّل سند واحد بس، M1b T12-m6)، و`desktop/six-roles.mjs` (Electron مستخبي: الأدوار الستة، والمفتاح في مخزن الديسكتوب، ومفيش نسخة متغلّفة بالـ PIN في الـ profile لكن نسخة escrow الديسكتوب موجودة، ومفيش خطأ CSP، ونسخة التصدير في `Documents/ENGAZ/backups`)، و`desktop/keychain-lost.mjs` (قرار D2: نسخة الـ keychain مابتتقريش → شاشة الدخول بالباسورد مش شاشة الخطأ → نفس الجهاز ونفس الداتابيز ونفس المفتاح رجع للـ keychain).
   - الإعدادات من البيئة بس: `E2E_WEB_URL` (`http://localhost:8081`)، `E2E_API_URL` (`http://localhost:3000`)، `E2E_COMPOSE_PROJECT` (`engaz-dev`)، `E2E_OUT` (`e2e/out`، متجاهل في git)، `DEV_SEED_PASSWORD`، `PG_USER`/`PG_DB`، `E2E_ELECTRON_ARGS`.
   - `smoke.sh` بيشغّلهم كلهم على stack السيرفر (الويب على `:8081` من `e2e/serve-web.mjs`، والديسكتوب تحت `xvfb-run` في CI).
 
@@ -6504,7 +8100,8 @@ try {
   // The voucher stays in the upload queue: this page cannot upload.
   await page.route('**/api/sync/upload', (route) => route.abort());
   await page.getByLabel('المبلغ', { exact: true }).fill('777.25');
-  await page.getByRole('button', { name: 'ترحيل سند صرف', exact: true }).click();
+  // M1b T12-m6: a double click posts one voucher (the screen's single-flight guard); the server count below proves it.
+  await page.getByRole('button', { name: 'ترحيل سند صرف', exact: true }).dblclick();
   const posted = page.getByText(/^اترحّل: PV-/);
   await posted.waitFor({ timeout: 30_000 });
   const number = (await posted.textContent()).replace('اترحّل: ', '').trim();
@@ -6524,6 +8121,7 @@ try {
   check(result.applied >= 1, `the owner imported the exported file: ${JSON.stringify(result)}`);
   const row = sql(`select status || ' ' || (device_id = '${device.deviceId}') from payment_vouchers where doc_number = '${number}'`);
   check(row === 'posted true', `${number} reached the server as posted, from the accountant's device`);
+  check(sql(`select count(*) from payment_vouchers where device_id = '${device.deviceId}'`) === '1', 'the double click posted one voucher, not two (T12-m6)');
   await context.close();
 } finally {
   if (owner) await apiJson('POST', '/api/auth/logout', null, { refreshToken: owner.refreshToken, deviceId: owner.device.id }).catch(() => undefined);
@@ -6537,8 +8135,8 @@ try {
 ```js
 // M1b delivery criterion 2 on the desktop, in the repo: every role in Arabic then English inside Electron with no window
 // on the screen (ENGAZ_DESKTOP_HIDDEN), each as a new device (its own profile). M1c on top: the database key is in the
-// desktop key store and never wrapped in the web profile (A16), the page meets no Content-Security-Policy error, and the
-// engineer's export leaves its copy in Documents/ENGAZ/backups (M1b final review m8).
+// desktop key store, the web profile holds no PIN-wrapped copy of it (A16) but the desktop's escrow copy (D2), the page
+// meets no Content-Security-Policy error, and the engineer's export leaves its copy in Documents/ENGAZ/backups (M1b m8).
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -6585,8 +8183,12 @@ for (const entry of ROLES) {
     await checkRole(page, entry, { desktop: true }, PASSWORD);
     console.log(`PASS desktop ${entry.role}: ${entry.ar} / ${entry.en}`);
     check(existsSync(join(userData, 'engaz-db-key.bin')), `desktop ${entry.role}: the database key is in the desktop key store`);
-    const wrapped = await page.evaluate(() => localStorage.getItem('engaz.db.key.wrapped') !== null || localStorage.getItem('engaz.db.key.escrow') !== null);
-    check(!wrapped, `desktop ${entry.role}: no wrapped key in the web profile`);
+    const copies = await page.evaluate(() => ({
+      browser: localStorage.getItem('engaz.db.key.wrapped') !== null || localStorage.getItem('engaz.db.key.escrow') !== null,
+      escrow: localStorage.getItem('engaz.desktop.key.escrow') !== null,
+    }));
+    check(!copies.browser, `desktop ${entry.role}: no PIN-wrapped key in the web profile (A16)`);
+    check(copies.escrow, `desktop ${entry.role}: the escrow copy a password login reopens is in the profile (D2)`);
     if (entry.role === 'engineer') {
       // checkRole left the app in English.
       await page.getByRole('button', { name: 'Sync files', exact: true }).click();
@@ -6603,11 +8205,79 @@ for (const entry of ROLES) {
 }
 ```
 
+`e2e/desktop/keychain-lost.mjs`:
+```js
+// D2 (review I5), end to end: the desktop's keychain copy of the database key can no longer be read (Windows after an
+// administrator reset the account password, a profile copied to another computer). The next start shows the password
+// login, not the error screen; the online password login reopens the SAME database with the escrow copy, as the same
+// device, and seals the same key into the keychain store again. No window on the screen (ENGAZ_DESKTOP_HIDDEN).
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright';
+import { check } from '../lib/check.mjs';
+import { password } from '../lib/env.mjs';
+import { ROLES, signIn } from '../lib/roles.mjs';
+import { isLogin, readLogin } from '../lib/stack.mjs';
+
+const DESKTOP = fileURLToPath(new URL('../../apps/desktop/', import.meta.url));
+const electronBinary = createRequire(join(DESKTOP, 'package.json'))('electron');
+const EXTRA_ARGS = (process.env.E2E_ELECTRON_ARGS ?? '').split(' ').filter(Boolean);
+const PASSWORD = password();
+/** state.keychainLost in the Arabic catalog (Task 13). */
+const KEYCHAIN_LOST = 'مفتاح بياناتك اللي محفوظ على الجهاز مابقاش يتقري (باسورد النظام اتغيّر من الإدارة، أو البرنامج اتنقل لجهاز تاني). سجّل دخول بالباسورد وهيفتح نفس البيانات.';
+const entry = ROLES[3];
+if (!existsSync(join(DESKTOP, 'dist', 'main.cjs'))) throw new Error('Build the desktop app first: pnpm --filter @engaz/desktop build');
+
+const root = mkdtempSync(join(tmpdir(), 'engaz-e2e-'));
+const userData = join(root, 'profile');
+const keyFile = join(userData, 'engaz-db-key.bin');
+const env = { ...process.env, ENGAZ_DESKTOP_HIDDEN: '1', ENGAZ_DESKTOP_USER_DATA: userData, ENGAZ_DESKTOP_DOCUMENTS: join(root, 'documents'), ENGAZ_DESKTOP_KEYSTORE: 'test-file' };
+const launch = () => electron.launch({ executablePath: electronBinary, args: [...EXTRA_ARGS, DESKTOP], env });
+let app = null;
+try {
+  // 1. A new desktop device with its PIN: the key in the keychain store, the escrow copy in the profile.
+  app = await launch();
+  let page = await app.firstWindow();
+  const firstLogin = page.waitForResponse(isLogin);
+  await signIn(page, entry, PASSWORD);
+  const first = await readLogin(firstLogin);
+  check(first.status === 200 && first.deviceId !== null, `desktop: ${entry.email} signed in on new device ${first.deviceCode}`);
+  const sealed = readFileSync(keyFile, 'utf8');
+  check(await page.evaluate(() => localStorage.getItem('engaz.desktop.key.escrow') !== null), 'desktop: the escrow copy is in the profile');
+  await app.close();
+  app = null;
+
+  // 2. The keychain copy cannot be read any more: the next start asks for the password, not the error screen.
+  writeFileSync(keyFile, 'not a key');
+  app = await launch();
+  page = await app.firstWindow();
+  await page.getByLabel('الباسورد', { exact: true }).waitFor({ timeout: 120_000 });
+  check(await page.getByText(KEYCHAIN_LOST, { exact: true }).isVisible(), 'desktop: the next start shows the password login and says why (state.keychainLost)');
+
+  // 3. The password login reopens the same database as the same device, and the same key goes back into the keychain.
+  await page.getByLabel('الإيميل أو الموبايل', { exact: true }).fill(entry.email);
+  await page.getByLabel('الباسورد', { exact: true }).fill(PASSWORD);
+  const secondLogin = page.waitForResponse(isLogin);
+  await page.getByRole('button', { name: 'دخول', exact: true }).click();
+  const second = await readLogin(secondLogin);
+  check(second.status === 200 && second.deviceId === first.deviceId, `desktop: the password login resumed as the same device (${second.deviceCode})`);
+  await page.getByTestId(`home-${entry.role}`).waitFor({ timeout: 90_000 });
+  check(await page.getByTestId(`home-${entry.role}`).isVisible(), 'desktop: the same database opened, with no new PIN (its PIN hash is inside it)');
+  check(readFileSync(keyFile, 'utf8') === sealed, 'desktop: the same key is sealed into the keychain store again');
+} finally {
+  await app?.close();
+  rmSync(root, { recursive: true, force: true });
+}
+```
+
 - [ ] **Step 4: وصّلهم بـ `smoke.sh`**
 
 في `infra/server/smoke.sh` بدّل:
 ```bash
-# 4. (Task 15) the web and desktop checks.
+# 4. (Task 16) the web and desktop checks.
 ```
 بـ:
 ```bash
@@ -6622,7 +8292,9 @@ export ENGAZ_CONNECT_ORIGINS="http://localhost:$ENGAZ_API_PORT http://localhost:
 node e2e/web/six-roles.mjs
 node e2e/web/c1-paused-sync.mjs
 node e2e/web/sign-out-export-wipe.mjs
-if [ "$MODE" = ci ]; then xvfb-run -a node e2e/desktop/six-roles.mjs; else node e2e/desktop/six-roles.mjs; fi
+desktop() { if [ "$MODE" = ci ]; then xvfb-run -a node "$@"; else node "$@"; fi; }
+desktop e2e/desktop/six-roles.mjs
+desktop e2e/desktop/keychain-lost.mjs
 ```
 
 - [ ] **Step 5: شغّل كله**
@@ -6638,34 +8310,35 @@ Expected (كل حاجة headless، ومفيش نافذة على الشاشة؛ �
 - converge `36/36 PASS`.
 - الويب: 7 سطور `PASS web ...` و`PASS web export`.
 - C1: كل سطور `PASS` (نفس فحوصات تشغيلة M1b)، و`PASS no page errors` أو `INFO` فيها بس الأخطاء المتوقعة (خدمة المزامنة الواقفة، والمسار المقطوع، و401 الـ refresh).
-- الخروج بشغل معلّق: 5 سطور `PASS`، آخرها `PV-W..-2026-...... reached the server as posted, from the accountant's device`.
-- الديسكتوب: لكل دور `no window on the screen`، و`PASS desktop <role>`، و`the database key is in the desktop key store`، و`no wrapped key in the web profile`، و`no Content-Security-Policy error`، وللمهندس `the export left its copy in Documents/ENGAZ/backups`.
-- `backup done`، و`PASS restore drill repo1`، و`PASS smoke (local)`. بعدها مفيش Electron ولا Chromium شغال (`pgrep -f 'apps/desktop|chrome-headless' ` فاضي) ومفيش حاجة على 8081.
+- الخروج بشغل معلّق: 7 سطور `PASS`، آخرهم `PV-W..-2026-...... reached the server as posted, from the accountant's device` و`the double click posted one voucher, not two (T12-m6)`.
+- الديسكتوب: لكل دور `no window on the screen`، و`PASS desktop <role>`، و`the database key is in the desktop key store`، و`no PIN-wrapped key in the web profile (A16)`، و`the escrow copy a password login reopens is in the profile (D2)`، و`no Content-Security-Policy error`، وللمهندس `the export left its copy in Documents/ENGAZ/backups`. وبعدهم `keychain-lost.mjs`: `the next start shows the password login and says why (state.keychainLost)`، و`the password login resumed as the same device`، و`the same database opened, with no new PIN`، و`the same key is sealed into the keychain store again`.
+- `backup repo2 type=...`، و`PASS restore drill repo1`، و`PASS restore drill repo2`، و`PASS smoke (local)`. بعدها مفيش Electron ولا Chromium شغال (`pgrep -f 'apps/desktop|chrome-headless' ` فاضي) ومفيش حاجة على 8081.
 - لو الديسكتوب طلّع خطأ CSP: صلّح `contentSecurityPolicy` في `apps/desktop/src/security.ts` بأقل إضافة تخلي الخطأ يختفي، وضيف الحالة لـ `security.test.ts`، ووثّق السبب في الكود.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add pnpm-workspace.yaml .gitignore pnpm-lock.yaml e2e infra/server/smoke.sh
-git commit -m "test(e2e): M1b exit checks in the repo: six roles on web and desktop, C1 by name, sign-out keeps local work"
+git commit -m "test(e2e): M1b exit checks in the repo: six roles on web and desktop, C1 by name, sign-out keeps local work, one voucher per double click, the desktop keychain lost and back (D2)"
 git push
 ```
 
 ---
-### Task 16: Android على emulator صريح: الأدوار الستة، والاستيراد، وC1، والداتابيز القديمة بتفتح، والملف القديم بيتمسح
+### Task 17: Android على emulator صريح: الأدوار الستة، والاستيراد، وC1، والداتابيز القديمة بتفتح، والملف القديم بيتمسح
 
 **Files:**
 - Modify: `apps/app/app/vouchers.tsx` (testIDs بس)
 - Create: `e2e/android/lib.sh`، `e2e/android/start-emulator.sh`، `e2e/android/build-apk.sh`، `e2e/android/run.sh`، `e2e/android/owner.mjs`
-- Create: `e2e/android/flows/signin.yaml`، `role.yaml`، `pick.yaml`، `import.yaml`، `import-gate.yaml`، `home.yaml`، `sign-out-empty.yaml`، `legacy-first-start.yaml`، `legacy-open.yaml`، `c1-wait-box.yaml`، `c1-post.yaml`، `c1-resume.yaml`
+- Create: `e2e/android/flows/cold-start.yaml`، `signin.yaml`، `role.yaml`، `pick.yaml`، `import.yaml`، `import-gate.yaml`، `home.yaml`، `sign-out-empty.yaml`، `legacy-first-start.yaml`، `legacy-open.yaml`، `c1-wait-box.yaml`، `c1-post.yaml`، `c1-resume.yaml`
 
 **Interfaces:**
-- Consumes: `import-ok.ezsync` و`import-bad.ezsync` من `e2e/web/six-roles.mjs` (Task 15)، و`apiJson` و`password()` من `e2e/lib`، والـ testIDs بتاعة M1b وTask 9 (`sync-block`، `sync-block-login`)، وTask 11 (raw key، `allowBackup`، مسح الملف القديم).
+- Consumes: `import-ok.ezsync` و`import-bad.ezsync` من `e2e/web/six-roles.mjs` (Task 16)، و`apiJson` و`password()` من `e2e/lib`، والـ testIDs بتاعة M1b وTask 9 (`sync-block`، `sync-block-login`)، وTask 11 (raw key، `allowBackup`، مسح الملف القديم).
 - Produces:
   - `testID="voucher-amount"` و`testID="voucher-post"` على شاشة السندات.
   - `e2e/android/start-emulator.sh`: `engaz-test` headless على `ENGAZ_EMULATOR_PORT` (الافتراضي `5556`)، بيرفض `5554` وبيرفض أي جهاز تاني على البورت.
   - `e2e/android/build-apk.sh debug` (الشجرة الحالية، الـ JavaScript من Metro) و`build-apk.sh legacy <ref>` (commit قديم كـ release، الـ JavaScript جوه الـ APK، في git worktree مؤقت)؛ prebuild + Gradle، ومش `expo run:android` (بيعمل reverse على كل جهاز موصّل).
-  - `e2e/android/run.sh`: كل أمر `adb` بـ `-s "$ENGAZ_ANDROID_SERIAL"`، والباسورد من البيئة، وكل log Maestro بيعدّي على `redact`. السطور: `PASS mobile legacy-database-opens`، `PASS mobile no-backup`، الأدوار الستة، `import`، `import-gate`، `PASS mobile old-database-file-deleted`، و`PASS mobile C1 ...` (C1 على Android، M1b re-review).
+  - `e2e/android/flows/cold-start.yaml` (مراجعة الخطة I1): الـ APK الـ debug هو dev client، فـ `launchApp` لوحده بيقف عند الـ launcher. الـ flow ده بيعمل `stopApp` وبعدين `openLink` على Metro (`__expo_url=http://localhost:8081`، و`__expo_disable_onboarding=1`، و`__expo_disable_fab=1`) وبيقفل الـ dev menu لو ظهر (الطريقة اللي اشتغلت في M1a وM1b Task 20). `signin.yaml` بيشغّله بعد `launchApp: clearState: true`، و`legacy-open.yaml` و`c1-resume.yaml` بيشغّلوه بدل `launchApp`؛ `legacy-first-start.yaml` زي ما هو (الـ APK القديم release، مالوش launcher).
+  - `e2e/android/run.sh`: كل أمر `adb` بـ `-s "$ENGAZ_ANDROID_SERIAL"`، والباسورد من البيئة كـ `MAESTRO_PASSWORD` (Maestro بيدي كل متغير `MAESTRO_*` للـ flows)، فمابيظهرش على سطر أمر `maestro` (مراجعة الخطة m1)، وكل log Maestro بيعدّي على `redact`. السطور: `PASS mobile legacy-database-opens`، `PASS mobile no-backup`، الأدوار الستة، `import`، `import-gate`، `PASS mobile old-database-file-deleted`، و`PASS mobile C1 ...` (C1 على Android، M1b re-review).
   - الإثبات اليدوي على iPhone للحاجات دي في M1c-2 (TestFlight)؛ مفيش iOS simulator (بيفتح نافذة).
 
 - [ ] **Step 1: الـ testIDs (الكود الوحيد اللي بيتغيّر في التطبيق)**
@@ -6823,6 +8496,9 @@ ROOT=$(git rev-parse --show-toplevel)
 . "$ROOT/e2e/android/lib.sh"
 : "${DEV_SEED_PASSWORD:?DEV_SEED_PASSWORD is required (set -a; . infra/dev/.env; set +a)}"
 : "${PG_USER:?PG_USER is required (set -a; . infra/dev/.env; set +a)}"
+# Review m1: the flows read the password as ${MAESTRO_PASSWORD} (Maestro hands every MAESTRO_* variable to them), so it
+# is never on maestro's command line (visible in ps). The log redaction below still masks it.
+export MAESTRO_PASSWORD="$DEV_SEED_PASSWORD"
 OUT=${E2E_OUT:-$ROOT/e2e/out}
 FLOWS="$ROOT/e2e/android/flows"
 cd "$ROOT"
@@ -6845,7 +8521,7 @@ flow() { # name, then the maestro test arguments
   local name=$1
   shift
   local log="$OUT/maestro-$name.log"
-  if maestro --device "$ENGAZ_ANDROID_SERIAL" test -e PASSWORD="$DEV_SEED_PASSWORD" "$@" 2>&1 | redact >"$log"; then
+  if maestro --device "$ENGAZ_ANDROID_SERIAL" test "$@" 2>&1 | redact >"$log"; then
     echo "PASS mobile $name"
   else
     echo "FAIL mobile $name (log with the password masked: $log)"
@@ -6918,13 +8594,40 @@ echo "PASS mobile C1: the paused banner, a password login from it, and $device_c
 
 - [ ] **Step 3: اكتب الـ flows**
 
+`e2e/android/flows/cold-start.yaml`:
+```yaml
+appId: com.engaz.erp.dev
+---
+# Review I1 (M1a and M1b Task 20 reports): the debug APK is an expo-dev-client build (its JavaScript comes from Metro).
+# Opened by launchApp it stops at the dev-client launcher, and a link sent while the launcher starts is lost. So: stop
+# the app, then cold-start it on the Metro URL (localhost:8081, which run.sh forwards with adb reverse), with the
+# onboarding and the floating button off. After a clear the dev menu shows once over the app: close it when it is there.
+# SCREEN: a text of the first app screen the caller expects (a regex), passed with runFlow env.
+- stopApp
+- openLink: "exp+engaz-erp://?__expo_url=http%3A%2F%2Flocalhost%3A8081&__expo_disable_onboarding=1&__expo_disable_fab=1"
+- extendedWaitUntil:
+    visible: "Close|${SCREEN}"
+    timeout: 180000
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - tapOn: "Close"
+```
+
 `e2e/android/flows/signin.yaml`:
 ```yaml
 appId: com.engaz.erp.dev
 ---
-# Shared sign-in: EMAIL and PASSWORD come from the caller (maestro -e).
+# Shared sign-in: EMAIL comes from the caller (maestro -e), the password from the environment as MAESTRO_PASSWORD (run.sh
+# exports it), never from a command line (review m1). launchApp clears the app and grants its permissions; the debug APK
+# is a dev client, so cold-start.yaml then opens it on Metro (review I1).
 - launchApp:
     clearState: true
+- runFlow:
+    file: cold-start.yaml
+    env:
+      SCREEN: "تسجيل الدخول"
 - extendedWaitUntil:
     visible:
       id: "login-identifier"
@@ -6934,7 +8637,7 @@ appId: com.engaz.erp.dev
 - inputText: ${EMAIL}
 - tapOn:
     id: "login-password"
-- inputText: ${PASSWORD}
+- inputText: ${MAESTRO_PASSWORD}
 - hideKeyboard
 - tapOn: "دخول"
 - extendedWaitUntil:
@@ -7089,9 +8792,17 @@ appId: com.engaz.erp.dev
 ```yaml
 appId: com.engaz.erp.dev
 ---
-# The M1c build over it, same data: the old passphrase-keyed database opens, so the login screen shows (not the error screen).
+# The M1c build over it, same data: the old passphrase-keyed database opens, so the login screen shows (not the error
+# screen). launchApp (no clear) only grants the debug build's permissions: without them the dev launcher asks for
+# "nearby devices" (M1b Task 20 report). Then the dev client cold-starts on Metro (cold-start.yaml, review I1).
 - launchApp:
     clearState: false
+    permissions:
+      all: allow
+- runFlow:
+    file: cold-start.yaml
+    env:
+      SCREEN: "تسجيل الدخول"
 - extendedWaitUntil:
     visible:
       id: "login-identifier"
@@ -7128,11 +8839,13 @@ appId: com.engaz.erp.dev
 ```yaml
 appId: com.engaz.erp.dev
 ---
-# C1 by name: the session ended while the phone was away. The PIN opens local work, sync pauses with the banner, the
-# password login comes from the banner, and the same device goes on.
-- stopApp
-- launchApp:
-    clearState: false
+# C1 by name: the session ended while the phone was away. A cold start of the dev client (cold-start.yaml, review I1),
+# the PIN opens local work, sync pauses with the banner, the password login comes from the banner, and the same device
+# goes on.
+- runFlow:
+    file: cold-start.yaml
+    env:
+      SCREEN: "اكتب الـ PIN"
 - extendedWaitUntil:
     visible:
       id: "pin"
@@ -7159,7 +8872,7 @@ appId: com.engaz.erp.dev
 - inputText: ${EMAIL}
 - tapOn:
     id: "login-password"
-- inputText: ${PASSWORD}
+- inputText: ${MAESTRO_PASSWORD}
 - hideKeyboard
 - tapOn: "دخول"
 - extendedWaitUntil:
@@ -7209,17 +8922,17 @@ git push
 ```
 
 ---
-### Task 17: الـ CI على GitHub Actions (فحوصات، وstack السيرفر، وconverge، وE2E، وSIGKILL، وباك أب)
+### Task 18: الـ CI على GitHub Actions (فحوصات، وstack السيرفر، وconverge، وE2E، وSIGKILL، وباك أب)
 
 **Files:**
 - Create: `.github/workflows/ci.yml`
 
 **Interfaces:**
-- Consumes: `pnpm lint` (Task 2)، و`turbo run test`، و`packages/data/test/crash.test.ts` (SIGKILL حقيقي من M1a Task 18)، و`infra/server/smoke.sh ci` (Tasks 14 و15).
+- Consumes: `pnpm lint` (Task 2)، و`turbo run test`، و`packages/data/test/crash.test.ts` (SIGKILL حقيقي من M1a Task 18)، و`infra/server/smoke.sh ci` (Tasks 15 و16).
 - Produces:
   - workflow `ci` على `push` لأي فرع و`workflow_dispatch` بس (قرار C6)، `permissions: contents: read`، من غير أي secret، ومن غير `pull_request`.
   - job `checks`: lint، typecheck، كل الاختبارات (بحد اتنين حزم في نفس الوقت، M1b T4 flake)، وبعدين اختبار SIGKILL 5 مرات زيادة (المعيار 5).
-  - job `stack`: `smoke.sh ci` (صور السيرفر، والأدوار، وconverge `36/36`، وفحوصات الويب، وC1، والخروج بشغل معلّق، والديسكتوب تحت `xvfb-run`، وباك أب، واسترجاع)، والـ logs كـ artifact لو فشل (أسرار التشغيلة دي عشوائية ومابتتكررش، فمفيش سر حقيقي في الـ logs).
+  - job `stack`: `smoke.sh ci` (صور السيرفر، والأدوار، وconverge `36/36`، وفحوصات الويب، وC1، والخروج بشغل معلّق، والديسكتوب تحت `xvfb-run` ومعاه الـ keychain اللي وقع، وباك أب على repo1 وrepo2 (MinIO محلي)، واسترجاع من الاتنين). لو فشل، الـ logs والصور وملفات الـ E2E بس بتترفع كـ artifact: من غير `server.env*` ولا فولدر الباك أب ولا شهادة MinIO ولا أي `*.local.json`، لأن الـ artifact بيتنزّل من صفحة Actions بتاعة ريبو public (مراجعة الخطة m2).
   - الـ jobs بتتخطى لحد ما المالك يحط متغير الريبو `ENGAZ_LINUX_RUNNER` (Step 4، نقطة توقف).
 
 - [ ] **Step 1: اكتب الـ workflow**
@@ -7287,12 +9000,17 @@ jobs:
         run: bash infra/server/smoke.sh ci
         env:
           ENGAZ_SMOKE_OUT: ${{ runner.temp }}/engaz-smoke
-      - name: Keep the logs of a failed run (this run's secrets are random and used once)
+      # Review m2: logs, screenshots and the E2E files only. Never the run's env files (server.env*), the backup repo,
+      # the MinIO certificate or a *.local.json: the artifact downloads from the Actions page of a public repository.
+      - name: Keep the logs of a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stack-logs
-          path: ${{ runner.temp }}/engaz-smoke
+          path: |
+            ${{ runner.temp }}/engaz-smoke/*.log
+            ${{ runner.temp }}/engaz-smoke/e2e/
+            !${{ runner.temp }}/engaz-smoke/e2e/**/*.local.json
           retention-days: 7
 ```
 
@@ -7305,7 +9023,7 @@ pnpm lint && pnpm typecheck
 pnpm exec turbo run test --concurrency=2 --force
 for run in 1 2 3 4 5; do pnpm --filter @engaz/data exec vitest run test/crash.test.ts; done
 ```
-Expected: الـ lint والـ typecheck نضاف؛ turbo: 11 task `successful` (domain 117، i18n 87، ui 15، db 22، sync 12، api 277، data 117، desktop 43، app 113، admin 4، ops 3 = 810)؛ والـ crash test بيعدّي 5 مرات. (`smoke.sh` اتشغّل في Task 15 بالأوامر نفسها اللي الـ job التاني بيشغّلها.)
+Expected: الـ lint والـ typecheck نضاف؛ turbo: 11 task `successful` (domain 117، i18n 87، ui 15، db 23، sync 12، api 283، data 119، desktop 43، app 121، admin 4، ops 7 = 831)؛ والـ crash test بيعدّي 5 مرات. (`smoke.sh` اتشغّل في Task 16 بالأوامر نفسها اللي الـ job التاني بيشغّلها.)
 
 - [ ] **Step 3: فحص الريبو public وCommit**
 
@@ -7317,7 +9035,7 @@ git grep -niE "$(paste -sd'|' "$WORDS")" -- . ':!pnpm-lock.yaml'
 git grep -hoE '([0-9]{1,3}\.){3}[0-9]{1,3}' -- docs .github infra e2e | sort -u
 git status --short
 ```
-Expected: الأول فاضي، والتاني مابيطلّعش غير `127.0.0.1` (والـ `0.0.0.0` لو موجود)، والتالت فيه `.github/workflows/ci.yml` بس.
+Expected: الأول فاضي، والتاني بيطلّع بالظبط `0.0.0.0` و`10.0.2.2` و`127.0.0.1` (زي Global Constraints: `docs` فيها `10.0.2.2` أصلاً من M1a، مراجعة الخطة m5)، والتالت فيه `.github/workflows/ci.yml` بس.
 
 ```bash
 git add .github/workflows/ci.yml
@@ -7352,17 +9070,17 @@ Expected: GitHub بيشغّل الـ workflow والـ jobs التنين بيت�
 
 ## شروط تسليم M1c-1
 
-مشتقة من صف M1c في خريطة الطريق ("الـ CI أخضر ...") ومن مهام M1 رقم 1 و10، ومن كل مؤجل اتعلّم M1c في مراجعات M1a وM1b. الجزء اللي على السيرفر والحسابات (staging بباك أب وعليه M1a وM1b، وملف التسطيب، وEAS) شروطه في M1c-2.
+مشتقة من صف M1c في خريطة الطريق ("الـ CI أخضر ...") ومن مهام M1 رقم 1 و10، ومن كل مؤجل اتعلّم M1c في مراجعات M1a وM1b، ومن مراجعة الخطة دي (`.superpowers/sdd/m1c1-plan-review.md`، وقرارات D1 وD2 وD3). الجزء اللي على السيرفر والحسابات (staging بباك أب وعليه M1a وM1b، وملف التسطيب، وEAS) شروطه في M1c-2.
 
-1. **الاختبارات:** `pnpm test` أخضر، 11 task و810 اختبار: domain 117، i18n 87، ui 15، db 22، sync 12، api 277، data 117، desktop 43، app 113، admin 4، ops 3. و`pnpm lint` من غير ولا تحذير، و`pnpm typecheck` نضيف.
+1. **الاختبارات:** `pnpm test` أخضر، 11 task و831 اختبار: domain 117، i18n 87، ui 15، db 23، sync 12، api 283، data 119، desktop 43، app 121، admin 4، ops 7. و`pnpm lint` من غير ولا تحذير، و`pnpm typecheck` نضيف.
 2. **الأدوات (مهمة 1، تقرير M0):** `nodeLinker: isolated` صريح ومفيش `.npmrc`، و`engines`، ومفيش تبعيات native من القالب مش مستخدمة، و`noUncheckedIndexedAccess` في التطبيق، وESLint للريبو كله.
-3. **Postgres:** `engaz_app` مثبّت (NOLOGIN NOBYPASSRLS ومابيملكش حاجة)، و`engaz_api` مابيملكش ولا جدول وتحت RLS دايماً، و`engaz_powersync` (REPLICATION BYPASSRLS، قراية بس)، واختبارات T4 كلها (`roles.test.ts`، و`migrations.test.ts`)، و`withAppRole` بينضّف الشركة.
-4. **الـ API:** CORS بقايمة، وأكواد خطأ عامة، و`__proto__` بيتشال (C9)، وlogs من غير parameters ولا قيم صفوف، و`/api/ready`، وتنضيف جلسات الـ refresh كل ساعة، والمفتاح القديم للاستيراد والـ escrow (R-M6)، وملف جهاز السيرفر مابقاش يعرفه بيتحجز `device_unknown`، وأداة أول شركة وأداة بيانات الديمو.
-5. **التطبيق:** raw key للداتابيز الجديدة والقديمة بتفتح زي ما هي (C3)، و`allowBackup: false` (C14)، وkeychain للجهاز ده بس (C13)، والملف القديم بيتمسح (R-M10)، و`t()` مابيقعش، وألوان الحالة مقروءة، وشريط الحجب حسب نوعه، ومفيش تنبيه 7 أيام مع الحجب، وقرارات المسح في ملف مختبَر (I2).
-6. **الديسكتوب:** TypeScript، وCSP وتنقل ونوافذ وصلاحيات متقفلة، وrealpath وCache-Control، والـ seams مقفولة في التطبيق المتسطب، والمفتاح في `safeStorage`، ونسخة التصدير ملف حقيقي.
-7. **stack السيرفر:** `bash infra/server/smoke.sh local` بيطلّع `36/36 PASS` من converge قصاد الكونتينرات بالأدوار الجديدة، و`backup done`، و`PASS restore drill repo1`، و`PASS smoke (local)`، ومابيسيبش حاجة شغالة.
-8. **فحوصات التسليم في الريبو:** الويب (الأدوار الستة بالعربي والإنجليزي ومعاهم عرض موبايل، وC1 باسمه، والخروج بشغل معلّق والملف بيرحّل السند بنفس الجهاز)، والديسكتوب المستخبي (الأدوار الستة، والمفتاح في مخزن الديسكتوب، ومفيش CSP error، والنسخة في `Documents/ENGAZ/backups`)، وAndroid على `emulator-5556` (الأدوار الستة، والاستيراد وبوابته، وC1، والداتابيز القديمة بتفتح، ومفيش backup، والملف القديم بيتمسح). من غير أي نافذة، ومن غير موبايل أحمد، ومن غير لمس `emulator-5554`.
-9. **الـ CI:** run أخضر على GitHub للـ job التنين بعد متغير `ENGAZ_LINUX_RUNNER` (Task 17 Step 4).
+3. **Postgres:** `engaz_app` مثبّت (NOLOGIN NOBYPASSRLS ومابيملكش حاجة)، و`engaz_api` مابيملكش ولا جدول وتحت RLS دايماً، و`engaz_powersync` (REPLICATION BYPASSRLS، وSELECT على جداول الـ publication بس: مفيش أي صلاحية على `user_credentials` ولا `refresh_sessions`)، واختبارات T4 كلها (`roles.test.ts`، و`migrations.test.ts`)، و`withAppRole` بينضّف الشركة.
+4. **الـ API:** CORS بقايمة، وأكواد خطأ عامة، و`__proto__` بيتشال (C9)، وlogs من غير parameters ولا قيم صفوف، و`/api/ready`، وتنضيف جلسات الـ refresh كل ساعة من غير صفوف جهاز ملغي ولا آخر توكن مع أي جهاز (موبايل مسروق راجع بعد شهور لسه بيتمسح)، وقايمة المفاتيح القديمة للاستيراد والـ escrow (R-M6، D1) والـ refresh بيدي مفتاح الملف الحالي وكل جهاز متسجّل عليه مفاتيحه وشيل مفتاح قديم خطوة متفحوصة، وملف جهاز السيرفر مابقاش يعرفه بيتحجز `device_unknown`، وأداة أول شركة وأداة بيانات الديمو.
+5. **التطبيق:** raw key للداتابيز الجديدة والقديمة بتفتح زي ما هي (C3)، و`allowBackup: false` وقواعد الباك أب بتاعة `expo-secure-store` زي ما هي (C14)، وkeychain للجهاز ده بس (C13)، والملف القديم بيتمسح (R-M10)، و`t()` مابيقعش، وألوان الحالة مقروءة، وشريط الحجب حسب نوعه (والمستخدم المتوقف معاه الدخول بالباسورد، D3)، ومفيش تنبيه 7 أيام مع الحجب، وقرارات المسح في ملف مختبَر (I2، وT11-m6)، وسبب فشل ملف المزامنة بيتسجل، وقاعدة الفترة المقفولة في مكان واحد.
+6. **الديسكتوب:** TypeScript، وCSP وتنقل ونوافذ وصلاحيات متقفلة، وrealpath وCache-Control، والـ seams مقفولة في التطبيق المتسطب، والمفتاح في `safeStorage` ومعاه نسخة escrow: لو الـ keychain وقع الدخول بالباسورد بيرجّع نفس الداتابيز (D2)، والـ vault بيتختار تاني بعد كل مسح (m10)، ونسخة التصدير ملف حقيقي.
+7. **stack السيرفر:** `bash infra/server/smoke.sh local` بيطلّع `36/36 PASS` من converge قصاد الكونتينرات بالأدوار الجديدة، وباك أب على repo1 وrepo2 (MinIO محلي)، و`PASS restore drill repo1` و`PASS restore drill repo2`، و`PASS smoke (local)`، ومابيسيبش حاجة شغالة، وبيتشغّل تاني. `make-env.sh upgrade` مابيضيّعش قيمة (I3)، و`master-key.sh` و`RUNBOOK.md` موجودين.
+8. **فحوصات التسليم في الريبو:** الويب (الأدوار الستة بالعربي والإنجليزي ومعاهم عرض موبايل، وC1 باسمه، والخروج بشغل معلّق والملف بيرحّل السند بنفس الجهاز، والضغطة المزدوجة بترحّل سند واحد)، والديسكتوب المستخبي (الأدوار الستة، والمفتاح في مخزن الديسكتوب، ونسخة escrow من غير نسخة PIN، ومفيش CSP error، والنسخة في `Documents/ENGAZ/backups`، والـ keychain اللي وقع بيرجع بالباسورد)، وAndroid على `emulator-5556` (الأدوار الستة، والاستيراد وبوابته، وC1، والداتابيز القديمة بتفتح، ومفيش backup، والملف القديم بيتمسح) مع cold start للـ dev client. من غير أي نافذة، ومن غير موبايل أحمد، ومن غير لمس `emulator-5554`، ومن غير باسورد على سطر أمر.
+9. **الـ CI:** run أخضر على GitHub للـ job التنين بعد متغير `ENGAZ_LINUX_RUNNER` (Task 18 Step 4)، والـ artifact بتاع الفشل مافيهوش ملفات `server.env*`.
 10. **الريبو public:** فحص الكلمات وفحص الـ IPs نضاف في كل commit، ومفيش قيمة سيرفر ولا سر.
 
 ## المؤجلات لـ M1c: اتعمل فيها إيه
@@ -7371,41 +9089,45 @@ Expected: GitHub بيشغّل الـ workflow والـ jobs التنين بيت�
 |---|---|---|
 | تثبيت `engaz_app` NOLOGIN NOBYPASSRLS واختبار إنه مابيملكش حاجة | M1a final review T4 | Task 3 |
 | اختبارات T4: تسريب الإعداد في الـ pool، وUPDATE/DELETE لشركة تانية، وDELETE/TRUNCATE على `audit_log`، و`engaz_refresh_lookup`، وقيدين A10 | M1a T4، جدول مؤجلات M1b | Task 3 |
-| دور الدخول بتاع الـ API مايملكش جداول، ودور PowerSync بـ BYPASSRLS، و`GRANT engaz_app` | M1a T4، plan review M12، تعليق `0003_rls.sql` | Task 3 (`server-roles.sql`)، Task 14 (الـ compose)، M1c-2 (النشر) |
+| دور الدخول بتاع الـ API مايملكش جداول، ودور PowerSync بـ BYPASSRLS وقراية الجداول المنشورة بس (I4)، و`GRANT engaz_app` | M1a T4، plan review M12، تعليق `0003_rls.sql`، مراجعة الخطة I4 | Task 3 (`server-roles.sql`)، Task 14 (الـ compose)، M1c-2 (النشر) |
 | `users.approval_limit >= 0`، و`withAppRole` بينضّف الشركة | M1a T4 | Task 3 |
-| المفتاح الرئيسي هو مفتاح الـ escrow كمان: خطة إعادة التغليف | M1a re-review R-M6، A16 | Task 6 (الكود)، M1c-2 (تغيير staging والإجراء لـ production) |
+| المفتاح الرئيسي هو مفتاح الـ escrow كمان: خطة إعادة التغليف، وإمتى المفتاح القديم يتشال | M1a re-review R-M6، A16، مراجعة الخطة I2 (قرار D1) | Task 6 (الكود: القايمة، والـ refresh، وتسجيل مفاتيح كل جهاز، وفحص الأجهزة)، Task 14 (`make-env.sh --rotate-master-key`، و`master-key.sh`، و`RUNBOOK.md`)، M1c-2 (تغيير staging، C17) |
 | استيراد ملف من جهاز السيرفر مابقاش يعرفه (سيرفر رجع من نسخة قديمة) | خطة M1a (برا M1a)، plan-fixes C1 | Task 7 |
-| تنضيف `refresh_sessions` (M13) والجهاز اللي خرج offline (M10) | M1a plan review M13، final review M10 | Task 5 (والجهاز مابيتلغاش أوتوماتيك، قرار C12) |
+| تنضيف `refresh_sessions` (M13) والجهاز اللي خرج offline (M10)، من غير ما رسالة المسح لجهاز مسروق تضيع | M1a plan review M13، final review M10، مراجعة الخطة C1 | Task 5 (والجهاز مابيتلغاش أوتوماتيك، قرار C12) |
+| `admin-users.ts:156` (صقل التعليق عن الـ refresh بعد إيقاف المستخدم) | re-review M1b (`progress.md:370`) | Task 5 |
 | `onProtoPoisoning` | M1a T12 | Task 4 (قرار C9) |
 | `cors origin:true`، وأكواد Fastify الداخلية، وأسرار في الـ logs | تقرير M0، M1a final review | Task 4 |
 | `isSilent()` واحد (T5-m1)، واختبار حالة جهاز من شركة تانية (T4-m2)، وصحة الأجهزة من غير شركة تانية وبالترتيب والجهاز اللي ماظهرش متأخر (T5-m3) | triage مراجعة M1b | Task 4 |
 | `nodeLinker`، وتبعيات القالب، وeslint، و`noUncheckedIndexedAccess`، و`engines` | تقرير M0 (مهمة 1، رقم 2 و6) | Tasks 1 و2 |
 | raw key ولا passphrase، و`android.allowBackup`، وkeychain الـ iOS، والملف القديم بعد المسح | تقرير M0 (مهمة 1، رقم 4)، M1a T20، R-M10 | Task 11 (C3، C14، C13) |
 | `t()` بيقع لمفتاح مش موجود (m3)، والتباين (m4، T8-m4)، وT14-m2 | مراجعة M1b النهائية | Task 9 |
-| كارت الـ 7 أيام مع شريط الحجب، والجهاز اللي اتلغى من غير مسح (طريق مسدود)، ونص تصدير تسطيبة جديدة بالإنجليزي، ولغة نص الحجب بعد تغيير اللغة | re-review M1b | Task 9 (النص بقى بيتحسب من النوع وقت العرض) |
-| اختبارات في الريبو لقرارات المسح والخروج والدخول (I2)، وإصلاحات الـ provider من غير اختبار، وT11-m6 وT11-m7، واختبارات الشاشات (T12-m6، T15-m4) | مراجعة M1b النهائية I2، triage | Task 10 (وحدة)، Task 15 (E2E) |
-| C1 باسمه، على الويب وعلى Android | M1b carry-forward، re-review | Tasks 15 و16 |
-| سكريبتات تسليم M1b في مكان ينفع للـ CI ومن غير قيم سيرفر | M1b carry-forward | Tasks 15 و16 |
+| كارت الـ 7 أيام مع شريط الحجب، والجهاز اللي اتلغى من غير مسح (طريق مسدود)، ونص تصدير تسطيبة جديدة بالإنجليزي، ولغة نص الحجب بعد تغيير اللغة | re-review M1b | Task 9 (النص بقى بيتحسب من النوع وقت العرض؛ الزرار متشال للجهاز الملغي بس، والمستخدم المتوقف معاه، قرار D3) |
+| T13-m1 (سبب فشل ملف المزامنة بيضيع)، وT15-m5 (قاعدة الفترة المقفولة في مكانين) | triage مراجعة M1b | Task 9 (`asSyncFileError`، و`isPeriodClosed`) |
+| اختبارات في الريبو لقرارات المسح والخروج والدخول (I2)، وإصلاحات الـ provider من غير اختبار، وT11-m6 | مراجعة M1b النهائية I2، triage | Task 10 (وحدة: `decideClearance` و`clearLocalData`، ومعاهم T11-m6 بـ `hasSession`)، Task 16 (E2E: الخروج بشغل معلّق، وC1) |
+| T12-m6 (الضغطة المزدوجة) وT15-m4 (اختبارات مسار الشاشة) | triage مراجعة M1b | Task 16: `sign-out-export-wipe.mjs` بيعمل double click على "ترحيل سند صرف" وبيتأكد من السيرفر إن اتعمل سند واحد؛ والترحيل من شاشة السندات (المبلغ، والترحيل، ورسالة "اترحّل") بيتعمل في E2E الويب (C1 والخروج) وAndroid (`c1-post.yaml`). فروع الفترة المقفولة والمسودة المحفوظة بتفضل على مستوى الوحدة (`post.test.ts`) |
+| C1 باسمه، على الويب وعلى Android | M1b carry-forward، re-review | Tasks 16 و17 |
+| سكريبتات تسليم M1b في مكان ينفع للـ CI ومن غير قيم سيرفر | M1b carry-forward | Tasks 16 و17 |
 | Electron بـ TypeScript، وwill-navigate، وsetWindowOpenHandler، والصلاحيات، وCSP، وrealpath، وCache-Control، وفرع الـ 500، والبورت الغلط، والمسارات اللي فيها نقطة، ورسايل الـ dialog من القاموس، وT20-m1/m2/m3 | تقرير M0 (مهمة 1 رقم 5، ومشاكل Electron)، triage M1b | Task 12 |
-| `safeStorage` (يقفل كمان تجريب الـ PIN من نسخة profile، A16)، ونسخة التصدير على الديسكتوب (m8) | المخطط 5.12، A16، مراجعة M1b m8 | Task 13 |
+| `safeStorage` (يقفل كمان تجريب الـ PIN من نسخة profile، A16)، ونسخة escrow لو الـ keychain وقع (D2)، ونسخة التصدير على الديسكتوب (m8) | المخطط 5.12، A16، مراجعة M1b m8، مراجعة الخطة I5 وm10 | Task 13، وTask 16 (E2E) |
 | تقوية الـ staging: `mem_limit` و`cpus`، وhealthchecks، والصور بالـ digest، وصورة multi-stage، و`.dockerignore` للأسرار، وaudience مختلف للسيرفر | تقرير M0 (مهمة 10 رقم 1)، خطة M1a | Task 14 (الملفات)؛ الرؤوس وnginx في M1c-2 |
-| pgBackRest وUptime Kuma | خريطة الطريق M1 مهمة 10، المخطط 11 | Task 14 (الملفات والتجربة)، M1c-2 (التشغيل) |
-| CI: test وtypecheck وconverge على Docker وSIGKILL، وتذبذب الـ Testcontainers | تقرير M0 (مهمة 10 رقم 3 و4)، triage T4 flake | Tasks 14 و17 |
+| pgBackRest وUptime Kuma | خريطة الطريق M1 مهمة 10، المخطط 11 | Task 14 (Uptime Kuma والـ compose)، Task 15 (pgBackRest، والاسترجاع من repo1 وrepo2، والتجربة)، M1c-2 (التشغيل) |
+| CI: test وtypecheck وconverge على Docker وSIGKILL، وتذبذب الـ Testcontainers | تقرير M0 (مهمة 10 رقم 3 و4)، triage T4 flake | Tasks 15 و18 |
 
 **اللي اتساب بقصد، وسببه:**
 
 | البند | رايح لـ | السبب |
 |---|---|---|
 | T4-m5: صفوف `refresh_sessions` من قبل M1b من غير سبب إلغاء | اتقبل | مفيش داتابيز فيها الصفوف دي هتتنشر: staging بيروح من M0 لـ M1c على طول و`0004` بتمسح أجهزة M0، والصفوف دي في dev بس |
+| T11-m7 (فحص تاني قبل `start()` في `afterOpen`) من غير اختبار آلي | M2 (مع تقسيم `AppProvider`) | الكود سطر واحد ومتراجع، بس هو سباق بين render ومسح جوه الـ provider: مفيش ملف صافي يتختبر من غير ما الـ provider يتقسم، وE2E مابيوصلش للتوقيت ده. M2 بيقسم الـ provider (handler التصدير في hook واحد) ويتختبر معاه |
 | ضجيج PowerSync في `streams.test.ts` | M2 | شكلي ومابيوقعش الـ CI؛ الإصلاح الصح (logger الـ client أو انتظار تحميل الـ sync config) محتاج تشغيلة تحدد مستوى الرسالة، ويتعمل مع اختبارات المزامنة اللي بتكبر في M2 |
 | T13-m5: نص عام لأي خطأ مش متوقع | M2 | التطبيق بيرمي `Error` بنص مترجم من القاموس بقصد (`state.dbNotOpen` وغيره)، فنص عام كان هيخبيه؛ الحالة الإنجليزي الوحيدة المعروفة (`NoLocalDeviceError`) اتقفلت في Task 9، وأنواع أخطاء للتطبيق مع شاشات M2 |
 | T19-m1 (تركيز قارئ الشاشة على الكارت)، وT17-m4 (اسم فلتر المشروع بالإنجليزي، WCAG 2.5.3)، وT20-m4 (اتجاه كل دور على Android) | M7 (جولة إتاحة على أجهزة حقيقية) | محتاجين قارئ شاشة على جهاز حقيقي (TalkBack وVoiceOver)؛ Maestro مالوش فحص اتجاه، والويب والديسكتوب بيفحصوا `dir` لكل دور |
 | T10-m1 وT10-m2 (مسارات نادرة في تغيير الاتجاه والـ fallback) | M2 | مفيش حالة اتشافت على جهاز؛ بيتعملوا مع أي تعديل في `_layout.tsx` |
-| اختبارات بس من غير تغيير سلوك: T1-m1، T1-m3، T2-m3، T3-m2، T4-m7، T4-m8، T5-m2، T6-m1، T7-m2، T13-m1، T13-m4، T15-m5/m6/m7، T16-m4، T16-m7، T18-m1، T18-m3 | M2 | M2 بيعيد كتابة نفس الملفات (درج السندات، والرئيسية بأرقام حقيقية، وتقسيم ملف المزامنة، وأوامر Ctrl+K، والدخول قبل المسح M4)، والاختبارات دي بتتكتب معاها. مجهود M1c في الاختبارات راح لقاعدة الشغل المحلي (I2) والـ CI |
+| اختبارات بس من غير تغيير سلوك: T1-m1، T1-m3، T2-m3، T3-m2، T4-m7، T4-m8، T5-m2، T6-m1، T7-m2، T13-m4، T15-m6/m7، T16-m4، T16-m7، T18-m1، T18-m3 | M2 | M2 بيعيد كتابة نفس الملفات (درج السندات، والرئيسية بأرقام حقيقية، وتقسيم ملف المزامنة، وأوامر Ctrl+K، والدخول قبل المسح M4)، والاختبارات دي بتتكتب معاها. مجهود M1c في الاختبارات راح لقاعدة الشغل المحلي (I2) والـ CI |
 | T14-m1 (نص خاص لفشل تسجيل الخروج) | M2 | صياغة بس |
 | تتبع الأخطاء بأداة self-hosted (المخطط 11) | M2 | قرار C15 |
 | EAS Update (المخطط 5.13) | M2 | محتاج سياسة channels وruntime version وقرار توقيع التحديثات؛ تجربة الديمو بتاخد التحديث بـ build جديد (TestFlight وAPK) |
-| باك أب المرفقات وMinIO | M2 | المرفقات أول مرة في M2 |
+| باك أب المرفقات وMinIO على السيرفر | M2 | المرفقات أول مرة في M2 (MinIO في M1c-1 للـ smoke بس، كـ repo2 محلي) |
 | T12: subtransactions فوق 64 savepoint | M2 | كان متصنّف M2 في مراجعة M1a النهائية (مع حد عدد العمليات في الرفع) |
 
 ## Self-Review
@@ -7415,19 +9137,20 @@ Expected: GitHub بيشغّل الـ workflow والـ jobs التنين بيت�
 | المطلوب | Task |
 |---|---|
 | خريطة الطريق M1 مهمة 1 (الباقي): PowerSync بالـ digest، وطريقة Electron، والتشفير على كل منصة، وتنضيف كود التجربة | 1، 2، 11، 12، 13، 14 |
-| خريطة الطريق M1 مهمة 10 (الجزء اللي في الريبو): CI، وstack السيرفر بـ pgBackRest وUptime Kuma | 14، 15، 17 |
-| شرط M1c "الـ CI أخضر" | 17 |
-| المخطط 8.4: مستخدم داتابيز بأقل صلاحيات، وrate limiting، وباك أب مشفّر | 3، 14، M1c-2 (real IP) |
+| خريطة الطريق M1 مهمة 10 (الجزء اللي في الريبو): CI، وstack السيرفر بـ pgBackRest وUptime Kuma | 14، 15، 16، 18 |
+| شرط M1c "الـ CI أخضر" | 18 |
+| المخطط 8.4: مستخدم داتابيز بأقل صلاحيات، وrate limiting، وباك أب مشفّر | 3، 14، 15، M1c-2 (real IP) |
 | المخطط 5.12: المفتاح في keychain الجهاز (safeStorage وSecureStore) | 11، 13 |
-| المخطط 10: CI فيه lint وtypecheck وtests، وE2E لـ الويب وElectron وAndroid | 2، 15، 16، 17 |
-| المخطط 11: الباك أب اليومي + WAL وتجربة الاسترجاع، والمراقبة | 14 (التشغيل الفعلي في M1c-2) |
+| المخطط 10: CI فيه lint وtypecheck وtests، وE2E لـ الويب وElectron وAndroid | 2، 16، 17، 18 |
+| المخطط 11: الباك أب اليومي + WAL وتجربة الاسترجاع (repo1 وrepo2)، والمراقبة | 14، 15 (التشغيل الفعلي في M1c-2) |
 | كل مؤجل M1c الإلزامي في الطلب | جدول المؤجلات فوق |
+| مراجعة الخطة: C1 وI1 لـ I5 وm1 لـ m17، وقرارات D1 وD2 وD3، وI9 من مراجعة M1c-2 | C1: 5؛ I1: 17؛ I2/D1: 6 و14؛ I3: 14؛ I4: 3؛ I5/D2: 13 و16؛ m16/D3: 9؛ I9: 15 |
 | قرار M1c (iPhone بحساب أحمد) | M1c-2 |
 
-**2. فحص الـ placeholders:** مفيش "TBD" ولا "similar to Task N". كل خطوة كود فيها الكود كامل أو النص القديم والجديد بالحرف. القيم اللي من بره الريبو: `.superpowers/public-scan-words.txt` (محلية)، و`DEV_SEED_PASSWORD` و`PG_USER`/`PG_DB` (من `infra/dev/.env` أو من `.env` بتاع التشغيلة)، واسم الـ runner (أحمد بيكتبه في متغير الريبو بس، Task 17 Step 4)، و`ENGAZ_EMULATOR_PORT` (الافتراضي 5556). مفيش أي قيمة سيرفر في M1c-1.
+**2. فحص الـ placeholders:** مفيش "TBD" ولا "similar to Task N". كل خطوة كود فيها الكود كامل أو النص القديم والجديد بالحرف. القيم اللي من بره الريبو: `.superpowers/public-scan-words.txt` (محلية)، و`DEV_SEED_PASSWORD` و`PG_USER`/`PG_DB` (من `infra/dev/.env` أو من `.env` بتاع التشغيلة)، واسم الـ runner (أحمد بيكتبه في متغير الريبو بس، Task 18 Step 4)، و`ENGAZ_EMULATOR_PORT` (الافتراضي 5556)، وdigest صورة MinIO (بيتقرا بأمر في Task 15 Step 3 لأن الخطة اتكتبت من غير نت، وبيتكتب مكان `__MINIO_IMAGE__`). مفيش أي قيمة سيرفر في M1c-1.
 
-**3. اتساق الأنواع والأسماء:** `server-roles.sql` (Task 3) هو اللي `smoke.sh` بيشغّله على `/engaz/server-roles.sql` (Task 14)، والدورين `engaz_api` و`engaz_powersync` هما اللي في `DATABASE_URL` و`PS_DATA_SOURCE_URI` في الـ compose، والباسوردين `ENGAZ_API_DB_PASSWORD`/`ENGAZ_POWERSYNC_DB_PASSWORD` هما اللي `make-env.sh` بيكتبهم. `errorForLog` (Task 4) بيستخدمه `maintenance.ts` (Task 5). `ApiConfig.corsOrigins` (Task 4) و`previousSyncFileKeyHex` (Task 6) في `testConfig` وفي الـ compose (`CORS_ORIGINS`، `SYNC_FILE_KEY_PREVIOUS_HEX`). `EscrowKeys` على السيرفر (`dbKeyEscrowHex`/`dbKeyEscrowPreviousHex`) هو شكل `LoginResponse` في `@engaz/data`، و`escrowKeysFrom` في التطبيق بيقرا نفس الأسامي. `KeyVault` بقى فيه `rewrapEscrow` (Task 6) و`databaseKey` (Task 11)، والـ 3 vaults (`key.native.ts`، `browserVault`، `createDesktopVault`) بيطبّقوهم. `HoldAllReason` فيه `device_unknown` (Task 7) زي `QUARANTINE_REASONS`. `SyncBlockKind` و`canPasswordLogin` (Task 9) هما اللي `SyncBlockBanner` و`ApprovalLimitsScreen` بيستخدموهم، و`AppState.syncBlockKind` بيتحط من `syncBlockKindOf`. `clearLocalData`/`decideClearance` (Task 10) هما اللي `runWipe`/`clearForWipe` بيستخدموهم، و`runWipe` لسه بيصفّر `unlockedKey` (Task 6). `desktopOptions().testKeyStore`/`documents`/`connectOrigins` (Task 12) هما اللي `main.ts` (Task 13) و`e2e/desktop/six-roles.mjs` (Task 15) بيستخدموهم، و`CHANNELS` (Task 13) بين `preload.ts` و`ipc.ts`، و`DesktopBridge` في التطبيق نفس شكل اللي الـ preload بيحطه (`version`، `keyStoreAvailable`، `hasStoredKey`، `loadKey`، `saveKey`، `clearKey`، `saveBackup`). أسامي ملفات الاستيراد `import-ok.ezsync`/`import-bad.ezsync` (Task 15) هي اللي `run.sh` بيستناها (Task 16). testIDs `voucher-amount` و`voucher-post` (Task 16) هما اللي `c1-post.yaml` بيدوس عليهم.
+**3. اتساق الأنواع والأسماء:** `server-roles.sql` (Task 3) هو اللي `smoke.sh` بيشغّله على `/engaz/server-roles.sql` (Tasks 14 و15)، والدورين `engaz_api` و`engaz_powersync` هما اللي في `DATABASE_URL` و`PS_DATA_SOURCE_URI` في الـ compose، والباسوردين `ENGAZ_API_DB_PASSWORD`/`ENGAZ_POWERSYNC_DB_PASSWORD` هما اللي `make-env.sh` بيكتبهم. `errorForLog` (Task 4) بيستخدمه `maintenance.ts` (Task 5). `ApiConfig.corsOrigins` (Task 4) و`previousSyncFileKeysHex` (Task 6) في `testConfig` وفي الـ compose (`CORS_ORIGINS`، `SYNC_FILE_KEY_PREVIOUS_HEX` قايمة مفصولة بفاصلة). `masterKeyId` (Task 6) و`key_id` في `master-key.sh` (Task 14) نفس الصيغة ونفس القيمة في اختبارين (`19179fcec722c4db`)، و`devicesNeedingKey` و`dist/master-keys.mjs devices-on` (Task 6، والـ bundle في Task 14) هو اللي `master-key.sh drop` بيشغّله في خدمة `migrate`. `touchDevice(tx, deviceId, keys?)` بيكتب `devices.file_key_id`/`escrow_key_id` (migration `0012`). `EscrowKeys` على السيرفر (`dbKeyEscrowHex`/`dbKeyEscrowPreviousHex: string[]`) هو شكل `LoginResponse` في `@engaz/data`، و`escrowKeysFrom` في التطبيق بيقرا نفس الأسامي، و`RefreshResponse.syncFileKeyHex` هو اللي `applyRefresh` بيحفظه. `KeyVault` بقى فيه `rewrapEscrow` (Task 6) و`databaseKey` (Task 11) و`resealKey` (Task 13)، والـ 3 vaults (`key.native.ts`، `browserVault`، `createDesktopVault`) بيطبّقوهم، و`keyVault` في `key.web.ts` بيوصّل لواحد منهم. `startupKey` (Task 13) هو اللي `boot` بيستخدمه، و`openKey` (Task 6) هو اللي قاعدة نسخة الـ escrow بعد الدخول بتستخدمه. `HoldAllReason` فيه `device_unknown` (Task 7) زي `QUARANTINE_REASONS`. `SyncBlockKind` و`canPasswordLogin` (Task 9) هما اللي `SyncBlockBanner` و`ApprovalLimitsScreen` بيستخدموهم، و`AppState.syncBlockKind` بيتحط من `syncBlockKindOf`. `asSyncFileError` (Task 9) بيستخدمه `copy.native.ts` و`pick.*.ts` و`backups.native.ts` و`copy.web.ts` (Task 13)، و`isPeriodClosed` (Task 9) بيستخدمه `finalizeVoucher` وشاشة السندات. `clearLocalData`/`decideClearance` (Task 10) هما اللي `runWipe`/`clearForWipe` بيستخدموهم، و`WipeSteps.hasSession` بييجي من `getSession`. `desktopOptions().testKeyStore`/`documents`/`connectOrigins` (Task 12) هما اللي `main.ts` (Task 13) و`e2e/desktop/*.mjs` (Task 16) بيستخدموهم، و`CHANNELS` (Task 13) بين `preload.ts` و`ipc.ts`، و`DesktopBridge` في التطبيق نفس شكل اللي الـ preload بيحطه (`version`، `keyStoreAvailable`، `hasStoredKey`، `loadKey`، `saveKey`، `clearKey`، `saveBackup`). `engaz.desktop.key.escrow` هو اسم نسخة escrow الديسكتوب في `key.desktop.ts` وفي `e2e/desktop/*.mjs`، و`state.keychainLost` في القاموسين وفي `keychain-lost.mjs`. أسامي ملفات الاستيراد `import-ok.ezsync`/`import-bad.ezsync` (Task 16) هي اللي `run.sh` بيستناها (Task 17). testIDs `voucher-amount` و`voucher-post` (Task 17) هما اللي `c1-post.yaml` بيدوس عليهم. `cold-start.yaml` بياخد `SCREEN` من `runFlow env`، و`MAESTRO_PASSWORD` اللي `run.sh` بيصدّره هو اللي `signin.yaml` و`c1-resume.yaml` بيقروه. السطر `node e2e/web/sign-out-export-wipe.mjs` في `smoke.sh` زي ما هو (M1c-2 بيضيف بعده).
 
-**4. أعداد الاختبارات:** domain 117 (زي ما هو). i18n 86 → 87 (Task 9). ui 12 → 15 (Task 9). db 11 → 22 (Task 3). sync 12. api 259 → 268 (Task 4) → 270 (Task 5) → 274 (Task 6) → 274 (Task 7، اختبار اتبدّل) → 277 (Task 8). data 117. desktop 17 → 33 (Task 12) → 43 (Task 13). app 89 → 92 (Task 6) → 97 (Task 9) → 107 (Task 10) → 111 (Task 11) → 113 (Task 13). admin 4 (Task 8). ops 3 (Task 14). الإجمالي 810.
+**4. أعداد الاختبارات:** domain 117 (زي ما هو). i18n 86 → 87 (Task 9). ui 12 → 15 (Task 9). db 11 → 23 (Task 3). sync 12. api 259 → 268 (Task 4) → 272 (Task 5) → 280 (Task 6) → 280 (Task 7، اختبار اتبدّل) → 283 (Task 8). data 117 → 118 (Task 6) → 119 (Task 9). desktop 17 → 33 (Task 12) → 43 (Task 13). app 89 → 92 (Task 6) → 98 (Task 9) → 109 (Task 10) → 113 (Task 11) → 121 (Task 13). admin 4 (Task 8). ops 7 (Task 14). الإجمالي 831.
 
-**5. حجم الخطة:** M1c كله كان أكبر من 22 task، فاتقسم: الخطة دي 17 task كلها في الريبو (ونقطة توقف واحدة: متغير GitHub)، وM1c-2 فيه 16 task: 6 في الريبو (أدوات النشر، وnginx، وتغليف Electron والتحديث، وEAS، وفحص سيرفر منشور) و10 كل خطوة فيهم بره الريبو نقطة توقف للمالك.
+**5. حجم الخطة:** M1c كله كان أكبر من 22 task، فاتقسم: الخطة دي 18 task كلها في الريبو (ونقطة توقف واحدة: متغير GitHub)؛ stack السيرفر اتقسم على Task 14 (الصور والـ compose و`make-env.sh`) وTask 15 (pgBackRest والاسترجاع و`smoke.sh`) عشان كل task يتراجع لوحده (مراجعة الخطة m15). M1c-2 فيه 16 task: 6 في الريبو (أدوات النشر، وnginx، وتغليف Electron والتحديث، وEAS، وفحص سيرفر منشور) و10 كل خطوة فيهم بره الريبو نقطة توقف للمالك.
