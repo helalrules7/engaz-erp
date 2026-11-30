@@ -1,29 +1,10 @@
-import { ApiError, PendingWorkError } from '@engaz/data';
 import { Banner, Clay, Field } from '@engaz/ui';
 import { useRef, useState } from 'react';
-import { LocalWorkKeptError, errorText, retryAfterText, useApp } from '../app-state';
+import { useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
-import { t } from '../i18n/runtime';
+import { loginErrorText } from '../state/messages';
 import { createSingleFlight } from '../state/single-flight';
 import { GateLayout } from './GateLayout';
-
-function loginErrorText(cause: unknown): string {
-  if (cause instanceof LocalWorkKeptError) {
-    return cause.pending === null ? t('login.lockedKept') : t('login.pendingKept', { count: cause.pending });
-  }
-  if (cause instanceof PendingWorkError) return errorText(cause);
-  if (cause instanceof ApiError) {
-    if (cause.code === 'invalid_credentials') return t('login.invalid');
-    if (cause.code === 'too_many_attempts') return t('login.tooMany', { retry: retryAfterText(cause) });
-    if (cause.status === 429 || cause.status === 503) return errorText(cause);
-    if (cause.code === 'device_revoked') return t('login.revoked');
-    if (cause.code === 'user_disabled') return t('login.disabled');
-    return t('login.refused', { code: cause.code });
-  }
-  // fetch throws a TypeError when there is no network; any other Error carries its own message.
-  if (cause instanceof Error && !(cause instanceof TypeError)) return cause.message;
-  return t('login.offline');
-}
 
 export function LoginScreen({ message }: { message?: string }) {
   const { t: tr } = useI18n();
