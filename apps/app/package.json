@@ -60,7 +60,7 @@
   },
   "scripts": {
     "start": "expo start",
-    "start:device": "adb reverse tcp:3000 tcp:3000 && adb reverse tcp:8080 tcp:8080 && adb reverse tcp:8081 tcp:8081 && EXPO_PUBLIC_DEV_HOST=localhost expo start",
+    "start:device": "test -n \"$ANDROID_SERIAL\" || { echo 'Set ANDROID_SERIAL to the target device (see adb devices); start:device never picks a device by itself.' >&2; exit 1; }; for port in 3000 8080 8081; do adb -s \"$ANDROID_SERIAL\" reverse tcp:$port tcp:$port || exit 1; done; EXPO_PUBLIC_DEV_HOST=localhost expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "pnpm run web:assets && expo start --web",
