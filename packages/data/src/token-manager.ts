@@ -16,8 +16,8 @@ interface LockManagerLike {
 }
 
 /**
- * One refresh at a time inside one process. Native passes it to the pre-PIN wipe check and to every token manager
- * (review I3), so neither sends a refresh token the other just rotated.
+ * One refresh at a time inside one process. Not used by the app since M1b: the pre-PIN wipe check no longer refreshes
+ * (review R2), and only one token manager is live per session. Kept for the day a second refresher joins a process.
  */
 export function createSerialLock(): RefreshLock {
   let tail: Promise<unknown> = Promise.resolve();
