@@ -5,6 +5,7 @@ export * from './crud';
 export * from './device';
 export * from './export';
 export * from './queries';
+export * from './remote-wipe';
 export * from './session';
 export * from './token-manager';
 export * from './vouchers';

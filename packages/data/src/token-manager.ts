@@ -15,6 +15,21 @@ interface LockManagerLike {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
 }
 
+/**
+ * One refresh at a time inside one process. Native passes it to the pre-PIN wipe check and to every token manager
+ * (review I3), so neither sends a refresh token the other just rotated.
+ */
+export function createSerialLock(): RefreshLock {
+  let tail: Promise<unknown> = Promise.resolve();
+  return {
+    run<T>(fn: () => Promise<T>): Promise<T> {
+      const next = tail.then(fn);
+      tail = next.catch(() => undefined);
+      return next;
+    },
+  };
+}
+
 /** navigator.locks on the web (several tabs share one database); none on native, where one process owns the database. */
 function webRefreshLock(): RefreshLock | null {
   const locks = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks;

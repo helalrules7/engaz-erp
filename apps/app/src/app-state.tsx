@@ -4,8 +4,10 @@ import {
   EngazConnector,
   PendingWorkError,
   buildSyncFile,
+  checkRemoteWipe,
   completeLogin,
   createApiClient,
+  createSerialLock,
   createTokenManager,
   getLocalDevice,
   getLocalPrincipal,
@@ -40,6 +42,12 @@ export type Phase =
   | { name: 'error'; message: string };
 
 export const api = createApiClient(API_URL);
+
+/**
+ * Native: the pre-PIN wipe check (review I3) and each session's token manager refresh one at a time, so neither sends a
+ * refresh token the other just rotated. The web keeps navigator.locks across its tabs.
+ */
+const refreshLock = Platform.OS === 'web' ? undefined : createSerialLock();
 
 /** Login stopped because this installation still holds work that never reached the server (local-work rule, C1). */
 export class LocalWorkKeptError extends Error {
@@ -269,6 +277,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     if (!pinChecked) {
       setPhase({ name: 'locked', message });
+      // Review I3, native only: the web key sits behind the PIN, so a web wipe waits for the next password login.
+      if (!keyVault.pinUnlocksKey) wipeIfRemotelyRevoked(opened);
       return;
     }
     if (normalizeApiUrl(session.apiUrl) !== normalizeApiUrl(API_URL)) {
@@ -285,6 +295,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
     await start(opened);
+  }
+
+  /**
+   * Review I3: a stolen phone wipes even if nobody unlocks it. Runs beside the PIN screen and never holds it up; only the
+   * owner's revoke + wipe acts here (the A6 wipe, whenever the answer comes). Anything else waits for start() after unlock.
+   */
+  function wipeIfRemotelyRevoked(opened: AbstractPowerSyncDatabase): void {
+    checkRemoteWipe({ db: opened, api, apiUrl: API_URL, ...(refreshLock ? { lock: refreshLock } : {}) })
+      .then(async (revoked) => {
+        // Only the database that was asked about: a wipe and a new login may have replaced it meanwhile.
+        if (revoked && dbRef.current === opened) await wipe('الجهاز اتلغى من الإدارة واتمسح', { discardPending: true });
+      })
+      .catch((cause: unknown) => setPhase({ name: 'error', message: errorText(cause) }));
   }
 
   /**
@@ -334,6 +357,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const manager = createTokenManager({
       db: opened,
       api,
+      ...(refreshLock ? { lock: refreshLock } : {}),
       onAuthFailure: (failure) => {
         // Idempotent: one reaction per session, none from a session a later login or wipe replaced.
         if (reported || current !== generation.current) return;
