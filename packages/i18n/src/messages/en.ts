@@ -349,4 +349,13 @@ export const en: Record<MessageKey, string> = {
   'lamp.refusedDetail': 'The server refused the last upload and will not accept it by itself. Export a sync file and send it to the accountant.',
   'lamp.lastSync': 'Last sync {time}',
   'lamp.neverSynced': 'Not synced yet',
+  // command palette (M1b Task 18)
+  'command.newVoucher': 'New payment voucher',
+  'command.export': 'Export a sync file',
+  'command.language': 'Switch language (English or Arabic)',
+  'command.theme': 'Change appearance (device, light, dark)',
+  'command.signOut': 'Sign out',
+  'command.project': 'Project: {name}',
+  'command.projectWord': 'project',
+  'command.none': 'No command by that name',
 };

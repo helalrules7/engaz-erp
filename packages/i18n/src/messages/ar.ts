@@ -351,6 +351,15 @@ export const ar = {
   'lamp.refusedDetail': 'السيرفر رفض آخر رفع ومش هيقبله لوحده. صدّر ملف مزامنة وابعته للمحاسب.',
   'lamp.lastSync': 'آخر مزامنة {time}',
   'lamp.neverSynced': 'لسه مااتزامنش',
+  // command palette (M1b Task 18)
+  'command.newVoucher': 'سند صرف جديد',
+  'command.export': 'تصدير ملف مزامنة',
+  'command.language': 'English / العربية',
+  'command.theme': 'تغيير الشكل (زي الجهاز، فاتح، غامق)',
+  'command.signOut': 'تسجيل خروج',
+  'command.project': 'المشروع: {name}',
+  'command.projectWord': 'مشروع',
+  'command.none': 'مفيش أمر بالاسم ده',
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof ar;

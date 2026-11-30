@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { createSingleFlight } from '../state/single-flight';
 import { useWhoAmI } from '../who-am-i';
 import { BottomTabs } from './BottomTabs';
+import { PaletteHost } from './CommandPalette';
 import { MobileHeader } from './MobileHeader';
 import { ShellProvider } from './ShellContext';
 import { Sidebar } from './Sidebar';
@@ -52,6 +53,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // open screen is not remounted and keeps what was typed in it.
   return (
     <ShellProvider who={who}>
+      <PaletteHost />
       <View style={frame}>
         {desktop ? <Sidebar /> : null}
         <View style={{ flex: 1, minWidth: 0, gap: desktop ? 12 : 0 }}>
