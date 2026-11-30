@@ -20,7 +20,9 @@ export function buildApp(deps: { db: Db; cfg: ApiConfig; logger?: boolean }): Fa
   // Fastify parses text/plain by default; this API only speaks JSON, so answer 415.
   app.removeContentTypeParser('text/plain');
   // @fastify/cors allows only GET, HEAD and POST by default; the admin routes also use PUT and PATCH from the web app.
-  void app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH'] });
+  // Retry-After is not a CORS-safelisted header: without exposing it, the browser hides it and the web app cannot say
+  // when to try again after a 429 or 503.
+  void app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH'], exposedHeaders: ['retry-after'] });
   void app.register(rateLimit, { global: false, errorResponseBuilder: () => new HttpError(429, 'rate_limited') });
   app.setErrorHandler((error, request, reply) => {
     // 55P03 lock_not_available: ingest lock_timeout hit, transient; the device retries.

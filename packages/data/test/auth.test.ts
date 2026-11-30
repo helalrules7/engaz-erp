@@ -495,4 +495,27 @@ describe('wipeLocalData', () => {
     expect((await db.getUploadQueueStats()).count).toBe(1);
     expect(await getLocalDevice(db)).not.toBeNull();
   });
+
+  it('with expectedPending discards only the exported ops: an op written after the export refuses the wipe, under the write lock', async () => {
+    db = await openRegisteredDb();
+    await createDraftVoucher(db, voucherInput);
+    const exported = (await db.getUploadQueueStats()).count;
+    const periodId = newId();
+    writeDuringDisconnect(db, periodId);
+    const refused = await wipeLocalData(db, { discardPending: true, expectedPending: exported }).catch((caught: unknown) => caught);
+    expect(refused).toBeInstanceOf(PendingWorkError);
+    expect((refused as PendingWorkError).pending).toBe(exported + 1);
+    expect((await db.getUploadQueueStats()).count).toBe(exported + 1);
+    expect(await db.getOptional('SELECT id FROM periods WHERE id = ?', [periodId])).not.toBeNull();
+    expect(await getLocalDevice(db)).not.toBeNull();
+  });
+
+  it('with expectedPending still wipes when the queue holds exactly the exported ops', async () => {
+    db = await openRegisteredDb();
+    await createDraftVoucher(db, voucherInput);
+    const exported = (await db.getUploadQueueStats()).count;
+    await wipeLocalData(db, { discardPending: true, expectedPending: exported });
+    expect((await db.getUploadQueueStats()).count).toBe(0);
+    expect(await getLocalDevice(db)).toBeNull();
+  });
 });

@@ -57,8 +57,10 @@ export const keyVault: KeyVault = {
   createKey: async () => toHex(globalThis.crypto.getRandomValues(new Uint8Array(32))),
   async protectWithPin(key, pin, escrow) {
     if (!escrow) throw new Error('The web key needs the escrow key from a password login');
-    write(WRAPPED, await wrapDbKey(key, pin, PIN_KDF));
+    // The escrow copy first, so a PIN copy never exists without it: a tab closed in between leaves only the escrow
+    // copy, and boot then asks for the password login that reopens the same database (C2).
     write(ESCROW, wrapDbKeyWithEscrow(key, escrow.keyHex, escrow.deviceId));
+    write(WRAPPED, await wrapDbKey(key, pin, PIN_KDF));
   },
   async unlockWithPin(pin) {
     const wrapped = read<WrappedDbKey>(WRAPPED);

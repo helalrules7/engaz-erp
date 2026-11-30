@@ -71,6 +71,16 @@ describe('admin guard', () => {
       expect(String(response.headers['access-control-allow-methods']).split(',').map((name) => name.trim()), `${method} ${url}`).toContain(method);
     }
   });
+
+  it('lets the web app read Retry-After: CORS exposes it, so a 429 or 503 can say when to try again (Task 20)', async () => {
+    const response = await env.app.inject({
+      method: 'GET',
+      url: '/api/admin/approval-limits',
+      headers: { origin: 'http://localhost:8081', authorization: `Bearer ${owner.token}` },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(String(response.headers['access-control-expose-headers']).toLowerCase().split(',').map((name) => name.trim())).toContain('retry-after');
+  });
 });
 
 describe('users', () => {

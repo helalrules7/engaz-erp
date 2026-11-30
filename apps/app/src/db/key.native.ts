@@ -56,8 +56,10 @@ export const keyVault: KeyVault = {
   hasEscrowCopy: () => false,
   async destroy() {
     keyPromise = undefined;
-    await SecureStore.deleteItemAsync(KEY_NAME);
+    // The new file name first: a kill between the two steps then leaves the old key with a new, empty file. The other
+    // order would leave the old file with no key, and the next start would try a new key on it (the error screen).
     await SecureStore.setItemAsync(DB_NAME, `engaz-${Date.now().toString(36)}.db`);
+    await SecureStore.deleteItemAsync(KEY_NAME);
   },
   async dbFilename() {
     return (await SecureStore.getItemAsync(DB_NAME)) ?? 'engaz.db';

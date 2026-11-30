@@ -21,17 +21,20 @@ import {
   type TokenManager,
 } from '@engaz/data';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Platform, Share } from 'react-native';
+import { Platform, Share } from 'react-native';
+import { ask } from './ask';
 import { API_URL, DEVICE_KIND, POWERSYNC_URL } from './config';
 import { keyVault } from './db/key';
 import { openDb } from './db/open';
+import { keepSyncFileCopy } from './sync-file-copy';
 
 export type Phase =
   | { name: 'booting' }
   | { name: 'login'; message?: string }
   | { name: 'pin-setup' }
   | { name: 'locked'; message?: string }
-  | { name: 'limits-setup' }
+  /** message: why the server could not say whether the limits are set (busy, offline); the screen offers a retry. */
+  | { name: 'limits-setup'; message?: string }
   | { name: 'ready' }
   | { name: 'blocked'; message: string }
   | { name: 'error'; message: string };
@@ -61,9 +64,11 @@ interface AppState {
   unlock(pin: string): Promise<void>;
   /** A10: leaves the owner's mandatory first-run screen once the server saved the limits. */
   approvalLimitsSaved(): void;
+  /** A10: asks the server again whether the limits are set, after it was busy or unreachable. */
+  checkApprovalLimits(): Promise<void>;
   /** To the password screen to resume sync; the database stays open. */
   reauthenticate(): void;
-  /** Back from the password screen to local work, with sync still paused. */
+  /** Back from the password screen to local work, with sync still paused; an owner without limits goes back to A10. */
   resume(): void;
   /** Writes the pending ops to a sync file (spec 5.11) and returns how many there were. */
   exportPendingWork(): Promise<number>;
@@ -90,69 +95,87 @@ export function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-function ask(title: string, message: string, confirmLabel: string): Promise<boolean> {
-  if (Platform.OS === 'web') return Promise.resolve(globalThis.confirm(`${title}\n\n${message}`));
-  return new Promise((resolve) => {
-    Alert.alert(
-      title,
-      message,
-      [
-        { text: 'إلغاء', style: 'cancel', onPress: () => resolve(false) },
-        { text: confirmLabel, style: 'destructive', onPress: () => resolve(true) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    );
-  });
+/** Sorts by time and names the device; ':' and '.' are left out of the timestamp for file systems and share targets. */
+function syncFileName(deviceCode: string, at: Date): string {
+  return `engaz-sync-${deviceCode}-${at.toISOString().replace(/[:.]/g, '-')}.ezsync`;
 }
 
-/** Spec 5.11: the pending ops as one encrypted `.ezsync` file: a download on the web, the share sheet on the phone. */
+/**
+ * Spec 5.11: the pending ops as one encrypted `.ezsync` file. First a copy that survives the wipe (native: the app
+ * documents directory; web: the browser download), then the share sheet on the phone. Returns how many ops it holds.
+ */
 async function saveSyncFile(opened: AbstractPowerSyncDatabase): Promise<number> {
+  const now = new Date();
   const pending = (await opened.getUploadQueueStats()).count;
-  const file = await buildSyncFile(opened);
-  const name = `engaz-${new Date().toISOString().slice(0, 10)}.ezsync`;
-  if (Platform.OS === 'web') {
-    const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    return pending;
-  }
+  const file = await buildSyncFile(opened, now);
+  const name = syncFileName((await getLocalDevice(opened))?.deviceCode ?? 'device', now);
+  await keepSyncFileCopy(name, file);
+  if (Platform.OS === 'web') return pending;
   // M1a: the system share sheet (WhatsApp, e-mail, Files). A file picker comes with the real screens in M1b.
+  // Android reports sharedAction as soon as the chooser opens, so this proves nothing; the copy above is the safety net.
   const result = await Share.share({ title: name, message: file });
-  if (result.action !== Share.sharedAction) throw new Error('ملف المزامنة ماتبعتش');
+  if (result.action !== Share.sharedAction) throw new Error('ملف المزامنة ماتبعتش. فيه نسخة منه محفوظة على الجهاز');
   return pending;
 }
 
-/** How a cleared wipe may treat the upload queue. */
+/** How a cleared wipe may treat the upload queue (the options of wipeLocalData). */
 interface WipeClearance {
   discardPending: boolean;
+  /** After an export: the ops in that file. The wipe refuses any other count, under its write lock. */
+  expectedPending?: number;
+}
+
+/**
+ * Whether a running wipe already does what `next` asks. A wipe that keeps pending work does not cover one allowed to
+ * discard it; one that may discard only the exported ops does not cover one that may discard everything (A6).
+ */
+function covers(running: WipeClearance, next: WipeClearance): boolean {
+  if (!next.discardPending) return true;
+  return running.discardPending && (running.expectedPending === undefined || running.expectedPending === next.expectedPending);
+}
+
+/** null: the database is locked (web PIN lockout) or unreadable (the error screen), so nobody can count what is inside. */
+async function countPending(opened: AbstractPowerSyncDatabase | null): Promise<number | null> {
+  if (!opened) return null;
+  return opened.getUploadQueueStats().then(
+    (stats) => stats.count,
+    () => null,
+  );
 }
 
 /**
  * The binding rule "local work is never lost": every wipe except the owner's revoke + wipe (A6) comes through here.
  * Nothing pending: go ahead, but the wipe still refuses an op written after this count (PendingWorkError). Work
- * pending: export a sync file first, then a second, explicit yes; only then may the wipe discard the queue. A locked
- * web database (nothing can be counted): only an explicit choice after a warning that unuploaded work will be lost.
- * null: keep everything.
+ * pending: export a sync file first (a copy stays on the device), then a second, explicit yes; then count again, and
+ * only the exported ops may be discarded. A locked or unreadable database (nothing can be counted): only an explicit
+ * choice after a warning that unuploaded work will be lost. null: keep everything.
  */
 async function clearForWipe(opened: AbstractPowerSyncDatabase | null, why: string): Promise<WipeClearance | null> {
-  if (!opened) {
+  const pending = await countPending(opened);
+  if (!opened || pending === null) {
     const confirmed = await ask(
       'البيانات مقفولة',
-      `${why}\nالبيانات اللي على المتصفح ده مقفولة، ومش هينفع نعرف فيها شغل ماترفعش ولا لأ. لو مسحتها، أي شغل ماترفعش هيضيع نهائي.`,
+      `${why}\nالبيانات اللي على الجهاز ده مقفولة، ومش هينفع نعرف فيها شغل ماترفعش ولا لأ. لو مسحتها، أي شغل ماترفعش هيضيع نهائي.`,
       'امسح نهائي',
     );
     return confirmed ? { discardPending: false } : null;
   }
-  const pending = (await opened.getUploadQueueStats()).count;
   if (pending === 0) return { discardPending: false };
   const exportFirst = await ask('فيه شغل ماترفعش', `${why}\nعلى الجهاز ده ${pending} عملية لسه ماوصلتش للسيرفر. لازم تصدّرها في ملف مزامنة الأول.`, 'تصدير ملف المزامنة');
   if (!exportFirst) return null;
-  await saveSyncFile(opened);
-  const confirmed = await ask('اتصدّر الملف', `اتصدّر ملف فيه ${pending} عملية. ابعته للمحاسب يستورده. تمسح بيانات الجهاز دلوقتي؟`, 'امسح');
-  return confirmed ? { discardPending: true } : null;
+  const exported = await saveSyncFile(opened);
+  const confirmed = await ask(`اتصدّر ملف فيه ${exported} عملية`, 'الملف اتبعت فعلاً للمحاسب؟ (فيه نسخة محفوظة على الجهاز)', 'اتبعت، امسح');
+  if (!confirmed) return null;
+  const now = (await opened.getUploadQueueStats()).count;
+  if (now !== exported) {
+    throw new Error(`عدد العمليات اللي ماترفعتش اتغير من ساعة التصدير (الملف فيه ${exported}، ودلوقتي ${now}). صدّر ملف مزامنة تاني.`);
+  }
+  return { discardPending: true, expectedPending: exported };
+}
+
+/** What the limits screen says when the server could not answer whether the limits are set. */
+function limitsCheckText(cause: unknown): string {
+  return `ماقدرناش نتأكد من الحدود: ${cause instanceof ApiError ? errorText(cause) : 'مفيش اتصال بالسيرفر'}`;
 }
 
 const KEPT = 'شغلك المحلي محفوظ على الجهاز.';
@@ -184,8 +207,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const connectorRef = useRef<EngazConnector | null>(null);
   /** Bumped by every start and wipe, so a token manager of a replaced session can no longer act. */
   const generation = useRef(0);
-  /** A wipe in progress: a second auth failure waits for it instead of wiping twice. */
-  const wiping = useRef<Promise<void> | null>(null);
+  /** The wipe in progress: a later call joins it, unless it needs more than this one may do (see wipe). */
+  const wiping = useRef<{ done: Promise<void>; clearance: WipeClearance } | null>(null);
+  /** A10: the server said this owner's limits are not set. Nothing reaches the home screen until they are saved. */
+  const limitsRequired = useRef(false);
   /** Native A5: the PIN locked out, so the password login asks for a new PIN instead of keeping the forgotten one. */
   const pinLockedOut = useRef(false);
   const booted = useRef(false);
@@ -249,7 +274,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (normalizeApiUrl(session.apiUrl) !== normalizeApiUrl(API_URL)) {
       const pending = (await opened.getUploadQueueStats()).count;
       if (pending === 0) {
-        await wipe('السيرفر اتغير، سجّل دخول تاني', false);
+        await wipe('السيرفر اتغير، سجّل دخول تاني', { discardPending: false });
         return;
       }
       // Review I7: a server change never wipes pending work; the data belongs to the old server.
@@ -262,20 +287,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await start(opened);
   }
 
-  /** A10: the owner sets the role limits before any other screen, once per company. */
-  async function needsApprovalLimits(opened: AbstractPowerSyncDatabase, manager: TokenManager): Promise<boolean> {
+  /**
+   * A10: the owner sets the role limits before any other screen, once per company. error: the server gave no answer;
+   * with required false that was an auth refusal, so the limits are still unknown.
+   */
+  async function needsApprovalLimits(opened: AbstractPowerSyncDatabase, manager: TokenManager): Promise<{ required: boolean; error?: string }> {
     const principal = await getLocalPrincipal(opened);
-    if (principal.role !== 'owner') return false;
+    if (principal.role !== 'owner') return { required: false };
     const local = await opened.getOptional<{ set_at: string | null }>('SELECT approval_limits_set_at AS set_at FROM companies WHERE id = ?', [principal.companyId]);
-    if (local?.set_at) return false;
+    if (local?.set_at) return { required: false };
     try {
-      return !(await api.getApprovalLimits(await manager.getAccessToken())).configured;
+      return { required: !(await api.getApprovalLimits(await manager.getAccessToken())).configured };
     } catch (cause) {
-      // An auth refusal (expired session, revoked device) is not "offline": go to the home screen with the sync banner,
-      // and the screen comes back after the password login runs start() again (review R-M3).
-      // Offline before the company row arrived: still ask. Saving waits for the network.
-      return !(cause instanceof ApiError);
+      // Only an auth refusal (401/403: expired session, revoked device) leaves for the home screen with the sync banner;
+      // the screen comes back after the password login runs start() again (review R-M3). Anything else (offline, 5xx,
+      // 503 busy, 429) keeps the owner on the limits screen with the error and a retry.
+      return { required: !(cause instanceof ApiError && (cause.status === 401 || cause.status === 403)), error: limitsCheckText(cause) };
     }
+  }
+
+  /** After start or a retry: the limits screen while the limits are (or were found) missing, otherwise home. */
+  async function enterWork(opened: AbstractPowerSyncDatabase, manager: TokenManager): Promise<void> {
+    const check = await needsApprovalLimits(opened, manager);
+    if (check.required) limitsRequired.current = true;
+    else if (check.error === undefined) limitsRequired.current = false; // set, or not the owner; an auth refusal keeps what we knew
+    setPhase(limitsRequired.current ? { name: 'limits-setup', message: check.error } : { name: 'ready' });
+  }
+
+  /** Back to local work (resume, a login refused with a working PIN): never past the A10 screen while the limits are missing. */
+  function backToWork(): void {
+    setPhase(limitsRequired.current ? { name: 'limits-setup' } : { name: 'ready' });
+  }
+
+  async function checkApprovalLimits(): Promise<void> {
+    const opened = dbRef.current;
+    if (!opened || !tokens) {
+      setPhase({ name: 'limits-setup', message: 'المزامنة واقفة؛ سجّل دخول بالباسورد' });
+      return;
+    }
+    await enterWork(opened, tokens);
   }
 
   async function start(opened: AbstractPowerSyncDatabase, initial?: { accessToken: string; accessExpiresAt: string }): Promise<void> {
@@ -306,14 +356,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     connectorRef.current = connector;
     // Keeps retrying in the background while offline; never blocks the UI.
     opened.connect(connector).catch(() => undefined);
-    setPhase((await needsApprovalLimits(opened, manager)) ? { name: 'limits-setup' } : { name: 'ready' });
+    await enterWork(opened, manager);
   }
 
   async function handleFailure(failure: AuthFailure): Promise<void> {
     if (failure.kind === 'device_revoked' && failure.wipe) {
       // A6: the owner's revoke + wipe is the one wipe that never asks, and the only one allowed to drop pending work
       // without an export: a stolen device must not keep the data.
-      await wipe('الجهاز اتلغى من الإدارة واتمسح', true);
+      await wipe('الجهاز اتلغى من الإدارة واتمسح', { discardPending: true });
       return;
     }
     // Local work is never lost (expired session, revoked without wipe, disabled user, unknown device): data and upload
@@ -325,19 +375,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await dbRef.current?.disconnect();
   }
 
-  /** discardPending: only after an export and an explicit yes (clearForWipe), or for the owner's revoke + wipe (A6). */
-  function wipe(message: string, discardPending: boolean): Promise<void> {
-    wiping.current ??= runWipe(message, discardPending).finally(() => {
-      wiping.current = null;
-    });
-    return wiping.current;
+  /**
+   * Single-flight. discardPending: only after an export and an explicit yes (clearForWipe), or for the owner's revoke +
+   * wipe (A6). A later call joins the running wipe unless it may discard more: a running wipe that keeps pending work
+   * (or only the exported ops) may still refuse, so the A6 revoke + wipe runs again after it instead of being dropped.
+   */
+  function wipe(message: string, clearance: WipeClearance): Promise<void> {
+    const running = wiping.current;
+    if (running && covers(running.clearance, clearance)) return running.done;
+    const done = (running ? running.done.catch(() => undefined) : Promise.resolve()).then(() => runWipe(message, clearance));
+    const entry = { done, clearance };
+    wiping.current = entry;
+    done
+      .finally(() => {
+        if (wiping.current === entry) wiping.current = null;
+      })
+      .catch(() => undefined);
+    return done;
   }
 
-  async function runWipe(message: string, discardPending: boolean): Promise<void> {
+  async function runWipe(message: string, clearance: WipeClearance): Promise<void> {
     const current = dbRef.current;
     if (current) {
       try {
-        await wipeLocalData(current, { discardPending });
+        await wipeLocalData(current, clearance);
       } catch (cause) {
         if (cause instanceof PendingWorkError) {
           // Local work is never lost: the wipe stops and the key stays. A late refusal leaves sync disconnected, so
@@ -360,6 +421,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pendingKey.current = null;
     lastLogin.current = null;
     pinLockedOut.current = false;
+    limitsRequired.current = false;
     await keyVault.destroy();
     await boot(message);
   }
@@ -376,7 +438,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       if (error.code === 'device_revoked' && error.body.wipe === true) {
-        await wipe('الجهاز اتلغى من الإدارة واتمسح', true);
+        await wipe('الجهاز اتلغى من الإدارة واتمسح', { discardPending: true });
         return;
       }
       if (error.code === 'device_revoked' || error.code === 'user_disabled') {
@@ -389,7 +451,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (wasOpen && hasLocalPin) {
           // R-M8: the local PIN still works, so go back to the home screen with the banner; export and wipe live there.
           setSyncBlock(syncBlockText(error.code === 'device_revoked' ? { kind: 'device_revoked', wipe: false } : { kind: 'signed_out', reason: 'user_disabled' }));
-          setPhase({ name: 'ready' });
+          backToWork();
           return;
         }
         setPhase({
@@ -405,8 +467,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // C1 + A7: this installation holds another user's device (or one the server lost). The user-switch guard runs
         // here, before completeLogin could overwrite that device: count, export, then a second yes.
         const clearance = await clearForWipe(opened, 'الجهاز ده عليه بيانات جهاز مش بتاعك.');
-        if (!clearance) throw new LocalWorkKeptError(opened ? (await opened.getUploadQueueStats()).count : null);
-        await wipe('اتمسحت بيانات الجهاز القديمة', clearance.discardPending);
+        if (!clearance) throw new LocalWorkKeptError(await countPending(opened));
+        await wipe('اتمسحت بيانات الجهاز القديمة', clearance);
         return login(identifier, password);
       }
       throw error;
@@ -494,7 +556,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!clearance) return;
     const [device, session] = await Promise.all([getLocalDevice(opened), getSession(opened)]);
     // Wipe first: an op written meanwhile refuses the wipe, and the device must stay signed in to upload it.
-    await wipe('اتسجّل الخروج', clearance.discardPending);
+    await wipe('اتسجّل الخروج', clearance);
     // Retires the device on the server (A7). Best effort: the local data and key are already gone.
     if (device && session) api.logout(session.refreshToken, device.deviceId).catch(() => undefined);
   }
@@ -502,7 +564,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function wipeDevice(): Promise<void> {
     const clearance = await clearForWipe(dbRef.current, 'مسح بيانات الجهاز.');
     if (!clearance) return;
-    await wipe('اتمسحت بيانات الجهاز', clearance.discardPending);
+    await wipe('اتمسحت بيانات الجهاز', clearance);
   }
 
   useEffect(() => {
@@ -520,9 +582,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     login,
     setupPin,
     unlock,
-    approvalLimitsSaved: () => setPhase({ name: 'ready' }),
+    approvalLimitsSaved: () => {
+      limitsRequired.current = false;
+      setPhase({ name: 'ready' });
+    },
+    checkApprovalLimits,
     reauthenticate: () => setPhase({ name: 'login', message: syncBlock ?? undefined }),
-    resume: () => setPhase({ name: 'ready' }),
+    resume: backToWork,
     exportPendingWork,
     signOut,
     wipe: wipeDevice,

@@ -6,7 +6,7 @@ import { LocalWorkKeptError, errorText, retryAfterText, useApp } from '../app-st
 function loginErrorText(cause: unknown): string {
   if (cause instanceof LocalWorkKeptError) {
     return cause.pending === null
-      ? 'البيانات المقفولة على المتصفح ده لسه موجودة. صاحبها يدخل بالباسورد ويصدّر شغله، أو امسحها لو متأكد'
+      ? 'البيانات المقفولة على الجهاز ده لسه موجودة. صاحبها يدخل بالباسورد ويصدّر شغله، أو امسحها لو متأكد'
       : `على الجهاز ده ${cause.pending} عملية ماوصلتش للسيرفر. لازم تتصدّر في ملف مزامنة قبل أي دخول جديد`;
   }
   if (cause instanceof PendingWorkError) return errorText(cause);
