@@ -1,13 +1,13 @@
 import { PowerSyncContext } from '@powersync/react';
-import { Stack } from 'expo-router';
+import { Slot } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 import { useApp } from './app-state';
-import { t } from './i18n/runtime';
 import { ApprovalLimitsScreen } from './screens/ApprovalLimitsScreen';
 import { BlockedScreen } from './screens/BlockedScreen';
 import { ErrorScreen } from './screens/ErrorScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { PinScreen } from './screens/PinScreen';
+import { AppShell } from './shell/AppShell';
 
 /** One screen per phase of the app state; 'ready' opens the signed-in app. */
 export function Gate() {
@@ -34,8 +34,9 @@ export function Gate() {
     case 'ready':
       return db ? (
         <PowerSyncContext.Provider value={db}>
-          {/* iOS 26+ (Liquid Glass) defaults to a transparent header over the content; keep the content below it. */}
-          <Stack screenOptions={{ title: t('app.name'), headerTransparent: false }} />
+          <AppShell>
+            <Slot />
+          </AppShell>
         </PowerSyncContext.Provider>
       ) : null;
   }

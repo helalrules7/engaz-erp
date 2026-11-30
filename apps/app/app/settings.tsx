@@ -91,9 +91,6 @@ export default function SettingsScreen() {
 
   return (
     <Column gap={12} style={{ padding: 4 }}>
-      <AppText variant="title" accessibilityRole="header">
-        {t('settings.title')}
-      </AppText>
       {message ? <Banner tone={message.tone} message={message.text} /> : null}
 
       <Solid style={{ gap: 10 }}>

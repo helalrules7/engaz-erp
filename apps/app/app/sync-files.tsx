@@ -88,9 +88,6 @@ export default function SyncFilesScreen() {
 
   return (
     <Column gap={12} style={{ padding: 4 }}>
-      <AppText variant="title" accessibilityRole="header">
-        {t('syncFiles.title')}
-      </AppText>
       {message && message.text ? <Banner tone={message.tone} message={message.text} /> : null}
 
       <Solid style={{ gap: 10 }}>

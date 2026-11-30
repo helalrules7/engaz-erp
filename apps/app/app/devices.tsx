@@ -71,9 +71,6 @@ export default function DevicesScreen() {
 
   return (
     <Column gap={12} style={{ padding: 4 }}>
-      <AppText variant="title" accessibilityRole="header">
-        {t('devices.title')}
-      </AppText>
       {message ? <Banner tone="warn" message={message} /> : null}
       {devices.map((device) => {
         const thisDevice = device.id === principal.deviceId;

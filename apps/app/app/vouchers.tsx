@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../src/app-state';
 import { useI18n } from '../src/i18n/I18nProvider';
 import { t as tr } from '../src/i18n/runtime';
+import { useShell } from '../src/shell/ShellContext';
 import { createSingleFlight } from '../src/state/single-flight';
 import { denialKey } from '../src/vouchers/denial';
 import { postVoucher, type PendingDraft, type PostDeps } from '../src/vouchers/post';
@@ -62,8 +63,8 @@ export default function VouchersScreen() {
   const flight = useRef(createSingleFlight()).current;
   /** A draft that was saved but not posted: the next tap finalizes it instead of creating another (review I1). */
   const pendingDraft = useRef<PendingDraft | null>(null);
-  // The default project: an engineer's first project, "no project" for the other writers. Task 17 replaces this line with the top filter's project.
-  const filterProjectId: string | null = null;
+  // Review I4: the project picked in the top filter is the default; null ("all projects") means "no project" where allowed.
+  const filterProjectId = useShell().projectId;
 
   useEffect(() => {
     getLocalPrincipal(db)
@@ -131,9 +132,6 @@ export default function VouchersScreen() {
 
   return (
     <Column gap={12} style={{ padding: 4 }}>
-      <AppText variant="title" accessibilityRole="header">
-        {t('vouchers.title')}
-      </AppText>
       {message ? <Banner tone={message.tone} message={message.text} /> : null}
 
       {!canWrite ? (
