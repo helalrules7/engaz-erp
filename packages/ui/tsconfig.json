@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "paths": {
+      "react": ["../../apps/app/node_modules/@types/react"],
+      "react/*": ["../../apps/app/node_modules/@types/react/*"],
+      "react-native": ["../../apps/app/node_modules/react-native/types_generated/index.d.ts"]
+    }
+  },
+  "include": ["src"]
+}

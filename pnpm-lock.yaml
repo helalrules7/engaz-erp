@@ -491,6 +491,15 @@ importers:
         specifier: ^2.4.0
         version: 2.4.0
 
+  packages/ui:
+    dependencies:
+      '@engaz/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@engaz/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+
   tools/spike:
     dependencies:
       '@engaz/data':
