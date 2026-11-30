@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,10 +7,11 @@ import { createStaticServer } from './static-server.mjs';
 let server;
 let base;
 let emptyDir;
+let webDir;
 
 beforeAll(async () => {
   emptyDir = mkdtempSync(path.join(tmpdir(), 'engaz-empty-'));
-  const dir = mkdtempSync(path.join(tmpdir(), 'engaz-web-'));
+  const dir = (webDir = mkdtempSync(path.join(tmpdir(), 'engaz-web-')));
   writeFileSync(path.join(dir, 'index.html'), '<html>app</html>');
   mkdirSync(path.join(dir, '@powersync'));
   writeFileSync(path.join(dir, '@powersync', 'worker.js'), 'self.ready = 1;');
@@ -20,7 +21,10 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-afterAll(() => new Promise((resolve) => server.close(resolve)));
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  for (const dir of [emptyDir, webDir]) rmSync(dir, { recursive: true, force: true });
+});
 
 describe('static server', () => {
   it('serves files with the right content type', async () => {

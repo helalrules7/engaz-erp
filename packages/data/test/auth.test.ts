@@ -1,6 +1,3 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { PowerSyncDatabase } from '@powersync/node';
 import { DEV_COMPANY_ID, newId, syncScopeFor, type Role } from '@engaz/domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +8,7 @@ import { completeLogin, getLocalPrincipal, getSession, normalizeApiUrl } from '.
 import { createTokenManager, type AuthFailure, type RefreshLock } from '../src/token-manager';
 import { createDraftVoucher } from '../src/vouchers';
 import { PendingWorkError, wipeLocalData } from '../src/wipe';
-import { openRegisteredDb, openTestDb, voucherInput } from './helpers';
+import { makeTestDir, openRegisteredDb, openTestDb, voucherInput } from './helpers';
 
 const login: LoginResponse = {
   accessToken: 'access-1',
@@ -486,7 +483,7 @@ describe('wipeLocalData', () => {
   });
 
   it('with discardPending clears that op as well, resets the sync status like disconnectAndClear, and leaves the database usable', async () => {
-    const dbLocation = mkdtempSync(join(tmpdir(), 'engaz-ps-'));
+    const dbLocation = makeTestDir();
     const seeded = await openTestDb(dbLocation);
     // A finished full sync, as the sync client records it (priority 2^31 - 1 = every bucket).
     await seeded.execute('INSERT INTO ps_sync_state (priority, last_synced_at) VALUES (2147483647, unixepoch())');

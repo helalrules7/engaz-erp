@@ -1,7 +1,8 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PowerSyncDatabase } from '@powersync/node';
+import { onTestFinished } from 'vitest';
 import { AppSchema } from '@engaz/db/client-schema';
 import { DEV_COMPANY_ID, type Role } from '@engaz/domain';
 import { saveLocalDevice } from '../src/device';
@@ -12,8 +13,21 @@ export const TEST_USER_ID = '0193a0c4-0000-7000-8000-0000000000e1';
 export const TEST_CASH_BOX_ID = '0193a0c4-0000-7000-8000-0000000000b1';
 export const TEST_PROJECT_ID = '0193a0c4-0000-7000-8000-0000000000a1';
 
-export async function openTestDb(dir: string = mkdtempSync(join(tmpdir(), 'engaz-ps-'))): Promise<PowerSyncDatabase> {
-  const db = new PowerSyncDatabase({ schema: AppSchema, database: { dbFilename: 'test.db', dbLocation: dir } });
+/** A temp dir that goes away when the current test finishes, after its afterEach hooks (final review: leaked engaz-ps-* dirs). */
+export function makeTestDir(prefix = 'engaz-ps-'): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/**
+ * Without a dir: a fresh one, and the database is closed (a second close is a no-op) and its dir removed when the test
+ * finishes. With a dir, the caller owns both (the crash test reopens one, and its child process runs outside vitest).
+ */
+export async function openTestDb(dir?: string): Promise<PowerSyncDatabase> {
+  const db = new PowerSyncDatabase({ schema: AppSchema, database: { dbFilename: 'test.db', dbLocation: dir ?? makeTestDir() } });
+  // onTestFinished runs in reverse order: this close comes before the removal of the dir that makeTestDir registered.
+  if (dir === undefined) onTestFinished(() => db.close());
   await db.init();
   return db;
 }
