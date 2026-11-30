@@ -57,7 +57,24 @@ describe('why a refresh session ended (review R1)', () => {
     // The first token comes back after its successor was used: two holders (A3).
     expect((await refresh(keeper.refreshToken, keeper.deviceId)).statusCode).toBe(401);
     expect(await reuseRows(company.companyId)).toHaveLength(1);
-    expect(await reasons(keeper.deviceId)).toContain('reuse');
+    // The newest token is dead too, and every session of the device carries the reason.
+    expect((await refresh((third.json() as { refreshToken: string }).refreshToken, keeper.deviceId)).statusCode).toBe(401);
+    const ended = await reasons(keeper.deviceId);
+    expect(ended).toHaveLength(3);
+    expect(ended.every((reason) => reason === 'reuse')).toBe(true);
+  });
+
+  it('a token rotated before a disable still counts as theft when it comes back after the user is enabled again (A3)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const boss = await loginAs(env.app, company, 'owner', 'desktop');
+    const keeper = await loginAs(env.app, company, 'storekeeper');
+    const url = `/api/admin/users/${company.users.storekeeper}`;
+    expect((await refresh(keeper.refreshToken, keeper.deviceId)).statusCode).toBe(200);
+    expect((await asOwner(boss, 'PATCH', url, { disabled: true })).statusCode).toBe(200);
+    expect((await asOwner(boss, 'PATCH', url, { disabled: false })).statusCode).toBe(200);
+    const response = await refresh(keeper.refreshToken, keeper.deviceId);
+    expect(response.statusCode).toBe(401);
+    expect(await reuseRows(company.companyId)).toHaveLength(1);
   });
 
   it("records the owner's device revoke as the reason", async () => {

@@ -220,12 +220,17 @@ async function isRetry(tx: Tx, session: RefreshSession, now: Date): Promise<bool
   return true;
 }
 
-export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: string; deviceId: string }, now: Date = new Date()): Promise<RefreshOutcome> {
-  const tokenHash = hashRefreshToken(input.refreshToken);
-  const found = await withAppRole(db, async (tx) => {
+/** Cross-tenant lookup of the session a refresh token belongs to (runs as the app role, before any tenant is known). */
+async function findRefreshSession(db: Db, refreshToken: string): Promise<{ session_id: string; company_id: string } | null> {
+  const tokenHash = hashRefreshToken(refreshToken);
+  return withAppRole(db, async (tx) => {
     const result = await tx.execute<{ session_id: string; company_id: string }>(sql`select * from engaz_refresh_lookup(${tokenHash})`);
     return result.rows[0] ?? null;
   });
+}
+
+export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: string; deviceId: string }, now: Date = new Date()): Promise<RefreshOutcome> {
+  const found = await findRefreshSession(db, input.refreshToken);
   if (!found) return { kind: 'invalid' };
   return withTenant(db, found.company_id, async (tx): Promise<RefreshOutcome> => {
     await lockDevice(tx, input.deviceId);
@@ -241,8 +246,9 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
     if (session.expiresAt <= now) return { kind: 'invalid' };
     if (session.revokedAt) {
       // Review R1: the owner disabled this user (and may have enabled them again since). The token is dead, but nobody
-      // else holds it: no sweep and no auth.refresh_reuse row. The device answers with a password login.
-      if (session.revokedReason === 'admin_disable') return { kind: 'invalid' };
+      // else holds it: no sweep and no auth.refresh_reuse row. The device answers with a password login. Only for a token
+      // that was never rotated: a rotated one (the disable stamps those rows too) coming back is still theft (A3).
+      if (session.revokedReason === 'admin_disable' && session.rotatedAt === null) return { kind: 'invalid' };
       // A token revoked by a retry swap (or anything else) coming back means two holders: end the device's sessions (A3, review R-M2).
       await revokeForReuse(tx, session, now);
       return { kind: 'invalid' };
@@ -263,11 +269,7 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
 
 /** Sign-out retires the device: the app wipes its data after the local-work check, and its code is never used again (A7). */
 export async function logout(db: Db, input: { refreshToken: string; deviceId: string }, now: Date = new Date()): Promise<void> {
-  const tokenHash = hashRefreshToken(input.refreshToken);
-  const found = await withAppRole(db, async (tx) => {
-    const result = await tx.execute<{ session_id: string; company_id: string }>(sql`select * from engaz_refresh_lookup(${tokenHash})`);
-    return result.rows[0] ?? null;
-  });
+  const found = await findRefreshSession(db, input.refreshToken);
   if (!found) return;
   await withTenant(db, found.company_id, async (tx) => {
     await lockDevice(tx, input.deviceId);
@@ -291,11 +293,7 @@ export async function logout(db: Db, input: { refreshToken: string; deviceId: st
  * rotates, nothing is revoked and no audit row is written, so it can neither spend a token nor raise a false reuse alarm.
  */
 export async function deviceStatus(db: Db, input: { refreshToken: string; deviceId: string }): Promise<DeviceStatusOutcome> {
-  const tokenHash = hashRefreshToken(input.refreshToken);
-  const found = await withAppRole(db, async (tx) => {
-    const result = await tx.execute<{ session_id: string; company_id: string }>(sql`select * from engaz_refresh_lookup(${tokenHash})`);
-    return result.rows[0] ?? null;
-  });
+  const found = await findRefreshSession(db, input.refreshToken);
   if (!found) return { kind: 'unknown' };
   return withTenant(db, found.company_id, async (tx): Promise<DeviceStatusOutcome> => {
     const [session] = await tx.select({ deviceId: refreshSessions.deviceId }).from(refreshSessions).where(eq(refreshSessions.id, found.session_id)).limit(1);

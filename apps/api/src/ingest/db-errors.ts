@@ -39,7 +39,6 @@ export function classifyDbError(error: unknown): QuarantineReason | null {
   return null;
 }
 
-
 /** Makes every string, including object keys, storable in Postgres text/jsonb: NUL and lone surrogates become U+FFFD. */
 export function sanitizeForPg(value: unknown): unknown {
   if (typeof value === 'string') return toWellFormedText(value).replaceAll('\u0000', '\uFFFD');

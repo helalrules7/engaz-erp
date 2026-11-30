@@ -18,7 +18,6 @@ type TokenConfig = Pick<ApiConfig, 'jwtSecretB64Url' | 'jwtAudience' | 'accessTo
 /** Must match client_auth.jwks.keys[].kid in infra/dev/powersync/service.yaml. */
 export const ACCESS_TOKEN_KID = 'dev-key-1';
 
-
 export async function issueAccessToken(cfg: TokenConfig, claims: AccessClaims, now: Date = new Date()): Promise<{ token: string; expiresAt: Date }> {
   const issuedAt = Math.floor(now.getTime() / 1000);
   const expiresAt = issuedAt + cfg.accessTokenTtlSeconds;
