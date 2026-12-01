@@ -72,7 +72,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const retrying = useRef(false);
 
   async function openWith(key: string): Promise<AbstractPowerSyncDatabase> {
-    const opened = await openDb(key, await keyVault.dbFilename());
+    // Decision C3: native opens a database made from M1c on with SQLCipher's raw-key form.
+    const opened = await openDb(await keyVault.databaseKey(key), await keyVault.dbFilename());
     dbRef.current = opened;
     openKey.current = key;
     setDb(opened);

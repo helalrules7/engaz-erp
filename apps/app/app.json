@@ -18,6 +18,7 @@
     },
     "android": {
       "package": "com.engaz.erp.dev",
+      "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundImage": "./assets/images/adaptive-background.png",

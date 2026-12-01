@@ -55,6 +55,8 @@ export const keyVault: KeyVault = {
   pinKdf: PIN_KDF,
   loadKey: async () => null,
   createKey: async () => toHex(globalThis.crypto.getRandomValues(new Uint8Array(32))),
+  // wa-sqlite (multiple ciphers) on the web and in Electron keeps the M1a form: the key text as given.
+  databaseKey: async (key) => key,
   async protectWithPin(key, pin, escrow) {
     if (!escrow) throw new Error('The web key needs the escrow key from a password login');
     // The escrow copy first, so a PIN copy never exists without it: a tab closed in between leaves only the escrow

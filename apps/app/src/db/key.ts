@@ -9,6 +9,8 @@ export interface KeyVault {
   loadKey(): Promise<string | null>;
   /** A new random key. Native stores it at once; web keeps it in memory until protectWithPin. */
   createKey(): Promise<string>;
+  /** Decision C3: the form the database opens with. Native: x'<hex>' for a key made from M1c on, else the hex text. Web: the key. */
+  databaseKey(key: string): Promise<string>;
   /**
    * Web (A5, A16, C2): stores two wrapped copies of the key, one behind the PIN and one behind the device escrow key
    * from the password login, so a forgotten PIN never loses the database. Native: nothing to do.
@@ -29,7 +31,7 @@ export interface KeyVault {
   escrowDeviceId(): string | null;
   hasProtectedKey(): boolean;
   hasEscrowCopy(): boolean;
-  /** Forgets the key and switches to a new file name (A6). Web also deletes the old database file; native leaves it (unreadable without the key) until M1c (review R-M10). */
+  /** Forgets the key and switches to a new file name (A6), and deletes the old database file (web since M1a, native since M1c, review R-M10). */
   destroy(): Promise<void>;
   dbFilename(): Promise<string>;
 }
