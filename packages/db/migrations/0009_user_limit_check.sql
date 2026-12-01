@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD CONSTRAINT "users_approval_limit_ck" CHECK ("users"."approval_limit" IS NULL OR "users"."approval_limit" >= 0);

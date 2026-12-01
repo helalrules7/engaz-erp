@@ -178,6 +178,8 @@ export const users = pgTable(
     uniqueIndex('users_phone_uq').on(t.phone),
     check('users_identifier_ck', sql`${t.email} IS NOT NULL OR ${t.phone} IS NOT NULL`),
     check('users_role_ck', sql`${t.role} IN ('owner', 'accountant', 'treasurer', 'storekeeper', 'engineer', 'auditor')`),
+    // M1a final review T4: the API's zod schema is non-negative; the database says so too.
+    check('users_approval_limit_ck', sql`${t.approvalLimit} IS NULL OR ${t.approvalLimit} >= 0`),
     check(
       'users_sync_scope_ck',
       sql`${t.syncScope} = CASE ${t.role} WHEN 'owner' THEN 'full' WHEN 'accountant' THEN 'full' WHEN 'auditor' THEN 'full' WHEN 'treasurer' THEN 'treasury' WHEN 'storekeeper' THEN 'stores' ELSE 'site' END`,
