@@ -20,10 +20,10 @@ if port_busy 127.0.0.1 8081 || port_busy ::1 8081; then
   exit 1
 fi
 # Review m11: after a run on Linux the backup repo belongs to the container's postgres user (uid 999). Only a folder this
-# smoke made is removed: it holds the marker file, or is itself called engaz-smoke (an ENGAZ_SMOKE_OUT pointing at
+# smoke made is removed: it holds the marker file this smoke writes (an ENGAZ_SMOKE_OUT pointing at
 # someone's own folder is never wiped).
 if [ -d "$OUT" ]; then
-  if [ -e "$OUT/.engaz-smoke" ] || [ "$(basename "$OUT")" = engaz-smoke ]; then
+  if [ -e "$OUT/.engaz-smoke" ]; then
     if [ "$(uname -s)" = Linux ]; then sudo rm -rf "$OUT"; else rm -rf "$OUT"; fi
   else
     echo "FAIL smoke: $OUT exists and was not made by this smoke (no .engaz-smoke marker): choose another ENGAZ_SMOKE_OUT"

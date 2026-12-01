@@ -3,7 +3,7 @@
 # Postgres on it with archiving off and no published port, and compares its row counts with the live database
 # (live counts first, then a WAL switch archived to every repo, then the restore: the restored append-only audit_log must
 # hold at least the rows that existed before the switch, the other tables at most the live ones; the newest backup on
-# the repo must be under 26 hours old). The live stack is only read, and repo1 is mounted read-only (repo1 only).
+# the repo must be under 26 hours old). The drill does a WAL switch and a pgbackrest check on the live stack before the restore and touches nothing else there; repo1 is mounted read-only (repo1 only).
 #   bash infra/server/postgres/restore-drill.sh <compose-project> [repo]
 # ENGAZ_DRILL_EXACT=1 (the smoke run, where nothing writes after the backup) requires equal counts instead.
 set -euo pipefail
@@ -36,7 +36,7 @@ docker exec "$LIVE" psql -U "$PG_USER" -d "$PG_DB" -tAc 'select pg_switch_wal()'
 docker exec "$BACKUP" pgbackrest --stanza=engaz check
 
 # 2. The newest backup on this repo is recent (a daily backup; 26 hours leaves room for a late run).
-NEWEST=$(docker exec "$BACKUP" pgbackrest --stanza=engaz --repo="$REPO" info --output=json | grep -o '"stop":[0-9]*' | cut -d: -f2 | sort -n | tail -n 1)
+NEWEST=$(docker exec "$BACKUP" pgbackrest --stanza=engaz --repo="$REPO" info --output=json | { grep -o '"stop":[0-9]*' || true; } | cut -d: -f2 | sort -n | tail -n 1)
 [ -n "$NEWEST" ] || fail "repo$REPO has no backup"
 AGE=$(( $(date +%s) - NEWEST ))
 [ "$AGE" -le 93600 ] || fail "the newest backup on repo$REPO is $((AGE / 3600)) hours old"
@@ -56,6 +56,7 @@ if [ "$REPO" = 1 ]; then
 else
   NETWORK=$(docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{end}}' "$LIVE" | awk '{ print $1 }')
 fi
+live_env >/dev/null || fail "cannot read the live pgBackRest settings"
 docker volume create "$DRILL" >/dev/null
 docker run --rm --init --network "$NETWORK" --user postgres --env-file <(live_env) \
   -v "$DRILL:/var/lib/postgresql" ${MOUNT[@]+"${MOUNT[@]}"} "$IMAGE" \

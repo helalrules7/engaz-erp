@@ -3,8 +3,15 @@ FROM postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704
 # Pinned: the PGDG package for this base. The build fails if the installed binary reports another version.
 ARG PGBACKREST_VERSION=2.60.1
 ARG PGBACKREST_PACKAGE=2.60.1-1.pgdg13+1
+# The main PGDG repo keeps only the newest build of each package and moves older ones to apt-archive.postgresql.org, so
+# the archive (same suite name plus -archive, same key) stays a source: the pinned build stays installable after PGDG moves on.
+# The archive answers over https only, so ca-certificates comes first.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends "pgbackrest=${PGBACKREST_PACKAGE}" curl ca-certificates tzdata \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && echo "deb [signed-by=/usr/local/share/keyrings/postgres.gpg.asc] https://apt-archive.postgresql.org/pub/repos/apt trixie-pgdg-archive main" \
+    >/etc/apt/sources.list.d/pgdg-archive.list \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends "pgbackrest=${PGBACKREST_PACKAGE}" curl tzdata \
   && rm -rf /var/lib/apt/lists/* \
   && test "$(pgbackrest version)" = "pgBackRest ${PGBACKREST_VERSION}" \
   && install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
