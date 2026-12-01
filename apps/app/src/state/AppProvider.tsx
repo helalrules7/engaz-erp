@@ -31,6 +31,7 @@ import { clearForWipe, countPending } from './clear-for-wipe';
 import { needsApprovalLimits } from './limits';
 import { errorText, syncBlockText } from './messages';
 import { escrowKeysFrom, openEscrowCopy, shouldWriteEscrowAfterLogin, type EscrowKeys } from './escrow';
+import { syncBlockKindOf, type SyncBlockKind } from './sync-block';
 import { LocalWorkKeptError, type AppState, type Phase } from './types';
 import { isUploadRefusal } from './upload-refusal';
 import { covers, failsOpen, forgetAfterFailedWipe, type WipeClearance } from './wipe-rules';
@@ -47,7 +48,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>({ name: 'booting' });
   const [db, setDb] = useState<AbstractPowerSyncDatabase | null>(null);
   const [tokens, setTokens] = useState<TokenManager | null>(null);
-  const [syncBlock, setSyncBlock] = useState<string | null>(null);
+  const [blockKind, setBlockKind] = useState<SyncBlockKind | null>(null);
   const [uploadRefused, setUploadRefused] = useState<string | null>(null);
   const dbRef = useRef<AbstractPowerSyncDatabase | null>(null);
   /** Web: the database key between opening and protectWithPin (a fresh key, or the one the escrow copy gave back). */
@@ -197,7 +198,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     if (initial) manager.setInitial(initial);
     setTokens(manager);
-    setSyncBlock(null);
+    setBlockKind(null);
     setUploadRefused(null);
     const connector = new EngazConnector({
       apiUrl: API_URL,
@@ -237,7 +238,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // device_unknown is never wiped here: the login screen's guarded wipe (export first) is its only way out (C1).
     connectorRef.current = null;
     setTokens(null);
-    setSyncBlock(syncBlockText(failure));
+    setBlockKind(syncBlockKindOf(failure));
     await dbRef.current?.disconnect();
   }
 
@@ -274,7 +275,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openKey.current = null;
     setDb(null);
     setTokens(null);
-    setSyncBlock(null);
+    setBlockKind(null);
     setUploadRefused(null);
   }
 
@@ -344,7 +345,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const hasLocalPin = keyVault.pinUnlocksKey ? keyVault.hasProtectedKey() : !pinLockedOut.current && (await hasPin(opened));
         if (wasOpen && hasLocalPin) {
           // R-M8: the local PIN still works, so go back to the home screen with the banner; export and wipe live there.
-          setSyncBlock(syncBlockText(error.code === 'device_revoked' ? { kind: 'device_revoked', wipe: false } : { kind: 'signed_out', reason: 'user_disabled' }));
+          setBlockKind(error.code === 'device_revoked' ? 'revoked' : 'disabled');
           backToWork();
           return;
         }
@@ -501,9 +502,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     phase,
     db,
     tokens,
-    syncBlock,
+    syncBlock: blockKind === null ? null : syncBlockText(blockKind),
+    syncBlockKind: blockKind,
     uploadRefused,
-    canResume: syncBlock !== null && db !== null,
+    canResume: blockKind !== null && db !== null,
     login,
     setupPin,
     unlock,
@@ -512,7 +514,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setPhase({ name: 'ready' });
     },
     checkApprovalLimits,
-    reauthenticate: () => setPhase({ name: 'login', message: syncBlock ?? undefined }),
+    reauthenticate: () => setPhase({ name: 'login', message: blockKind === null ? undefined : syncBlockText(blockKind) }),
     resume: backToWork,
     exportPendingWork,
     signOut,

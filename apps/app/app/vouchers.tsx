@@ -5,6 +5,7 @@ import {
   updateDraftVoucher,
   getLocalPrincipal,
   InvalidVoucherError,
+  isPeriodClosed,
   NotDraftError,
   MY_CASH_BOXES_SQL,
   PeriodClosedError,
@@ -101,10 +102,7 @@ export default function VouchersScreen() {
         };
         const deps: PostDeps = {
           companyId: principal.companyId,
-          isPeriodClosed: async (companyId, year, month) => {
-            const rows = await db.getAll<{ status: string }>('SELECT status FROM periods WHERE company_id = ? AND year = ? AND month = ?', [companyId, year, month]);
-            return rows[0]?.status === 'closed';
-          },
+          isPeriodClosed: (companyId, year, month) => isPeriodClosed(db, companyId, year, month),
           createDraft: (input) => createDraftVoucher(db, input),
           updateDraft: (id, input) => updateDraftVoucher(db, id, input),
           finalize: (id) => finalizeVoucher(db, id),

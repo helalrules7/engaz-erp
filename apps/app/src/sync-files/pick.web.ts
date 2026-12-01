@@ -1,4 +1,4 @@
-import { SyncFileError } from './errors';
+import { asSyncFileError, SyncFileError } from './errors';
 import { syncFileSizeError } from './import-result';
 
 /** A hidden file input; resolves null when the dialog is closed without a file. */
@@ -20,7 +20,7 @@ export function pickSyncFile(): Promise<{ name: string; text: string } | null> {
       }
       file.text().then(
         (text) => resolve({ name: file.name, text }),
-        () => reject(new SyncFileError('syncFiles.unreadable')),
+        (cause: unknown) => reject(asSyncFileError(cause, 'syncFiles.unreadable')),
       );
     });
     input.addEventListener('cancel', () => resolve(null));

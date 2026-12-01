@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { api, errorText, useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
 import { createSingleFlight } from '../state/single-flight';
+import { canPasswordLogin } from '../state/sync-block';
 import { GateLayout } from './GateLayout';
 
 const FIELDS: readonly { role: ApprovingRole; label: MessageKey }[] = [
@@ -67,7 +68,7 @@ export function ApprovalLimitsScreen({ checkError }: { checkError?: string }) {
 
   return (
     <GateLayout title={t('limits.title')}>
-      {app.syncBlock ? <Clay label={t('action.passwordLogin')} disabled={busy} onPress={() => void passwordLogin()} /> : null}
+      {canPasswordLogin(app.syncBlockKind) ? <Clay label={t('action.passwordLogin')} disabled={busy} onPress={() => void passwordLogin()} /> : null}
       {checkError ? (
         <Banner tone="warn" message={checkError}>
           <Clay size="sm" label={t('common.retry')} disabled={busy} onPress={() => void retry()} />

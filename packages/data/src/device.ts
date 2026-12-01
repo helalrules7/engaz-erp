@@ -43,8 +43,17 @@ export async function getLocalDevice(db: AbstractPowerSyncDatabase): Promise<Loc
   };
 }
 
+/** M1b final re-review: an export on an installation that never signed in; the screens show it from the catalog. */
+export class NoLocalDeviceError extends Error {
+  override name = 'NoLocalDeviceError';
+
+  constructor() {
+    super('This installation has no registered device yet');
+  }
+}
+
 export async function requireLocalDevice(db: AbstractPowerSyncDatabase): Promise<LocalDevice> {
   const device = await getLocalDevice(db);
-  if (!device) throw new Error('This installation has no registered device yet');
+  if (!device) throw new NoLocalDeviceError();
   return device;
 }

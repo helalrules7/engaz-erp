@@ -2,7 +2,7 @@ import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { listSyncExports } from '@engaz/data';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { SyncFileError } from './errors';
+import { asSyncFileError, SyncFileError } from './errors';
 import { compareNewestFirst, deleteRefusal, parseSyncFileName, planPrune } from './names';
 
 export const BACKUPS_SUPPORTED = true;
@@ -30,7 +30,7 @@ export async function shareBackup(name: string): Promise<void> {
     const file = new File(Paths.document, name);
     await Sharing.shareAsync(file.uri, { mimeType: 'application/octet-stream', dialogTitle: name, UTI: 'public.data' });
   } catch (cause) {
-    throw cause instanceof SyncFileError ? cause : new SyncFileError('syncFiles.shareUnavailable');
+    throw asSyncFileError(cause, 'syncFiles.shareUnavailable');
   }
 }
 
@@ -45,7 +45,7 @@ export async function deleteBackup(db: AbstractPowerSyncDatabase, name: string):
     if (refusal) throw new SyncFileError(refusal);
     new File(Paths.document, name).delete();
   } catch (cause) {
-    throw cause instanceof SyncFileError ? cause : new SyncFileError('syncFiles.deleteFailed');
+    throw asSyncFileError(cause, 'syncFiles.deleteFailed');
   }
 }
 

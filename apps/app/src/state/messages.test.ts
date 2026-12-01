@@ -1,4 +1,4 @@
-import { SyncFileTooLargeError } from '@engaz/data';
+import { NoLocalDeviceError, SyncFileTooLargeError } from '@engaz/data';
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n/runtime';
 import { SyncFileError } from '../sync-files/errors';
@@ -22,5 +22,12 @@ describe('login error text (final review I1)', () => {
 
   it('still says there is no connection when fetch fails', () => {
     expect(loginErrorText(new TypeError('Failed to fetch'))).toBe(t('login.offline'));
+  });
+});
+
+describe('an installation that never signed in (M1b final re-review, T13-m5)', () => {
+  it('says there is nothing to export, from the catalog, on every screen', () => {
+    expect(errorText(new NoLocalDeviceError())).toBe(t('state.noDeviceYet'));
+    expect(loginErrorText(new NoLocalDeviceError())).toBe(t('state.noDeviceYet'));
   });
 });

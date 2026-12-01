@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { errorText, useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
 import { createSingleFlight } from '../state/single-flight';
+import { canPasswordLogin } from '../state/sync-block';
 
 /**
  * Final review C1: while sync is paused (expired session, a user disabled and enabled again, a revoked or unknown
@@ -36,7 +37,9 @@ export function SyncBlockBanner() {
   return (
     <View testID="sync-block" style={{ gap: 12 }}>
       <Banner tone="warn" message={app.syncBlock}>
-        <Clay testID="sync-block-login" label={t('action.passwordLogin')} disabled={exporting} onPress={() => void flight(async () => app.reauthenticate())} />
+        {canPasswordLogin(app.syncBlockKind) ? (
+          <Clay testID="sync-block-login" label={t('action.passwordLogin')} disabled={exporting} onPress={() => void flight(async () => app.reauthenticate())} />
+        ) : null}
         <Clay testID="sync-block-export" label={t('action.exportSyncFile')} busy={exporting} onPress={exportFile} />
       </Banner>
       {note ? <Banner tone="info" message={note} /> : null}

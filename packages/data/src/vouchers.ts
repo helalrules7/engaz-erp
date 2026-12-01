@@ -200,6 +200,12 @@ export async function discardDraftVoucher(db: AbstractPowerSyncDatabase, id: str
   });
 }
 
+/** M1b T15-m5: the one closed-period rule on the device, for the voucher screen and for finalizeVoucher. */
+export async function isPeriodClosed(db: Pick<Transaction, 'getOptional'>, companyId: string, year: number, month: number): Promise<boolean> {
+  const period = await db.getOptional<{ status: string }>('SELECT status FROM periods WHERE company_id = ? AND year = ? AND month = ?', [companyId, year, month]);
+  return period?.status === 'closed';
+}
+
 /** Gives the draft its official number and posts its entry, all in one local transaction. */
 export async function finalizeVoucher(db: AbstractPowerSyncDatabase, voucherId: string, hooks: FinalizeHooks = {}, now: Date = new Date()): Promise<string> {
   const principal = await getLocalPrincipal(db);
@@ -210,12 +216,7 @@ export async function finalizeVoucher(db: AbstractPowerSyncDatabase, voucherId: 
     assertAllowed(principal, voucher.project_id, cashBox);
     const [year, month] = voucher.doc_date.split('-').map(Number) as [number, number];
 
-    const period = await tx.getOptional<{ status: string }>('SELECT status FROM periods WHERE company_id = ? AND year = ? AND month = ?', [
-      voucher.company_id,
-      year,
-      month,
-    ]);
-    if (period?.status === 'closed') throw new PeriodClosedError(`Period ${year}-${month} is closed`);
+    if (await isPeriodClosed(tx, voucher.company_id, year, month)) throw new PeriodClosedError(`Period ${year}-${month} is closed`);
 
     const key = counterKey(device.deviceCode, 'PV', year);
     const counter = await tx.getOptional<{ id: string; value: number }>('SELECT id, value FROM local_counters WHERE key = ?', [key]);

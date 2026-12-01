@@ -7,7 +7,7 @@ import { AccessibilityInfo, findNodeHandle, Platform, View } from 'react-native'
 import { errorText, useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
 import { createSingleFlight } from '../state/single-flight';
-import { staleNotice } from './stale';
+import { showStaleWarning, staleNotice } from './stale';
 
 const CLOCK_MS = 60_000;
 
@@ -28,6 +28,7 @@ export function StaleGate({ children }: { children: ReactNode }) {
   const [note, setNote] = useState<string | null>(null);
   const notice = staleNotice(status.lastSyncedAt ?? null, now);
   const stale = notice !== null;
+  const showStale = showStaleWarning(stale, app.syncBlock !== null);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), CLOCK_MS);
@@ -63,7 +64,7 @@ export function StaleGate({ children }: { children: ReactNode }) {
 
   // Screen readers: the live region announces the card, and focus moves to its title when the card appears.
   const title = useRef<ComponentRef<typeof View>>(null);
-  const cardUp = stale && !dismissed;
+  const cardUp = showStale && !dismissed;
   useEffect(() => {
     if (!cardUp) return;
     if (Platform.OS === 'web') {
@@ -93,7 +94,7 @@ export function StaleGate({ children }: { children: ReactNode }) {
   );
   return (
     <>
-      {!stale ? null : dismissed ? (
+      {!showStale ? null : dismissed ? (
         <>
           <Banner tone="warn" message={body}>
             {exportButton}

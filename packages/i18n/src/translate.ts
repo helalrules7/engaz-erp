@@ -29,7 +29,12 @@ export function placeholders(template: string): string[] {
   return [...new Set([...template.matchAll(PLACEHOLDER)].map((match) => match[1] ?? ''))].sort();
 }
 
+/**
+ * M1b final review m3: a key built from synced data (a status or a cash-box kind that a newer server added) must not
+ * crash an older device: the Arabic source text if only English lacks it, else the key itself.
+ */
 export function createTranslator(language: Language): Translate {
-  const catalog = CATALOGS[language];
-  return (key, params) => interpolate(catalog[key], params);
+  const catalog: Readonly<Record<string, string>> = CATALOGS[language];
+  const source: Readonly<Record<string, string>> = CATALOGS.ar;
+  return (key, params) => interpolate(catalog[key] ?? source[key] ?? key, params);
 }

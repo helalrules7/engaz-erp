@@ -1,6 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import { SyncFileError } from './errors';
+import { asSyncFileError, SyncFileError } from './errors';
 import { syncFileSizeError } from './import-result';
 
 /**
@@ -19,8 +19,7 @@ export async function pickSyncFile(): Promise<{ name: string; text: string } | n
     if (tooLarge) throw new SyncFileError(tooLarge);
     return { name: asset.name, text: await copy.text() };
   } catch (cause) {
-    if (cause instanceof SyncFileError) throw cause;
-    throw new SyncFileError('syncFiles.unreadable');
+    throw asSyncFileError(cause, 'syncFiles.unreadable');
   } finally {
     try {
       copy.delete();

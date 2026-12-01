@@ -1,5 +1,6 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import type { TokenManager } from '@engaz/data';
+import type { SyncBlockKind } from './sync-block';
 
 export type Phase =
   | { name: 'booting' }
@@ -28,6 +29,8 @@ export interface AppState {
   tokens: TokenManager | null;
   /** Why sync is paused while local work goes on behind the PIN (expired session, revoked device, disabled user, unknown device). */
   syncBlock: string | null;
+  /** The same reason as a kind (M1b re-review): decides whether the password login is offered. */
+  syncBlockKind: SyncBlockKind | null;
   /** Final review M9: the code of the last upload the server refused with a 4xx the app cannot fix; null after an accepted upload. */
   uploadRefused: string | null;
   /** The database is open and only sync is paused, so the login screen may go back to local work. */

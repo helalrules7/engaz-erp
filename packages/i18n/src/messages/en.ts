@@ -34,9 +34,7 @@ export const en: Record<MessageKey, string> = {
   'state.countChanged': 'The number of operations waiting changed since the export (the file has {exported}, now there are {now}). Export a new sync file.',
   'state.limitsCheck': 'Could not check the approval limits: {reason}',
   'state.noConnection': 'No connection to the server',
-  'state.block.revoked': 'This device was revoked by the administration. Your local work is kept on this device. Export a sync file and send it to the accountant.',
   'state.block.unknown': 'The server does not know this device. Your local work is kept on this device. Export a sync file and send it to the accountant.',
-  'state.block.disabled': 'This account was disabled. Your local work is kept on this device. Export a sync file and send it to the accountant.',
   'state.block.expired': 'The session ended. Your local work is kept on this device. Sign in with your password to resume sync.',
   'state.escrowMismatch': 'The recovery key does not match the data in this browser',
   'state.loginToOpen': 'Sign in with your password to open your data',
@@ -45,7 +43,7 @@ export const en: Record<MessageKey, string> = {
   'state.revokedWiped': 'This device was revoked by the administration and erased',
   'state.syncPausedLogin': 'Sync is paused; sign in with your password',
   'state.blocked.revoked': 'This device was revoked by the administration and its data is still on it. Export the work that was not uploaded to a sync file, send it to the accountant, then erase this device to register it again.',
-  'state.blocked.disabled': 'This account was disabled and the device data is still on it. Export the work that was not uploaded to a sync file, send it to the accountant, then erase this device.',
+  'state.blocked.disabled': 'This account is disabled, and your local work is kept on this device. Export your work to a sync file and send it to the accountant. If the account stays disabled, erase this device.',
   'state.otherDevice': 'This installation holds the data of a device that is not yours.',
   'state.oldDataWiped': 'The old device data was erased',
   'state.pinLockedWeb': 'The PIN locked after 5 wrong tries. Sign in with your password; your data is kept',
@@ -362,4 +360,6 @@ export const en: Record<MessageKey, string> = {
   'stale.title': 'This device has not synced for a while',
   'stale.bodyNoCount': 'Last sync {when}. Some work may be waiting to upload. Connect the device to the internet, or export a sync file and send it to the accountant. Your work is kept on this device.',
   'stale.body': 'Last sync {when}. {count} documents are waiting to upload. Connect the device to the internet, or export a sync file and send it to the accountant. Your work is kept on this device.',
+  // M1c-1 Task 9
+  'state.noDeviceYet': 'This device has not signed in to the server yet, so there is no work to export.',
 };

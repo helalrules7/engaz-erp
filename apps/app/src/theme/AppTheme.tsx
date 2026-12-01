@@ -24,13 +24,14 @@ export function AppTheme({ initialTheme, initialLite, children }: { initialTheme
     () => ({
       themePref,
       litePref,
+      // M1b T14-m2: the choice applies now even if the device refuses to store it, and these promises never reject.
       async setThemePref(pref) {
         setTheme(pref);
-        await writePref('theme', pref);
+        await writePref('theme', pref).catch((cause: unknown) => console.warn('ENGAZ: the theme choice was not saved', cause));
       },
       async setLitePref(pref) {
         setLite(pref);
-        await writePref('lite', pref);
+        await writePref('lite', pref).catch((cause: unknown) => console.warn('ENGAZ: the light-mode choice was not saved', cause));
       },
     }),
     [themePref, litePref],

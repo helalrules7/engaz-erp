@@ -11,6 +11,7 @@ import {
   discardDraftVoucher,
   finalizeVoucher,
   InvalidVoucherError,
+  isPeriodClosed,
   NotDraftError,
   PeriodClosedError,
   PermissionDeniedError,
@@ -114,6 +115,15 @@ describe('vouchers on the device', () => {
     await db.execute('INSERT INTO periods (id, company_id, year, month, status) VALUES (?, ?, ?, ?, ?)', [newId(), DEV_COMPANY_ID, 2026, 10, 'closed']);
     const id = await createDraftVoucher(db, { ...voucherInput, docDate: '2026-10-15' });
     await expect(finalizeVoucher(db, id)).rejects.toBeInstanceOf(PeriodClosedError);
+  });
+
+  it('reads a closed period the same way for the voucher screen and for finalize (M1b T15-m5)', async () => {
+    const opened = await openRegisteredDb();
+    db = opened;
+    await opened.execute('INSERT INTO periods (id, company_id, year, month, status) VALUES (?, ?, ?, ?, ?)', [newId(), DEV_COMPANY_ID, 2026, 10, 'closed']);
+    await opened.execute('INSERT INTO periods (id, company_id, year, month, status) VALUES (?, ?, ?, ?, ?)', [newId(), DEV_COMPANY_ID, 2026, 11, 'open']);
+    const closed = await Promise.all([10, 11, 12].map((month) => isPeriodClosed(opened, DEV_COMPANY_ID, 2026, month)));
+    expect(closed).toEqual([true, false, false]);
   });
 
   it('starts a new series when the device gets a new code', async () => {

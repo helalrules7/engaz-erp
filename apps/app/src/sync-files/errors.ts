@@ -8,3 +8,13 @@ export class SyncFileError extends Error {
     super(key);
   }
 }
+
+/**
+ * M1b T13-m1: maps an unexpected failure to the catalog message the screen shows, and warns the original cause first,
+ * so the reason a file could not be written, shared or read is not lost. A SyncFileError passes through as it is.
+ */
+export function asSyncFileError(cause: unknown, key: MessageKey): SyncFileError {
+  if (cause instanceof SyncFileError) return cause;
+  console.warn(`ENGAZ: ${key}`, cause);
+  return new SyncFileError(key);
+}
