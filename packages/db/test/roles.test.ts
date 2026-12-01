@@ -101,7 +101,7 @@ describe('database roles (M1c, M1a final review T4)', () => {
     await expect(sync.insert(projects).values({ id: '0193a0c4-0000-7000-8000-00000000a002', companyId: A, code: 'P2', name: 'x' })).rejects.toSatisfy(failsWith('42501'));
   });
 
-  it('gives the PowerSync role no SELECT on unpublished tables, so no read of the password or refresh-token hashes (review I4)', async () => {
+  it('gives the PowerSync role no SELECT on unpublished tables (review I4)', async () => {
     for (const table of ['user_credentials', 'refresh_sessions']) {
       await expect(sync.execute(sql`SELECT count(*) FROM ${sql.identifier(table)}`)).rejects.toSatisfy(failsWith('42501'));
     }
@@ -131,6 +131,7 @@ describe('database roles (M1c, M1a final review T4)', () => {
   it('stops without echoing the API password when the PowerSync password is unset', async () => {
     const result = await runRolesScriptWith(`ENGAZ_API_DB_PASSWORD='${API_PASSWORD}'`);
     expect(result.exitCode).not.toBe(0);
+    expect(result.output).toContain('ENGAZ_POWERSYNC_DB_PASSWORD is not set');
     // psql's error window is about 30 characters, so look for the tail of the password, not the whole of it.
     expect(result.output).not.toContain(API_PASSWORD.slice(-12));
   });

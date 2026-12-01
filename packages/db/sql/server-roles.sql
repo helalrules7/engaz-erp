@@ -36,8 +36,9 @@ GRANT engaz_app TO engaz_api;
 
 -- PowerSync's replication user, as its Postgres guide asks: REPLICATION for the slot, BYPASSRLS or its first snapshot
 -- of the RLS tables sees zero rows, and read-only access to the published tables.
--- The grants only give no SELECT on unpublished tables. A REPLICATION role can still open its own logical slot, and
--- decoding through a slot of its own is closed in the server image (Task 15).
+-- REPLICATION also allows BASE_BACKUP over the same connection, so this password can copy every table: treat it like
+-- the database owner's password. The server image closes only decoding through test_decoding (Task 15).
+-- Password hashes stay safe from offline cracking because the API mixes in a secret only it holds (Task 19).
 SELECT 'CREATE ROLE engaz_powersync LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engaz_powersync') \gexec
 ALTER ROLE engaz_powersync WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION BYPASSRLS PASSWORD :'powersync_password';
 GRANT USAGE ON SCHEMA public TO engaz_powersync;
