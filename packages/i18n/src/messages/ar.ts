@@ -364,6 +364,9 @@ export const ar = {
   'stale.body': 'آخر مزامنة {when}. فيه {count} مستند مستني رفع. وصّل الجهاز بالنت، أو صدّر ملف مزامنة وابعته للمحاسب. الشغل محفوظ على الجهاز.',
   // M1c-1 Task 9
   'state.noDeviceYet': 'الجهاز ده لسه ماسجّلش دخول على السيرفر، فمفيش شغل يتصدّر.',
+  // M1c-1 Task 12 (Electron dialogs: Arabic, then English)
+  'desktop.portInUse': 'البورت {port} مستخدم من برنامج تاني. اقفله وافتح إنجاز تاني.',
+  'desktop.loadFailed': 'إنجاز ماقدرش يفتح شاشاته: {reason}',
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof ar;

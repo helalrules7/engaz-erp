@@ -3,6 +3,7 @@
 node_modules/
 SERVER.md
 dist/
+apps/desktop/release/
 .turbo/
 *.db
 *.db-wal

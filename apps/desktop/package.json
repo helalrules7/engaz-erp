@@ -1,15 +1,23 @@
 {
   "name": "@engaz/desktop",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "main.mjs",
+  "main": "dist/main.cjs",
+  "description": "ENGAZ desktop: the ENGAZ web app in Electron",
+  "author": "ENGAZ",
   "scripts": {
-    "start": "electron .",
-    "test": "vitest run"
+    "build": "tsx scripts/build.ts",
+    "start": "pnpm run build && electron .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
+    "@engaz/i18n": "workspace:*",
+    "@types/node": "^26.6.11",
     "electron": "^45.5.0",
+    "esbuild": "0.28.2",
+    "tsx": "^4.23.15",
     "vitest": "^5.1.2"
   }
 }

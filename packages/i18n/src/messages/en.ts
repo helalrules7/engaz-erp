@@ -362,4 +362,7 @@ export const en: Record<MessageKey, string> = {
   'stale.body': 'Last sync {when}. {count} documents are waiting to upload. Connect the device to the internet, or export a sync file and send it to the accountant. Your work is kept on this device.',
   // M1c-1 Task 9
   'state.noDeviceYet': 'This device has not signed in to the server yet, so there is no work to export.',
+  // M1c-1 Task 12 (Electron dialogs: Arabic, then English)
+  'desktop.portInUse': 'Port {port} is used by another program. Close it and open ENGAZ again.',
+  'desktop.loadFailed': 'ENGAZ could not open its screens: {reason}',
 };
