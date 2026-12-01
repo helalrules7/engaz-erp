@@ -3,6 +3,11 @@
 # and project name). Every port is on 127.0.0.1: nginx on the host reaches the API and PowerSync. Images are pinned.
 name: engaz-staging
 
+x-pgbackrest: &pgbackrest
+  env_file:
+    - path: ${ENGAZ_PGBACKREST_ENV:?ENGAZ_PGBACKREST_ENV must be set in the .env}
+      required: true
+
 # A shared server: no container log grows without bound.
 x-logging: &logging
   logging:
@@ -13,21 +18,35 @@ x-logging: &logging
 
 services:
   pg-db:
-    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    build: ./postgres
+    image: engaz-postgres:18
     restart: unless-stopped
-    <<: *logging
+    <<: [*pgbackrest, *logging]
     environment:
       POSTGRES_USER: ${PG_USER:?PG_USER must be set in the .env}
       POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD must be set in the .env}
       POSTGRES_DB: ${PG_DB:?PG_DB must be set in the .env}
+      PGBACKREST_PG1_USER: ${PG_USER:?PG_USER must be set in the .env}
       # Read by packages/db/sql/server-roles.sql through psql's \getenv, never from a command line.
       ENGAZ_API_DB_PASSWORD: ${ENGAZ_API_DB_PASSWORD:?ENGAZ_API_DB_PASSWORD must be set in the .env}
       ENGAZ_POWERSYNC_DB_PASSWORD: ${ENGAZ_POWERSYNC_DB_PASSWORD:?ENGAZ_POWERSYNC_DB_PASSWORD must be set in the .env}
-    command: ["postgres", "-c", "wal_level=logical"]
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=engaz archive-push %p
+      - -c
+      - archive_timeout=900
     ports:
       - "127.0.0.1:${ENGAZ_PG_PORT:-5442}:5432"
     volumes:
       - pg_data:/var/lib/postgresql
+      - pg_socket:/var/run/postgresql
+      - pg_spool:/var/spool/pgbackrest
+      - ${ENGAZ_BACKUP_DIR:?ENGAZ_BACKUP_DIR must be set in the .env}:/var/lib/pgbackrest
       - ../../packages/db/sql/server-roles.sql:/engaz/server-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
@@ -134,6 +153,26 @@ services:
     mem_limit: 256m
     cpus: 0.5
 
+  backup:
+    image: engaz-postgres:18
+    restart: unless-stopped
+    <<: [*pgbackrest, *logging]
+    user: postgres
+    depends_on:
+      pg-db:
+        condition: service_healthy
+    environment:
+      PGBACKREST_PG1_USER: ${PG_USER:?PG_USER must be set in the .env}
+      ENGAZ_BACKUP_PUSH_URL: ${ENGAZ_BACKUP_PUSH_URL:-}
+      ENGAZ_BACKUP_AT: ${ENGAZ_BACKUP_AT:-01:30}
+    entrypoint: ["engaz-backup-loop"]
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - pg_socket:/var/run/postgresql
+      - ${ENGAZ_BACKUP_DIR:?ENGAZ_BACKUP_DIR must be set in the .env}:/var/lib/pgbackrest
+    mem_limit: 256m
+    cpus: 0.5
+
   uptime-kuma:
     image: louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a
     profiles: ["monitoring"]
@@ -149,4 +188,6 @@ services:
 volumes:
   pg_data:
   pg_storage_data:
+  pg_socket:
+  pg_spool:
   kuma_data:
