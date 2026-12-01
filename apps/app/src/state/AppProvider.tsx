@@ -368,18 +368,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (before && (before.deviceId !== response.device.id || before.userId !== response.user.id)) {
       throw new LocalWorkKeptError((await opened.getUploadQueueStats()).count);
     }
-    await completeLogin(opened, API_URL, response);
     // D1 (review I2, N7): from now on the escrow copy opens with this login's escrow key: wrapped again when it opened only
     // with an older master's key (every vault), and written when the device has none only where no PIN setup will write
     // it (the desktop, Task 13): the browser's setupPin writes its copy with this same key, and a copy written before the
-    // PIN would leave an escrow-only profile if the tab closes first. The server recorded this login's master for the
-    // device (devices.escrow_key_id), which the old-key check reads. After completeLogin only: the device check above
-    // never lets another device's copy be wrapped. Native keeps no copy: rewrapEscrow does nothing there.
+    // PIN would leave an escrow-only profile if the tab closes first. Native keeps no copy: rewrapEscrow does nothing there.
+    // Before completeLogin (Task 6 fix round 1): the server moves devices.escrow_key_id, which the old-key check reads, to
+    // this login's master only when the device presents the refresh token completeLogin stores, so a stored login token
+    // always means the copy was already wrapped again. It is safe because every escrow key the server hands out is derived
+    // for response.device.id: a copy opens only with keys of its own device (here and in openWithEscrow). The device check
+    // above is not what makes it safe.
     const keyNow = openKey.current;
     const copy = { exists: keyVault.hasEscrowCopy(), opensWithCurrent: keyVault.unlockWithEscrow(response.dbKeyEscrowHex) !== null };
     if (keyNow !== null && shouldWriteEscrowAfterLogin(copy, keyVault.pinUnlocksKey)) {
       keyVault.rewrapEscrow(keyNow, { keyHex: response.dbKeyEscrowHex, deviceId: response.device.id });
     }
+    await completeLogin(opened, API_URL, response);
     if (!keyVault.pinUnlocksKey) await unlockPinAfterPasswordLogin(opened);
     lastLogin.current = response;
     const needsPin = keyVault.pinUnlocksKey ? !keyVault.hasProtectedKey() : pinLockedOut.current || !(await hasPin(opened));

@@ -62,7 +62,8 @@ type RefreshSession = typeof refreshSessions.$inferSelect;
 
 /**
  * escrow: true when the answer hands out the escrow keys too (a password login), false for a refresh (the sync-file key
- * only). D1 (review I2): the device row records the master behind them, for the old-key check.
+ * only). D1 (review I2, Task 6 fix round 1): the NEW session row records the master behind them. The device row takes
+ * them only when the device presents this session's token (refresh), so an answer lost on its way never moves it.
  */
 async function startSession(
   tx: Tx,
@@ -75,6 +76,7 @@ async function startSession(
   const sessionId = newId();
   const refreshToken = newRefreshToken();
   const refreshExpiresAt = new Date(now.getTime() + cfg.refreshTokenTtlDays * 86_400_000);
+  const keyId = masterKeyId(cfg.syncFileKeyHex);
   await tx.insert(refreshSessions).values({
     id: sessionId,
     companyId: profile.companyId,
@@ -82,14 +84,14 @@ async function startSession(
     deviceId,
     tokenHash: hashRefreshToken(refreshToken),
     expiresAt: refreshExpiresAt,
+    fileKeyId: keyId,
+    escrowKeyId: escrow ? keyId : null,
   });
   const access = await issueAccessToken(
     cfg,
     { sub: profile.id, company_id: profile.companyId, device_id: deviceId, role: profile.role, project_ids: profile.projectIds },
     now,
   );
-  const keyId = masterKeyId(cfg.syncFileKeyHex);
-  await touchDevice(tx, deviceId, escrow ? { fileKeyId: keyId, escrowKeyId: keyId } : { fileKeyId: keyId });
   return {
     sessionId,
     tokens: { accessToken: access.token, accessExpiresAt: access.expiresAt.toISOString(), refreshToken, refreshExpiresAt: refreshExpiresAt.toISOString() },
@@ -207,9 +209,10 @@ export async function login(
       }
       device = existing;
     } else {
-      device = await registerDevice(tx, { companyId: profile.companyId, userId: profile.id, kind: input.kind });
+      device = await registerDevice(tx, { companyId: profile.companyId, userId: profile.id, kind: input.kind, keyId: masterKeyId(cfg.syncFileKeyHex) });
     }
     const { tokens } = await startSession(tx, cfg, profile, device.id, now, true);
+    await touchDevice(tx, device.id);
     await writeAudit(tx, {
       companyId: profile.companyId,
       userId: profile.id,
@@ -284,6 +287,11 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
       await revokeForReuse(tx, session, now);
       return { kind: 'invalid' };
     }
+    // D1 (Task 6 fix round 1): the device presented this token, so the answer that carried it arrived, and the app stored
+    // that answer's keys with the token in one transaction (completeLogin, applyRefresh). Only now does the device row
+    // take them; a lost answer leaves it on the keys the device proved before. On a retry too: the token presented again
+    // is the one whose answer arrived, not the unused successor's.
+    await touchDevice(tx, session.deviceId, { fileKeyId: session.fileKeyId, escrowKeyId: session.escrowKeyId });
     const { sessionId, tokens } = await startSession(tx, cfg, profile, session.deviceId, now, false);
     await tx
       .update(refreshSessions)

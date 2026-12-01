@@ -30,9 +30,13 @@ export const devices = pgTable(
     /** Set when the owner chose "revoke and wipe" (A6); the device erases itself on its next contact. */
     wipeRequestedAt: timestamp('wipe_requested_at', { withTimezone: true }),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
-    /** D1 (review I2): masterKeyId of the master behind the sync-file key this device got last (login or refresh); null before M1c. */
+    /**
+     * D1 (review I2, Task 6 fix round 1): masterKeyId of the master behind the sync-file key this device PROVED it stored:
+     * the master of the login that registered it, then refresh_sessions.file_key_id of each token it presents at a
+     * refresh. Never what an answer only handed out: that answer may be lost. Null before M1c.
+     */
     fileKeyId: text('file_key_id'),
-    /** D1: masterKeyId of the master behind the escrow key this device got last (a password login); null before M1c. */
+    /** D1: the same for the escrow key, which only a password login hands out (refresh_sessions.escrow_key_id). Null before M1c. */
     escrowKeyId: text('escrow_key_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -223,6 +227,13 @@ export const refreshSessions = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     /** Review R1: why it ended. Only 'admin_disable' on a never-rotated token is no sign of a second holder; null for rows from before M1b. */
     revokedReason: text('revoked_reason').$type<RefreshRevokeReason>(),
+    /**
+     * D1 (Task 6 fix round 1): masterKeyId of the master behind the sync-file key the answer carrying this token handed
+     * out. devices.file_key_id takes it when the device presents the token. Null for rows from before M1c.
+     */
+    fileKeyId: text('file_key_id'),
+    /** D1: the same for the escrow keys; set only on a session a password login started (a refresh hands out none). */
+    escrowKeyId: text('escrow_key_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

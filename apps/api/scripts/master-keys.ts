@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { sql } from 'drizzle-orm';
-import { createDb, type Db } from '@engaz/db';
+import { createDb, type Db, type Tx } from '@engaz/db';
 
 export interface DeviceOnKey {
   companyId: string;
@@ -17,31 +17,46 @@ export interface DeviceOnKey {
 const SIGNED_OUT_DAYS = 30;
 
 /**
+ * Task 6 fix round 1: both checks must see every company's rows. The database owner and a superuser are not filtered by
+ * row security, so row_security = off changes nothing for them. Any other role (an engaz_app member such as the API's
+ * login) would see no company's rows and read "clean"; with row_security off Postgres refuses its query instead.
+ */
+function withoutRowSecurity<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL row_security = off`);
+    return fn(tx);
+  });
+}
+
+/**
  * D1 (review I2): the devices, in every company, that can still bring something sealed with the master key keyId
- * (masterKeyId), so SYNC_FILE_KEY_PREVIOUS_HEX must keep it:
- * - a device whose sync-file key comes from it (it seals its exports with it until its next refresh or login);
+ * (masterKeyId), so SYNC_FILE_KEY_PREVIOUS_HEX must keep it. The device rows record the keys a device proved it stored
+ * (the token it presents at a refresh, Task 6 fix round 1), never an answer that may be lost on its way:
+ * - a device whose sync-file key comes from it (it seals its exports with it until a newer key is proven);
  * - a web or desktop device whose escrow copy is wrapped with it (only a password login wraps that copy again);
  * - a device whose keys nobody recorded (registered before M1c): counted for every key.
  * Active devices count, and so do devices revoked WITHOUT wipe (their files are still taken and held, A6). A device
  * revoked with wipe (its files are refused) never counts. A device that signed out online (A7) counts for 30 days when its
  * last sync-file key is this one (or unknown): its sign-out first exported the pending work, sealed with that key, and the
  * file may not be imported yet. An offline sign-out never reaches the server, so that device stays active and counted.
- * Runs as the database owner.
+ * Runs as the database owner, and refuses to run where row security would hide rows.
  */
 export async function devicesNeedingKey(db: Db, keyId: string): Promise<DeviceOnKey[]> {
-  const result = await db.execute<{ company_id: string; code: string; kind: string; state: DeviceOnKey['state'] }>(sql`
-    SELECT company_id, code, kind,
-      CASE WHEN revoked_at IS NULL THEN 'active' WHEN revoked_reason = 'signed_out' THEN 'signed_out' ELSE 'revoked' END AS state
-    FROM devices
-    WHERE (
-        (revoked_at IS NULL OR (revoked_reason = 'admin' AND wipe_requested_at IS NULL))
-        AND (file_key_id IS NULL OR file_key_id = ${keyId}
-          OR (kind IN ('web', 'desktop') AND (escrow_key_id IS NULL OR escrow_key_id = ${keyId})))
-      ) OR (
-        revoked_reason = 'signed_out' AND revoked_at > now() - make_interval(days => ${SIGNED_OUT_DAYS})
-        AND (file_key_id IS NULL OR file_key_id = ${keyId})
-      )
-    ORDER BY company_id, code`);
+  const result = await withoutRowSecurity(db, (tx) =>
+    tx.execute<{ company_id: string; code: string; kind: string; state: DeviceOnKey['state'] }>(sql`
+      SELECT company_id, code, kind,
+        CASE WHEN revoked_at IS NULL THEN 'active' WHEN revoked_reason = 'signed_out' THEN 'signed_out' ELSE 'revoked' END AS state
+      FROM devices
+      WHERE (
+          (revoked_at IS NULL OR (revoked_reason = 'admin' AND wipe_requested_at IS NULL))
+          AND (file_key_id IS NULL OR file_key_id = ${keyId}
+            OR (kind IN ('web', 'desktop') AND (escrow_key_id IS NULL OR escrow_key_id = ${keyId})))
+        ) OR (
+          revoked_reason = 'signed_out' AND revoked_at > now() - make_interval(days => ${SIGNED_OUT_DAYS})
+          AND (file_key_id IS NULL OR file_key_id = ${keyId})
+        )
+      ORDER BY company_id, code`),
+  );
   return result.rows.map((row) => ({ companyId: row.company_id, code: row.code, kind: row.kind, state: row.state }));
 }
 
@@ -51,21 +66,31 @@ export async function devicesNeedingKey(db: Db, keyId: string): Promise<DeviceOn
  * sessions of the active web and desktop devices whose escrow copy is on keyId (or unknown) with the reason a user disable
  * uses, 'admin_disable'. The next refresh then answers a quiet invalid_refresh (sessions.ts, review R1: no wipe, no theft
  * alarm), the app shows its paused banner once, and one password login resumes the same device with its local work and
- * wraps the escrow copy again with the current key. It never revokes or wipes the device, and never touches a phone
- * (it moves by refresh). A refresh that was in flight may mint a session after it: run it again, it only finds the
- * devices still on the key. Returns the devices it ended. Runs as the database owner.
+ * wraps the escrow copy again with the current key; the device row moves at the refresh that presents that login's token.
+ * Until then a re-run skips the device (Task 6 fix round 1): its newest session is a live one a password login started on
+ * another master than keyId (the current one, once keyId was rotated out), so it never sees the banner twice. It never
+ * revokes or wipes the device, and never touches a phone (it moves by refresh). A refresh that was in flight may mint a
+ * session after it: run it again, it only finds the devices still on the key. Returns the devices it ended. Runs as the
+ * database owner, and refuses to run where row security would hide rows.
  */
 export async function endSessionsOnKey(db: Db, keyId: string): Promise<DeviceOnKey[]> {
-  const result = await db.execute<{ company_id: string; code: string; kind: string }>(sql`
-    WITH due AS (
-      SELECT id, company_id, code, kind FROM devices
-      WHERE revoked_at IS NULL AND kind IN ('web', 'desktop') AND (escrow_key_id IS NULL OR escrow_key_id = ${keyId})
-    ), ended AS (
-      UPDATE refresh_sessions SET revoked_at = now(), revoked_reason = 'admin_disable'
-      WHERE revoked_at IS NULL AND device_id IN (SELECT id FROM due)
-      RETURNING device_id
-    )
-    SELECT company_id, code, kind FROM due ORDER BY company_id, code`);
+  const result = await withoutRowSecurity(db, (tx) =>
+    tx.execute<{ company_id: string; code: string; kind: string }>(sql`
+      WITH due AS (
+        SELECT d.id, d.company_id, d.code, d.kind FROM devices d
+        WHERE d.revoked_at IS NULL AND d.kind IN ('web', 'desktop') AND (d.escrow_key_id IS NULL OR d.escrow_key_id = ${keyId})
+          AND NOT EXISTS (
+            SELECT 1 FROM refresh_sessions s
+            WHERE s.device_id = d.id AND s.escrow_key_id <> ${keyId} AND s.revoked_at IS NULL AND s.expires_at > now()
+              AND s.created_at = (SELECT max(n.created_at) FROM refresh_sessions n WHERE n.device_id = d.id)
+          )
+      ), ended AS (
+        UPDATE refresh_sessions SET revoked_at = now(), revoked_reason = 'admin_disable'
+        WHERE revoked_at IS NULL AND device_id IN (SELECT id FROM due)
+        RETURNING device_id
+      )
+      SELECT company_id, code, kind FROM due ORDER BY company_id, code`),
+  );
   return result.rows.map((row) => ({ companyId: row.company_id, code: row.code, kind: row.kind, state: 'active' as const }));
 }
 

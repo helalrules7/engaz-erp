@@ -22,8 +22,13 @@ export interface DeviceRecord {
   wipeRequested: boolean;
 }
 
-/** New devices join without approval (decision 16) and get the next code of their kind; codes are never reused. */
-export async function registerDevice(tx: Tx, input: { companyId: string; userId: string; kind: DeviceKind }): Promise<DeviceRecord> {
+/**
+ * New devices join without approval (decision 16) and get the next code of their kind; codes are never reused.
+ * keyId (D1, Task 6 fix round 1): masterKeyId of the master the registering login hands out. A device registered under
+ * it never held an older key, so both key ids start on it: a first login whose answer never arrived leaves no row with
+ * no key recorded, which would count for every key and block every drop.
+ */
+export async function registerDevice(tx: Tx, input: { companyId: string; userId: string; kind: DeviceKind; keyId: string }): Promise<DeviceRecord> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.companyId} || ':' || ${input.kind}))`);
   const rows = await tx
     .select({ count: sql<number>`count(*)::int` })
@@ -31,7 +36,9 @@ export async function registerDevice(tx: Tx, input: { companyId: string; userId:
     .where(and(eq(devices.companyId, input.companyId), eq(devices.kind, input.kind)));
   const code = deviceCodeFor(input.kind, (rows[0]?.count ?? 0) + 1);
   const id = newId();
-  await tx.insert(devices).values({ id, companyId: input.companyId, userId: input.userId, kind: input.kind, code });
+  await tx
+    .insert(devices)
+    .values({ id, companyId: input.companyId, userId: input.userId, kind: input.kind, code, fileKeyId: input.keyId, escrowKeyId: input.keyId });
   return { id, companyId: input.companyId, userId: input.userId, kind: input.kind, code, revokedAt: null, revokedReason: null, wipeRequested: false };
 }
 
@@ -51,12 +58,17 @@ export async function loadDevice(tx: Tx, deviceId: string): Promise<DeviceRecord
 }
 
 /**
- * keys (D1, review I2): the masterKeyId behind the keys a session start hands out: the sync-file key at every login and
- * refresh, the escrow key too at a password login. The old-key check (scripts/master-keys.ts) reads them.
+ * keys (D1, review I2, Task 6 fix round 1): the key ids a device PROVED it stored, never the ones an answer only handed
+ * out. refresh passes those of the session whose token the device presented: the answer that carried that token
+ * arrived, and the app stores the token and that answer's keys in one transaction (completeLogin, applyRefresh). A null
+ * id (a refresh hands out no escrow key; a session from before M1c records none) leaves the device's id as it is. The
+ * old-key check (scripts/master-keys.ts) reads them.
  */
-export async function touchDevice(tx: Tx, deviceId: string, keys?: { fileKeyId: string; escrowKeyId?: string }): Promise<void> {
+export async function touchDevice(tx: Tx, deviceId: string, keys?: { fileKeyId: string | null; escrowKeyId: string | null }): Promise<void> {
+  const fileKeyId = keys?.fileKeyId ?? null;
+  const escrowKeyId = keys?.escrowKeyId ?? null;
   await tx
     .update(devices)
-    .set({ lastSeenAt: new Date(), ...keys })
+    .set({ lastSeenAt: new Date(), ...(fileKeyId === null ? {} : { fileKeyId }), ...(escrowKeyId === null ? {} : { escrowKeyId }) })
     .where(eq(devices.id, deviceId));
 }

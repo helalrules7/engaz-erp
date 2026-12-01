@@ -1,3 +1,5 @@
+import { eq } from 'drizzle-orm';
+import { devices, users } from '@engaz/db';
 import { newId } from '@engaz/domain';
 import { deriveDeviceEscrowKey, deriveDeviceSyncKey, encryptSyncFile } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -49,6 +51,24 @@ describe('master key rotation (M1a re-review R-M6, D1)', () => {
     const response = await env.app.inject({ method: 'POST', url: '/api/sync/import-file', headers: { authorization: `Bearer ${importerToken}` }, payload: { file } });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: 'invalid_sync_file' });
+  });
+
+  it('gives the previous escrow keys in both refusals that carry an escrow key: a device revoked without wipe, a disabled user', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const revoked = await loginAs(env.app, company, 'accountant', 'web');
+    const disabled = await loginAs(env.app, company, 'treasurer', 'web');
+    await env.db.update(devices).set({ revokedAt: new Date(), revokedReason: 'admin' }).where(eq(devices.id, revoked.deviceId));
+    await env.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, company.users.treasurer));
+    const loginAgain = (email: string, deviceId: string) =>
+      env.app.inject({ method: 'POST', url: '/api/auth/login', payload: { identifier: email, password: TEST_PASSWORD, device: { kind: 'web', deviceId } } });
+    const escrowFor = (deviceId: string) => ({
+      dbKeyEscrowHex: deriveDeviceEscrowKey(testConfig.syncFileKeyHex, company.companyId, deviceId),
+      dbKeyEscrowPreviousHex: [NEWER, OLDER].map((master) => deriveDeviceEscrowKey(master, company.companyId, deviceId)),
+    });
+    const refusedRevoked = await loginAgain(company.emails.accountant, revoked.deviceId);
+    expect([refusedRevoked.statusCode, refusedRevoked.json()]).toEqual([403, { error: 'device_revoked', wipe: false, ...escrowFor(revoked.deviceId) }]);
+    const refusedDisabled = await loginAgain(company.emails.treasurer, disabled.deviceId);
+    expect([refusedDisabled.statusCode, refusedDisabled.json()]).toEqual([403, { error: 'user_disabled', ...escrowFor(disabled.deviceId) }]);
   });
 
   it('hands out the current sync-file key at every refresh, and never an escrow key (D1, A5)', async () => {
