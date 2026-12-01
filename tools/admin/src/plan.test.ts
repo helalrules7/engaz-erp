@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminClient } from './client';
-import { demoPlanSchema, runPlan } from './plan';
+import { AdminApiError } from './client';
+import { demoPlanSchema, failureCode, PlanFailure, runPlan } from './plan';
 
 function fakeClient(): AdminClient & { calls: string[] } {
   const calls: string[] = [];
@@ -49,6 +50,32 @@ describe('demo plan (M1c)', () => {
   it('stops at a project code the plan does not define', async () => {
     const broken = demoPlanSchema.parse({ users: [{ email: 'e@example.com', name: 'e', role: 'engineer', projects: ['P9'] }] });
     await expect(runPlan(fakeClient(), broken)).rejects.toThrow('Project P9 is not in this plan');
+  });
+
+  it('hands back what was created when a user fails partway, passwords included', async () => {
+    const three = demoPlanSchema.parse({
+      projects: [{ code: 'P1', name: 'p' }],
+      users: [1, 2, 3].map((n) => ({ email: `u${n}@example.com`, name: `u${n}`, role: 'accountant' })),
+      cashBoxes: [{ name: 'box', kind: 'cash', accountCode: '1101' }],
+    });
+    const client = fakeClient();
+    let created = 0;
+    client.createUser = async (input) => {
+      if (++created === 3) throw new AdminApiError(409, 'email_taken');
+      return { id: `id-${input.email}` };
+    };
+    let n = 0;
+    const failure = await runPlan(client, three, () => `pw-${++n}`).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(PlanFailure);
+    const { report, cause } = failure as PlanFailure;
+    expect(report.projects).toHaveLength(1);
+    expect(report.users.map((user) => [user.email, user.password])).toEqual([
+      ['u1@example.com', 'pw-1'],
+      ['u2@example.com', 'pw-2'],
+    ]);
+    expect(report.cashBoxes).toEqual([]);
+    expect(failureCode(cause)).toBe('email_taken');
+    expect(failureCode(new TypeError('x'))).toBe('TypeError');
   });
 
   it('refuses a plan with a bad e-mail or an unknown role', () => {

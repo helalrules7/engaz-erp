@@ -16,6 +16,8 @@ export const bootstrapInput = z.object({
 export interface BootstrapResult {
   companyId: string;
   ownerId: string;
+  /** The lower-cased e-mail the owner was stored with. */
+  email: string;
   /** Shown once and never stored in clear: the owner signs in with it; the other users come from the admin API. */
   password: string;
 }
@@ -44,7 +46,17 @@ export async function bootstrapCompany(db: Db, raw: unknown): Promise<BootstrapR
     await tx.insert(userCredentials).values({ userId: ownerId, companyId, passwordHash });
     await writeAudit(tx, { companyId, userId: ownerId, deviceId: null, action: 'company.bootstrap', tableName: 'companies', rowId: companyId });
   });
-  return { companyId, ownerId, password };
+  return { companyId, ownerId, email, password };
+}
+
+/** A message that names the failure and never echoes query parameters (Drizzle's own message carries the password hash). */
+export function safeFailureMessage(error: unknown): string {
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  const state = [error, cause].map((e) => (e as { code?: unknown } | null)?.code).find((code) => typeof code === 'string');
+  if (typeof state === 'string') return `bootstrap failed: ${state}`;
+  // Our own refusals (validation, duplicate e-mail) hold no query values.
+  if (error instanceof Error && /already exists$/.test(error.message)) return `bootstrap failed: ${error.message}`;
+  return `bootstrap failed: ${error instanceof Error ? error.name : 'unknown error'}`;
 }
 
 // CLI (inside the API container): ENGAZ_COMPANY_NAME, ENGAZ_OWNER_EMAIL and ENGAZ_OWNER_NAME in the environment.
@@ -59,7 +71,10 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
       ownerName: process.env.ENGAZ_OWNER_NAME,
     });
     console.error('The password shows once: hand it to the owner and keep no copy.');
-    console.log(JSON.stringify({ companyId: result.companyId, ownerId: result.ownerId, email: process.env.ENGAZ_OWNER_EMAIL?.toLowerCase(), password: result.password }));
+    console.log(JSON.stringify({ companyId: result.companyId, ownerId: result.ownerId, email: result.email, password: result.password }));
+  } catch (error) {
+    console.error(safeFailureMessage(error));
+    process.exitCode = 1;
   } finally {
     await pool.end();
   }

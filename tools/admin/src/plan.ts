@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { ROLES } from '@engaz/domain';
 import { z } from 'zod';
-import type { AdminClient } from './client';
+import { AdminApiError, type AdminClient } from './client';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 
@@ -20,6 +20,23 @@ export interface PlanReport {
   cashBoxes: { name: string; id: string }[];
 }
 
+/** A failure partway through: `report` holds everything already created (users' passwords included), so the caller can still show it. */
+export class PlanFailure extends Error {
+  override name = 'PlanFailure';
+  constructor(
+    readonly report: PlanReport,
+    override readonly cause: unknown,
+  ) {
+    super(`The plan stopped partway: ${cause instanceof Error ? cause.message : 'unknown error'}`);
+  }
+}
+
+/** The public error code only: the API's error code, else the error's class name. Never a body or a token. */
+export function failureCode(error: unknown): string {
+  if (error instanceof AdminApiError) return error.code;
+  return error instanceof Error ? error.name : 'unknown_error';
+}
+
 /** 15 random bytes: 20 characters, inside the password policy (A1). */
 export function newPassword(): string {
   return randomBytes(15).toString('base64url');
@@ -28,6 +45,15 @@ export function newPassword(): string {
 /** Projects first (users and boxes name them by code), then users, then cash boxes. Stops at the first refusal. */
 export async function runPlan(client: AdminClient, plan: DemoPlan, password: () => string = newPassword): Promise<PlanReport> {
   const report: PlanReport = { projects: [], users: [], cashBoxes: [] };
+  try {
+    await applyPlan(client, plan, password, report);
+  } catch (error) {
+    throw new PlanFailure(report, error);
+  }
+  return report;
+}
+
+async function applyPlan(client: AdminClient, plan: DemoPlan, password: () => string, report: PlanReport): Promise<void> {
   const projectIds = new Map<string, string>();
   for (const project of plan.projects) {
     const { id } = await client.createProject(project);
@@ -49,5 +75,4 @@ export async function runPlan(client: AdminClient, plan: DemoPlan, password: () 
     const { id } = await client.createCashBox({ name: box.name, kind: box.kind, accountCode: box.accountCode, projectId: box.project ? idOf(box.project) : null });
     report.cashBoxes.push({ name: box.name, id });
   }
-  return report;
 }

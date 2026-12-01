@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { openAdminClient } from './client';
-import { demoPlanSchema, runPlan } from './plan';
+import { demoPlanSchema, failureCode, PlanFailure, runPlan } from './plan';
 
 const USAGE = `Usage (ENGAZ_API_URL, ENGAZ_ADMIN_EMAIL and ENGAZ_ADMIN_PASSWORD in the environment, never on the command line):
   pnpm --filter @engaz/admin admin apply <plan.json>                 projects, users, cash boxes; each new password shows once
@@ -23,9 +23,18 @@ try {
   if (command === 'apply') {
     const file = args[0];
     if (!file) throw new Error(USAGE);
-    const report = await runPlan(client, demoPlanSchema.parse(JSON.parse(readFileSync(file, 'utf8'))));
-    console.error('Each password below shows once: hand it to its user and keep no copy.');
-    console.log(JSON.stringify(report, null, 2));
+    const plan = demoPlanSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+    try {
+      const report = await runPlan(client, plan);
+      console.error('Each password below shows once: hand it to its user and keep no copy.');
+      console.log(JSON.stringify(report, null, 2));
+    } catch (error) {
+      if (!(error instanceof PlanFailure)) throw error;
+      // What was created exists on the server: print it (passwords included) so nothing is lost, then fail.
+      console.error('The plan stopped partway. Everything created so far is below (each password shows once); fix the cause and apply only the rest.');
+      console.log(JSON.stringify({ ...error.report, failed: failureCode(error.cause) }, null, 2));
+      process.exitCode = 1;
+    }
   } else if (command === 'devices') {
     for (const device of await client.listDevices()) {
       console.log([device.code, device.kind, device.displayName, device.revokedAt ? 'revoked' : 'active', device.lastSeenAt ?? 'never'].join('\t'));
