@@ -7,9 +7,21 @@
 -- server log, not even one that fails (log_min_error_statement defaults to error).
 SET log_min_error_statement = panic;
 SET log_statement = 'none';
+SET log_min_duration_statement = -1;
+SET log_min_duration_sample = -1;
+SET log_transaction_sample_rate = 0;
 \getenv api_password ENGAZ_API_DB_PASSWORD
 \getenv powersync_password ENGAZ_POWERSYNC_DB_PASSWORD
--- An unset variable is left as :'name' by psql, which is a syntax error here: the script stops.
+-- Check each variable on its own, before any statement that uses one: a statement that fails is quoted by psql with
+-- the other password already substituted, so the guard must never be a syntax error.
+\if :{?api_password}
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'server-roles.sql: ENGAZ_API_DB_PASSWORD is not set'; END $$;
+\endif
+\if :{?powersync_password}
+\else
+  DO $$ BEGIN RAISE EXCEPTION 'server-roles.sql: ENGAZ_POWERSYNC_DB_PASSWORD is not set'; END $$;
+\endif
 SELECT (length(:'api_password') >= 24 AND length(:'powersync_password') >= 24) AS passwords_ok \gset
 \if :passwords_ok
 \else
@@ -24,6 +36,8 @@ GRANT engaz_app TO engaz_api;
 
 -- PowerSync's replication user, as its Postgres guide asks: REPLICATION for the slot, BYPASSRLS or its first snapshot
 -- of the RLS tables sees zero rows, and read-only access to the published tables.
+-- The grants only give no SELECT on unpublished tables. A REPLICATION role can still open its own logical slot, and
+-- decoding through a slot of its own is closed in the server image (Task 15).
 SELECT 'CREATE ROLE engaz_powersync LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engaz_powersync') \gexec
 ALTER ROLE engaz_powersync WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION BYPASSRLS PASSWORD :'powersync_password';
 GRANT USAGE ON SCHEMA public TO engaz_powersync;

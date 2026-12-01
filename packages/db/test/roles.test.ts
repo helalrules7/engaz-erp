@@ -3,6 +3,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { companies, createDb, migrateDb, projects, withTenant, type Db } from '../src/index';
+import { failsWith } from './sqlstate';
 
 const A = '00000000-0000-4000-8000-0000000000a1';
 const PROJECT = '0193a0c4-0000-7000-8000-00000000a001';
@@ -16,15 +17,6 @@ let owner: Db;
 let api: Db;
 let sync: Db;
 
-function sqlStateOf(error: unknown): string | null {
-  if (typeof error !== 'object' || error === null) return null;
-  const record = error as { code?: unknown; cause?: unknown };
-  if (typeof record.code === 'string') return record.code;
-  return record.cause !== undefined ? sqlStateOf(record.cause) : null;
-}
-
-const failsWith = (code: string) => (error: unknown) => sqlStateOf(error) === code;
-
 function connect(user?: string, password?: string): Db {
   const url = new URL(container.getConnectionUri());
   if (user && password) {
@@ -37,9 +29,13 @@ function connect(user?: string, password?: string): Db {
 }
 
 /** Runs the script the way the server does: psql as the owner, passwords only in the environment. */
+async function runRolesScriptWith(env: string): Promise<{ exitCode: number; output: string }> {
+  const command = `${env} psql -v ON_ERROR_STOP=1 -U ${container.getUsername()} -d ${container.getDatabase()} -f /engaz/server-roles.sql`;
+  return container.exec(['sh', '-c', command]);
+}
+
 async function runRolesScript(): Promise<void> {
-  const command = `ENGAZ_API_DB_PASSWORD='${API_PASSWORD}' ENGAZ_POWERSYNC_DB_PASSWORD='${SYNC_PASSWORD}' psql -v ON_ERROR_STOP=1 -U ${container.getUsername()} -d ${container.getDatabase()} -f /engaz/server-roles.sql`;
-  const result = await container.exec(['sh', '-c', command]);
+  const result = await runRolesScriptWith(`ENGAZ_API_DB_PASSWORD='${API_PASSWORD}' ENGAZ_POWERSYNC_DB_PASSWORD='${SYNC_PASSWORD}'`);
   if (result.exitCode !== 0) throw new Error(`server-roles.sql failed:\n${result.output}`);
 }
 
@@ -105,7 +101,7 @@ describe('database roles (M1c, M1a final review T4)', () => {
     await expect(sync.insert(projects).values({ id: '0193a0c4-0000-7000-8000-00000000a002', companyId: A, code: 'P2', name: 'x' })).rejects.toSatisfy(failsWith('42501'));
   });
 
-  it('never lets the PowerSync role read the password or refresh-token hashes: only the published tables (review I4)', async () => {
+  it('gives the PowerSync role no SELECT on unpublished tables, so no read of the password or refresh-token hashes (review I4)', async () => {
     for (const table of ['user_credentials', 'refresh_sessions']) {
       await expect(sync.execute(sql`SELECT count(*) FROM ${sql.identifier(table)}`)).rejects.toSatisfy(failsWith('42501'));
     }
@@ -117,8 +113,25 @@ describe('database roles (M1c, M1a final review T4)', () => {
     expect(granted.rows.map((row) => row.name)).toEqual(published.rows.map((row) => row.name));
   });
 
-  it('runs again on a redeploy without changing anything', async () => {
+  it('runs again on a redeploy without changing anything, and takes back every old grant first', async () => {
+    await owner.execute(sql`GRANT SELECT ON user_credentials, refresh_sessions TO engaz_powersync`);
     await runRolesScript();
     expect(await role('engaz_api')).toEqual({ rolcanlogin: true, rolsuper: false, rolbypassrls: false, rolreplication: false, owned: 0 });
+    expect(await role('engaz_powersync')).toEqual({ rolcanlogin: true, rolsuper: false, rolbypassrls: true, rolreplication: true, owned: 0 });
+    for (const table of ['user_credentials', 'refresh_sessions']) {
+      await expect(sync.execute(sql`SELECT count(*) FROM ${sql.identifier(table)}`)).rejects.toSatisfy(failsWith('42501'));
+    }
+    const granted = await owner.execute<{ name: string }>(
+      sql`SELECT table_name AS name FROM information_schema.role_table_grants WHERE grantee = 'engaz_powersync' AND privilege_type = 'SELECT' ORDER BY 1`,
+    );
+    const published = await owner.execute<{ name: string }>(sql`SELECT tablename AS name FROM pg_publication_tables WHERE pubname = 'powersync' ORDER BY 1`);
+    expect(granted.rows.map((row) => row.name)).toEqual(published.rows.map((row) => row.name));
+  });
+
+  it('stops without echoing the API password when the PowerSync password is unset', async () => {
+    const result = await runRolesScriptWith(`ENGAZ_API_DB_PASSWORD='${API_PASSWORD}'`);
+    expect(result.exitCode).not.toBe(0);
+    // psql's error window is about 30 characters, so look for the tail of the password, not the whole of it.
+    expect(result.output).not.toContain(API_PASSWORD.slice(-12));
   });
 });

@@ -18,6 +18,7 @@ import {
   withTenant,
   type Db,
 } from '../src/index';
+import { failsWith } from './sqlstate';
 
 const A = '00000000-0000-4000-8000-0000000000a1';
 const B = '00000000-0000-4000-8000-0000000000b1';
@@ -28,15 +29,6 @@ const ownerA = '0193a0c4-0000-7000-8000-00000000a0e1';
 let container: StartedPostgreSqlContainer;
 let db: Db;
 let pool: pg.Pool;
-
-function sqlStateOf(error: unknown): string | null {
-  if (typeof error !== 'object' || error === null) return null;
-  const record = error as { code?: unknown; cause?: unknown };
-  if (typeof record.code === 'string') return record.code;
-  return record.cause !== undefined ? sqlStateOf(record.cause) : null;
-}
-
-const failsWith = (code: string) => (error: unknown) => sqlStateOf(error) === code;
 
 beforeAll(async () => {
   container = await new PostgreSqlContainer('postgres:18').withCommand(['postgres', '-c', 'wal_level=logical']).start();
@@ -192,5 +184,12 @@ describe('hardening (M1c, M1a final review T4)', () => {
     await expect(
       db.insert(users).values({ id: '0193a0c4-0000-7000-8000-00000000a0e4', companyId: A, email: 'neg@a.test', displayName: 'n', role: 'accountant', syncScope: 'full', approvalLimit: '-0.01' }),
     ).rejects.toSatisfy(failsWith('23514'));
+  });
+
+  it('accepts a zero per-user approval limit', async () => {
+    const id = '0193a0c4-0000-7000-8000-00000000a0e5';
+    await db.insert(users).values({ id, companyId: A, email: 'zero@a.test', displayName: 'z', role: 'accountant', syncScope: 'full', approvalLimit: '0.00' });
+    const [row] = await db.select().from(users).where(eq(users.id, id));
+    expect(row?.approvalLimit).toBe('0.00');
   });
 });
