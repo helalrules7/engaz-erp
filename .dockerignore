@@ -19,3 +19,5 @@ docs
 e2e/out
 *.mp4
 SERVER.md
+.make-env.*
+.master-key.*

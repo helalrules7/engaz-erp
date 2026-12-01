@@ -172,12 +172,13 @@ ln "$tmp_env" "$out"
 link1=$out
 ln "$tmp_pg" "$out.pgbackrest"
 link2=$out.pgbackrest
+# Both files are complete: from here on a failure (say a closed stdout) must not roll them back.
+link1='' link2=''
 rm -f "$tmp_env" "$tmp_pg"
 
 echo "wrote $out and $out.pgbackrest (mode 600) with these keys:"
 # Key names only: a value line never reaches the output.
 grep -hoE '^[A-Za-z_][A-Za-z0-9_]*=' "$out" "$out.pgbackrest" | tr -d = | paste -sd' ' -
-link1='' link2=''
 if [ "$rotate_master" = 1 ]; then
   echo 'SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX: see the ids with master-key.sh ids (RUNBOOK.md)'
 fi

@@ -25,3 +25,5 @@ apps/app/public/@powersync/
 
 # Agent worktrees made by the Claude Code harness (local only)
 .claude/worktrees/
+.make-env.*
+.master-key.*
