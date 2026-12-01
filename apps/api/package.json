@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch --env-file=../../infra/dev/.env src/server.ts",
     "seed:dev": "tsx --env-file=../../infra/dev/.env scripts/seed-dev.ts",
+    "bundle": "node scripts/bundle.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
@@ -29,6 +30,7 @@
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "better-sqlite3": "^13.2.0",
+    "esbuild": "0.28.2",
     "testcontainers": "^12.2.2",
     "tsx": "^4.23.15"
   }

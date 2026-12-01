@@ -12,7 +12,10 @@ apps/desktop/release/
 .env.*
 !.env.example
 infra/dev/.env
-infra/staging/.env
+infra/server/.env
+# make-env.sh writes <name>.env and <name>.env.pgbackrest anywhere (review m13)
+*.env
+*.env.pgbackrest
 tools/admin/*.local.json
 apps/app/ios/
 apps/app/android/

@@ -1,0 +1,149 @@
+# The ENGAZ stack on a server (M1c). The same file runs the staging instance on the server (project engaz-staging),
+# the smoke run on a developer machine and in CI (smoke.sh, project engaz-smoke) and, later, production (another .env
+# and project name). Every port is on 127.0.0.1: nginx on the host reaches the API and PowerSync. Images are pinned.
+name: engaz-staging
+
+# A shared server: no container log grows without bound.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  pg-db:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      POSTGRES_USER: ${PG_USER:?PG_USER must be set in the .env}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD must be set in the .env}
+      POSTGRES_DB: ${PG_DB:?PG_DB must be set in the .env}
+      # Read by packages/db/sql/server-roles.sql through psql's \getenv, never from a command line.
+      ENGAZ_API_DB_PASSWORD: ${ENGAZ_API_DB_PASSWORD:?ENGAZ_API_DB_PASSWORD must be set in the .env}
+      ENGAZ_POWERSYNC_DB_PASSWORD: ${ENGAZ_POWERSYNC_DB_PASSWORD:?ENGAZ_POWERSYNC_DB_PASSWORD must be set in the .env}
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "127.0.0.1:${ENGAZ_PG_PORT:-5442}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - ../../packages/db/sql/server-roles.sql:/engaz/server-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 1g
+    cpus: 1.5
+
+  pg-storage:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      POSTGRES_USER: ${PG_STORAGE_USER:?PG_STORAGE_USER must be set in the .env}
+      POSTGRES_PASSWORD: ${PG_STORAGE_PASSWORD:?PG_STORAGE_PASSWORD must be set in the .env}
+      POSTGRES_DB: ${PG_STORAGE_DB:?PG_STORAGE_DB must be set in the .env}
+    volumes:
+      - pg_storage_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+    cpus: 0.5
+
+  powersync:
+    image: journeyapps/powersync-service:1.29.1@sha256:4c6c2c4312e7339206dfbc5cc385ae2a6e29e2908fa0b2a2d669f07f3c959635
+    restart: unless-stopped
+    <<: *logging
+    command: ["start", "-r", "unified"]
+    depends_on:
+      pg-db:
+        condition: service_healthy
+      pg-storage:
+        condition: service_healthy
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      NODE_OPTIONS: --max-old-space-size=1000
+      # M1c: the replication role (REPLICATION BYPASSRLS, read-only), never the database owner.
+      PS_DATA_SOURCE_URI: postgres://engaz_powersync:${ENGAZ_POWERSYNC_DB_PASSWORD:?ENGAZ_POWERSYNC_DB_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
+      PS_STORAGE_SOURCE_URI: postgres://${PG_STORAGE_USER:?PG_STORAGE_USER must be set in the .env}:${PG_STORAGE_PASSWORD:?PG_STORAGE_PASSWORD must be set in the .env}@pg-storage:5432/${PG_STORAGE_DB:?PG_STORAGE_DB must be set in the .env}
+      PS_PORT: "8080"
+      PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL:?PS_JWT_SECRET_B64URL must be set in the .env}
+    volumes:
+      - ./powersync/service.yaml:/config/service.yaml:ro
+      - ../dev/powersync/sync-config.yaml:/config/sync-config.yaml:ro
+    ports:
+      - "127.0.0.1:${ENGAZ_POWERSYNC_PORT:-8110}:8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/probes/liveness').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    mem_limit: 1200m
+    cpus: 1.0
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/server/api.Dockerfile
+    image: engaz-api:${ENGAZ_RELEASE:-local}
+    restart: unless-stopped
+    <<: *logging
+    depends_on:
+      pg-db:
+        condition: service_healthy
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: "3000"
+      # nginx on the host reaches the container from the Docker bridge (a private address); M1c-2 sets the real client IP there.
+      TRUST_PROXY: uniquelocal
+      # M1c: engaz_api owns nothing and never bypasses RLS (packages/db/sql/server-roles.sql).
+      DATABASE_URL: postgres://engaz_api:${ENGAZ_API_DB_PASSWORD:?ENGAZ_API_DB_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
+      PS_JWT_SECRET_B64URL: ${PS_JWT_SECRET_B64URL:?PS_JWT_SECRET_B64URL must be set in the .env}
+      # Must match client_auth.audience in ./powersync/service.yaml.
+      JWT_AUDIENCE: engaz-server
+      SYNC_FILE_KEY_HEX: ${SYNC_FILE_KEY_HEX:?SYNC_FILE_KEY_HEX must be set in the .env}
+      SYNC_FILE_KEY_PREVIOUS_HEX: ${SYNC_FILE_KEY_PREVIOUS_HEX:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set in the .env}
+      AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-10}
+    ports:
+      - "127.0.0.1:${ENGAZ_API_PORT:-3110}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    mem_limit: 512m
+    cpus: 1.0
+
+  # One-shot, as the database owner: docker compose ... run --rm migrate
+  migrate:
+    image: engaz-api:${ENGAZ_RELEASE:-local}
+    profiles: ["tools"]
+    depends_on:
+      pg-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${PG_USER:?PG_USER must be set in the .env}:${PG_PASSWORD:?PG_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
+    command: ["node", "dist/migrate.mjs"]
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    <<: *logging
+    ports:
+      - "127.0.0.1:${ENGAZ_KUMA_PORT:-3410}:3001"
+    volumes:
+      - kuma_data:/app/data
+    mem_limit: 256m
+    cpus: 0.5
+
+volumes:
+  pg_data:
+  pg_storage_data:
+  kuma_data:

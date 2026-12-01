@@ -2,7 +2,7 @@ name: engaz-dev
 
 services:
   pg-db:
-    image: postgres:18
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${PG_USER}
@@ -20,7 +20,7 @@ services:
       retries: 10
 
   pg-storage:
-    image: postgres:18
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${PG_STORAGE_USER}
@@ -35,7 +35,7 @@ services:
       retries: 10
 
   powersync:
-    image: journeyapps/powersync-service:${POWERSYNC_TAG}
+    image: journeyapps/powersync-service:1.29.1@sha256:4c6c2c4312e7339206dfbc5cc385ae2a6e29e2908fa0b2a2d669f07f3c959635
     restart: unless-stopped
     command: ["start", "-r", "unified"]
     depends_on:
