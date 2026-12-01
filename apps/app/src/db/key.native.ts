@@ -5,12 +5,9 @@ import { Platform } from 'react-native';
 import type { PinKdfParams, UnwrapResult } from '@engaz/data';
 import { toHex } from '@engaz/sync';
 import type { KeyVault } from './key';
-import { databaseFileUris, keyFormatOf, sqlcipherKey } from './key-format';
+import { databaseFileUris } from './key-format';
+import { createKeyStore } from './key-store';
 
-const KEY_NAME = 'engaz.db.key';
-const DB_NAME = 'engaz.db.name';
-/** Decision C3: 'raw' for a key made from M1c on; no marker for a key from before, which stays a passphrase. */
-const KEY_FORMAT = 'engaz.db.keyformat';
 /** Decision C13: readable only while the phone is unlocked, and never copied into a backup or onto another device. */
 const SECURE: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
@@ -25,28 +22,22 @@ const NATIVE_PIN_KDF: PinKdfParams = { t: 1, m: 1_024, p: 1 };
 
 let keyPromise: Promise<string> | undefined;
 
-async function loadOrCreate(): Promise<string> {
-  const existing = await SecureStore.getItemAsync(KEY_NAME);
-  if (existing) return existing;
-  const key = toHex(globalThis.crypto.getRandomValues(new Uint8Array(32)));
-  // The marker before the key: a raw key saved without it would be opened as a passphrase.
-  await SecureStore.setItemAsync(KEY_FORMAT, 'raw', SECURE);
-  await SecureStore.setItemAsync(KEY_NAME, key, SECURE);
-  return key;
-}
-
-/** Review R-M10: the old file has no key any more; delete it and its journals (best effort, it is unreadable anyway). */
-function deleteDatabaseFiles(name: string): void {
-  const dir: string = Platform.OS === 'ios' ? IOS_LIBRARY_PATH : ANDROID_DATABASE_PATH;
-  for (const uri of databaseFileUris(dir, name)) {
-    try {
+const keyStore = createKeyStore({
+  store: {
+    get: (name) => SecureStore.getItemAsync(name),
+    set: (name, value) => SecureStore.setItemAsync(name, value, SECURE),
+    delete: (name) => SecureStore.deleteItemAsync(name),
+  },
+  deleteFiles(name) {
+    const dir: string = Platform.OS === 'ios' ? IOS_LIBRARY_PATH : ANDROID_DATABASE_PATH;
+    for (const uri of databaseFileUris(dir, name)) {
       const file = new File(uri);
       if (file.exists) file.delete();
-    } catch {
-      // A leftover without its key is unreadable: nothing to do.
     }
-  }
-}
+  },
+  randomKeyHex: () => toHex(globalThis.crypto.getRandomValues(new Uint8Array(32))),
+  now: Date.now,
+});
 
 /**
  * Native: the key lives in the OS keychain (spec 5.12) and the PIN hash inside the encrypted database. A locked PIN
@@ -55,18 +46,16 @@ function deleteDatabaseFiles(name: string): void {
 export const keyVault: KeyVault = {
   pinUnlocksKey: false,
   pinKdf: NATIVE_PIN_KDF,
-  loadKey: () => SecureStore.getItemAsync(KEY_NAME),
+  loadKey: keyStore.loadKey,
   createKey() {
     // Memoized: concurrent first-launch calls share one key and never overwrite a stored one.
-    keyPromise ??= loadOrCreate().catch((cause: unknown) => {
+    keyPromise ??= keyStore.loadOrCreate().catch((cause: unknown) => {
       keyPromise = undefined;
       throw cause;
     });
     return keyPromise;
   },
-  async databaseKey(key) {
-    return sqlcipherKey(key, keyFormatOf(await SecureStore.getItemAsync(KEY_FORMAT)));
-  },
+  databaseKey: keyStore.databaseKey,
   async protectWithPin() {
     // Nothing to wrap on native: setPin stores the PIN hash inside the encrypted database.
   },
@@ -85,15 +74,7 @@ export const keyVault: KeyVault = {
   hasEscrowCopy: () => false,
   async destroy() {
     keyPromise = undefined;
-    const old = (await SecureStore.getItemAsync(DB_NAME)) ?? 'engaz.db';
-    // The new file name first: a kill between the two steps then leaves the old key with a new, empty file. The other
-    // order would leave the old file with no key, and the next start would try a new key on it (the error screen).
-    await SecureStore.setItemAsync(DB_NAME, `engaz-${Date.now().toString(36)}.db`, SECURE);
-    await SecureStore.deleteItemAsync(KEY_NAME);
-    await SecureStore.deleteItemAsync(KEY_FORMAT);
-    deleteDatabaseFiles(old);
+    await keyStore.destroy();
   },
-  async dbFilename() {
-    return (await SecureStore.getItemAsync(DB_NAME)) ?? 'engaz.db';
-  },
+  dbFilename: keyStore.dbFilename,
 };
