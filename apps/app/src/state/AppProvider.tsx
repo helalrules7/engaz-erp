@@ -34,7 +34,8 @@ import { escrowKeysFrom, openEscrowCopy, shouldWriteEscrowAfterLogin, type Escro
 import { syncBlockKindOf, type SyncBlockKind } from './sync-block';
 import { LocalWorkKeptError, type AppState, type Phase } from './types';
 import { isUploadRefusal } from './upload-refusal';
-import { covers, failsOpen, forgetAfterFailedWipe, type WipeClearance } from './wipe-rules';
+import { clearLocalData } from './wipe-flow';
+import { covers, type WipeClearance } from './wipe-rules';
 
 const AppContext = createContext<AppState | null>(null);
 
@@ -143,6 +144,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setPhase({ name: 'blocked', message: t('state.serverChangedBlocked', { server: session.apiUrl, count: pending }) });
       return;
     }
+    // M1b T11-m7: the checks above awaited the database; a wipe that started meanwhile, or a newer database, owns it now.
+    if (wiping.current || dbRef.current !== opened) return;
     await start(opened);
   }
 
@@ -282,31 +285,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function runWipe(message: string, clearance: WipeClearance): Promise<void> {
     const current = dbRef.current;
     if (current) {
-      try {
-        await wipeLocalData(current, clearance);
-      } catch (cause) {
-        if (cause instanceof PendingWorkError) {
-          // Local work is never lost: the wipe stops and the key stays. A late refusal leaves sync disconnected, so
-          // reconnect: the new op uploads, or the user exports it from the message this error shows.
-          reconnect(current);
-          throw cause;
-        }
-        // Final review M1: only A6, or a confirmed wipe of unreadable data, goes on and drops the key after a failure.
-        if (!failsOpen(clearance)) {
-          // Review m6 (owner, round 2): this wipe would fail the same way on every try. Only with an upload queue that
-          // was read and is empty, an explicit "forget" gives the unreadable clearance, which fails open the same way.
-          // Work queued or a queue nobody can read: no question, the key stays, and the screen shows why.
-          const forget = await forgetAfterFailedWipe(
-            () => countPending(current),
-            () => ask(t('state.forgetTitle'), t('state.forgetBody', { reason: errorText(cause) }), t('state.forgetConfirm')),
-          );
-          if (!forget || !failsOpen(forget)) {
-            // The key stays, and so does the work wipeLocalData disconnected: same reconnect as above.
-            reconnect(current);
-            throw cause;
-          }
-        }
-      }
+      // Final review I2: every decision after a failed wipe lives in clearLocalData (wipe-flow.ts) and is unit-tested.
+      await clearLocalData(
+        {
+          wipeLocal: (granted) => wipeLocalData(current, granted),
+          isPendingWork: (cause) => cause instanceof PendingWorkError,
+          countPending: () => countPending(current),
+          confirmForget: (cause) => ask(t('state.forgetTitle'), t('state.forgetBody', { reason: errorText(cause) }), t('state.forgetConfirm')),
+          // M1b T11-m6: clearLocalData syncs again only while the session row is still there.
+          hasSession: async () => (await getSession(current)) !== null,
+          reconnect: async () => reconnect(current),
+        },
+        clearance,
+      );
       setPhase({ name: 'booting' });
       await current.close().catch(() => undefined);
     }
