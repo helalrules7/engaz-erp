@@ -77,4 +77,11 @@ describe('loadConfig', () => {
       expect(() => loadConfig(rest), name).toThrow(name);
     }
   });
+
+  it('lists the CORS origins exactly, with the dev web and the desktop app by default (M1c)', () => {
+    expect(loadConfig(base).corsOrigins).toEqual(['http://localhost:8081', 'http://127.0.0.1:40031']);
+    expect(loadConfig({ ...base, CORS_ORIGINS: 'https://app.example.com, http://127.0.0.1:40031' }).corsOrigins).toEqual(['https://app.example.com', 'http://127.0.0.1:40031']);
+    expect(() => loadConfig({ ...base, CORS_ORIGINS: '*' })).toThrow('CORS_ORIGINS');
+    expect(() => loadConfig({ ...base, CORS_ORIGINS: 'https://app.example.com/path' })).toThrow('CORS_ORIGINS');
+  });
 });

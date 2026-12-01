@@ -16,6 +16,32 @@ export interface ApiConfig {
   ingestLockTimeoutMs: number;
   /** null = /api/dev/* not registered. */
   devRoutes: { secret: string } | null;
+  /** Browser origins that may call the API (CORS). Native apps send no Origin; the server's web is same-origin. */
+  corsOrigins: string[];
+}
+
+/** The Expo web dev server and the desktop app's own origin (apps/desktop, port 40031). */
+export const DEFAULT_CORS_ORIGINS = ['http://localhost:8081', 'http://127.0.0.1:40031'];
+
+/** M0 report (cors origin:true): exact origins only, never a wildcard, a path or another scheme. */
+function parseCorsOrigins(raw: string | undefined): string[] {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_CORS_ORIGINS;
+  const origins = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+  for (const origin of origins) {
+    let parsed: URL;
+    try {
+      parsed = new URL(origin);
+    } catch {
+      throw new Error(`CORS_ORIGINS has a value that is not an origin: ${origin}`);
+    }
+    if (parsed.origin !== origin || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) {
+      throw new Error(`CORS_ORIGINS must list exact origins such as https://example.com, not ${origin}`);
+    }
+  }
+  return origins;
 }
 
 /** Names proxy-addr understands: loopback, link-local and the private ranges (IPv4 and IPv6). */
@@ -92,5 +118,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     syncFileKeyHex,
     ingestLockTimeoutMs: positiveInt('INGEST_LOCK_TIMEOUT_MS', 5000),
     devRoutes,
+    corsOrigins: parseCorsOrigins(env.CORS_ORIGINS),
   };
 }

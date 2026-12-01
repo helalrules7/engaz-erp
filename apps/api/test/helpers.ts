@@ -32,6 +32,7 @@ export const testConfig: ApiConfig = {
   authRateLimitPerMinute: 10_000,
   syncFileKeyHex: '11'.repeat(32),
   ingestLockTimeoutMs: 5000,
+  corsOrigins: ['http://localhost:8081'],
   devRoutes: { secret: TEST_DEV_SECRET },
 };
 

@@ -1,9 +1,9 @@
 import { asc, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { devices, users, withTenant, type Db } from '@engaz/db';
-import { STALE_DEVICE_DAYS } from '@engaz/domain';
 import { requireAdmin } from '../auth/admin-guard';
 import type { ApiConfig } from '../config';
+import { isSilent } from '../devices';
 
 export interface DeviceHealth {
   code: string;
@@ -16,8 +16,6 @@ export interface DeviceHealth {
    */
   stale: boolean;
 }
-
-const STALE_AFTER_MS = STALE_DEVICE_DAYS * 86_400_000;
 
 /** Spec 5.12 + decision D9: the accountant and the owner see which active devices went quiet. Read-only, no ids. */
 export function deviceHealthRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig }): void {
@@ -36,7 +34,7 @@ export function deviceHealthRoutes(app: FastifyInstance, deps: { db: Db; cfg: Ap
         kind: row.kind,
         displayName: row.displayName,
         lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
-        stale: row.lastSeenAt === null || now - row.lastSeenAt.getTime() > STALE_AFTER_MS,
+        stale: isSilent(row.lastSeenAt, now),
       }));
       return { devices: list };
     });

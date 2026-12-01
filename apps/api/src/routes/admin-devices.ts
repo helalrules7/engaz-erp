@@ -2,17 +2,14 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { devices, refreshSessions, users, withTenant, type Db } from '@engaz/db';
-import { STALE_DEVICE_DAYS } from '@engaz/domain';
 import { writeAudit } from '../audit';
 import { requireAdmin } from '../auth/admin-guard';
 import type { ApiConfig } from '../config';
-import { loadDevice } from '../devices';
+import { isSilent, loadDevice } from '../devices';
 import { HttpError } from '../errors';
 
 const idParams = z.object({ id: z.uuid() });
 const revokeBody = z.object({ wipe: z.boolean() });
-/** Spec 5.12 / decision 17: an active device silent this long shows as late on the owner's devices screen. */
-const STALE_AFTER_MS = STALE_DEVICE_DAYS * 86_400_000;
 
 export interface AdminDevice {
   id: string;
@@ -58,7 +55,7 @@ export function adminDeviceRoutes(app: FastifyInstance, deps: { db: Db; cfg: Api
         revokedReason: row.revokedReason,
         wipeRequested: row.wipeRequestedAt !== null,
         lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
-        stale: row.revokedAt === null && (row.lastSeenAt === null || now - row.lastSeenAt.getTime() > STALE_AFTER_MS),
+        stale: row.revokedAt === null && isSilent(row.lastSeenAt, now),
       }));
       return { devices: list };
     });

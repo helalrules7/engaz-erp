@@ -1,6 +1,14 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { devices, type Tx } from '@engaz/db';
-import { deviceCodeFor, newId, type DeviceKind } from '@engaz/domain';
+import { deviceCodeFor, newId, STALE_DEVICE_DAYS, type DeviceKind } from '@engaz/domain';
+
+/**
+ * Spec 5.12 / decision 17 (M1b T5-m1, one rule for both screens): an active device not heard from for more than
+ * STALE_DEVICE_DAYS, or never heard from at all, shows as late.
+ */
+export function isSilent(lastSeenAt: Date | null, now: number): boolean {
+  return lastSeenAt === null || now - lastSeenAt.getTime() > STALE_DEVICE_DAYS * 86_400_000;
+}
 
 export interface DeviceRecord {
   id: string;
