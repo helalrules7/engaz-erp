@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { WipeClearance } from './wipe-rules';
 import { clearLocalData, decideClearance, type ClearanceSteps, type WipeSteps } from './wipe-flow';
 
 class PendingWork extends Error {}
@@ -20,12 +21,14 @@ function clearanceSteps(overrides: Partial<ClearanceSteps> = {}): ClearanceSteps
  * counts: the answers of countPending, one per call (the last one repeats); null: the queue could not be read.
  * session: whether the session row is still there after the failure (T11-m6).
  */
-function wipeSteps(failure: unknown, counts: (number | null)[] = [0], confirm = true, session = true): WipeSteps & { reconnected: number; asked: number } {
+function wipeSteps(failure: unknown, counts: (number | null)[] = [0], confirm = true, session = true): WipeSteps & { reconnected: number; asked: number; wiped: WipeClearance[] } {
   let call = 0;
   const steps = {
     reconnected: 0,
     asked: 0,
-    wipeLocal: async () => {
+    wiped: [] as WipeClearance[],
+    wipeLocal: async (clearance: WipeClearance) => {
+      steps.wiped.push(clearance);
       if (failure !== undefined) throw failure;
     },
     isPendingWork: (cause: unknown) => cause instanceof PendingWork,
@@ -50,7 +53,20 @@ describe('clearance before a wipe (final review I2: the local-work rule)', () =>
   });
 
   it('exports first, asks a second time, counts again, and lets only the exported ops go', async () => {
-    expect(await decideClearance(clearanceSteps({ countPending: async () => 3 }))).toEqual({ discardPending: true, expectedPending: 3 });
+    const log: string[] = [];
+    let secondQuestion: number | undefined;
+    const result = await decideClearance(
+      clearanceSteps({
+        countPending: async () => 3,
+        askExportFirst: async () => (log.push('askExportFirst'), true),
+        exportFile: async () => (log.push('exportFile'), 2),
+        askSentThenWipe: async (exported) => (log.push('askSentThenWipe'), (secondQuestion = exported), true),
+        countNow: async () => (log.push('countNow'), 2),
+      }),
+    );
+    expect(log).toEqual(['askExportFirst', 'exportFile', 'askSentThenWipe', 'countNow']);
+    expect(secondQuestion).toBe(2);
+    expect(result).toEqual({ discardPending: true, expectedPending: 2 });
   });
 
   it('keeps everything when the user does not export, or does not confirm after the export', async () => {
@@ -73,7 +89,9 @@ describe('clearance before a wipe (final review I2: the local-work rule)', () =>
 describe('a wipe that fails (final review M1, review m6, T11-m6)', () => {
   it('lets the key go after a clean wipe, with no reconnect', async () => {
     const steps = wipeSteps(undefined);
-    await clearLocalData(steps, { discardPending: false });
+    const clearance = { discardPending: false };
+    await clearLocalData(steps, clearance);
+    expect(steps.wiped).toEqual([clearance]);
     expect(steps.reconnected).toBe(0);
   });
 
@@ -109,11 +127,21 @@ describe('a wipe that fails (final review M1, review m6, T11-m6)', () => {
     const exported = wipeSteps(new Error('disk'), [3]);
     await expect(clearLocalData(exported, { discardPending: true, expectedPending: 3 })).rejects.toThrow('disk');
     expect([exported.reconnected, exported.asked]).toEqual([1, 0]);
+    expect(exported.wiped).toEqual([{ discardPending: true, expectedPending: 3 }]);
   });
 
   it('does not sync again when the failed clear already removed the session row (T11-m6)', async () => {
     const steps = wipeSteps(new Error('disk'), [3], true, false);
     await expect(clearLocalData(steps, { discardPending: false })).rejects.toThrow('disk');
     expect([steps.reconnected, steps.asked]).toEqual([0, 0]);
+  });
+
+  it('still throws the wipe error, and does not sync, when the session check itself fails', async () => {
+    const steps = wipeSteps(new Error('disk'), [3]);
+    steps.hasSession = async () => {
+      throw new Error('session read failed');
+    };
+    await expect(clearLocalData(steps, { discardPending: false })).rejects.toThrow('disk');
+    expect(steps.reconnected).toBe(0);
   });
 });
