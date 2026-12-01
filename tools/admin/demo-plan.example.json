@@ -1,0 +1,14 @@
+{
+  "projects": [{ "code": "P1", "name": "مشروع تجريبي" }],
+  "users": [
+    { "email": "accountant@example.com", "name": "المحاسب", "role": "accountant" },
+    { "email": "treasurer@example.com", "name": "أمين الخزنة", "role": "treasurer" },
+    { "email": "storekeeper@example.com", "name": "أمين المخزن", "role": "storekeeper" },
+    { "email": "engineer@example.com", "name": "مهندس الموقع", "role": "engineer", "projects": ["P1"] },
+    { "email": "auditor@example.com", "name": "المراجع", "role": "auditor" }
+  ],
+  "cashBoxes": [
+    { "name": "الخزنة الرئيسية", "kind": "cash", "accountCode": "1101-MAIN" },
+    { "name": "عهدة مهندس الموقع", "kind": "custody", "accountCode": "1105-P1", "project": "P1" }
+  ]
+}

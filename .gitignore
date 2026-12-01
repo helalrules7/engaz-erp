@@ -12,6 +12,7 @@ dist/
 !.env.example
 infra/dev/.env
 infra/staging/.env
+tools/admin/*.local.json
 apps/app/ios/
 apps/app/android/
 *.mp4
