@@ -7471,6 +7471,13 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends pgbackrest curl ca-certificates tzdata \
   && rm -rf /var/lib/apt/lists/* \
   && install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
+# A REPLICATION role (engaz_powersync) could open a logical slot of its own with test_decoding and read every change of
+# the unpublished tables (password and refresh-token hashes). PowerSync decodes with pgoutput, which stays held to the
+# publication, so the image keeps pgoutput and drops test_decoding (Task 3 review, Important 2).
+RUN rm -f /usr/lib/postgresql/18/lib/test_decoding.so \
+  && rm -rf /usr/lib/postgresql/18/lib/bitcode/test_decoding /usr/lib/postgresql/18/lib/bitcode/test_decoding.index.bc \
+  && test ! -e /usr/lib/postgresql/18/lib/test_decoding.so \
+  && test -e /usr/lib/postgresql/18/lib/pgoutput.so
 COPY pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
 COPY --chmod=0755 backup-loop.sh /usr/local/bin/engaz-backup-loop
 ```
@@ -7832,6 +7839,16 @@ compose build
 compose up -d --wait pg-db pg-storage
 compose run --rm migrate
 compose exec -T pg-db psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -f /engaz/server-roles.sql >/dev/null
+# The sync role decodes WAL only through pgoutput (held to the publication): the image has no test_decoding, so a slot
+# of its own cannot stream the unpublished tables' changes (Task 3 review, Important 2). Local socket, no password.
+if compose exec -T pg-db psql -X -U engaz_powersync -d "$PG_DB" -tAc \
+  "select pg_create_logical_replication_slot('engaz_probe', 'test_decoding')" >"$OUT/decoding-probe.log" 2>&1; then
+  compose exec -T pg-db psql -X -U "$PG_USER" -d "$PG_DB" -tAc "select pg_drop_replication_slot('engaz_probe')" >/dev/null
+  echo "FAIL: engaz_powersync created a test_decoding slot"
+  exit 1
+fi
+grep -q 'could not access file' "$OUT/decoding-probe.log" || { cat "$OUT/decoding-probe.log"; echo "FAIL: unexpected decoding probe result"; exit 1; }
+echo "PASS no test_decoding for the sync role"
 compose up -d --wait powersync api backup
 
 # 3. The dev company with this run's password, then converge against the API and PowerSync containers.
@@ -7888,7 +7905,7 @@ bash infra/server/smoke.sh local
 ```
 Expected:
 - `PASS`، و`compose-ok`، و`smoke-compose-ok`.
-- `smoke.sh local` (حوالي 10 دقايق أول مرة بسبب البناء): الـ migrations `0000..0012`، وسكريبت الأدوار عدّى، و`36/36 PASS` من converge قصاد الـ API وPowerSync جوه الكونتينرات (يعني PowerSync شغال بـ `engaz_powersync` بقراية الجداول المنشورة بس، والـ API بـ `engaz_api`)، وفحص المفتاح الرئيسي على الـ bundle الحقيقي: سطر `N device(s) still need master key <id>` (والـ exit غير 0) للمفتاح الحالي، وسطر `no device needs master key 0000000000000000`، وسطر `ended the sessions of 0 web or desktop device(s)` (مراجعة ثانية N3)، وسطر `backup repo2 type=...` و`backup done` في `$OUT/backup.log`، و`PASS restore drill repo1` و`PASS restore drill repo2` بأعداد صفوف (companies ≥ 1)، وفي الآخر `PASS smoke (local)`. بعدها `docker ps --filter name=engaz-smoke -q` فاضي و`docker volume ls -q --filter name=engaz-smoke` فاضي.
+- `smoke.sh local` (حوالي 10 دقايق أول مرة بسبب البناء): الـ migrations `0000..0012`، وسكريبت الأدوار عدّى، و`PASS no test_decoding for the sync role`، و`36/36 PASS` من converge قصاد الـ API وPowerSync جوه الكونتينرات (يعني PowerSync شغال بـ `engaz_powersync` بقراية الجداول المنشورة بس، والـ API بـ `engaz_api`)، وفحص المفتاح الرئيسي على الـ bundle الحقيقي: سطر `N device(s) still need master key <id>` (والـ exit غير 0) للمفتاح الحالي، وسطر `no device needs master key 0000000000000000`، وسطر `ended the sessions of 0 web or desktop device(s)` (مراجعة ثانية N3)، وسطر `backup repo2 type=...` و`backup done` في `$OUT/backup.log`، و`PASS restore drill repo1` و`PASS restore drill repo2` بأعداد صفوف (companies ≥ 1)، وفي الآخر `PASS smoke (local)`. بعدها `docker ps --filter name=engaz-smoke -q` فاضي و`docker volume ls -q --filter name=engaz-smoke` فاضي.
 - `bash infra/server/smoke.sh local` مرة تانية بيعدّي كمان (فولدر التشغيلة اللي فاتت بيتمسح، m11).
 - لو converge فشل في فحص بيقرا داتا PowerSync (مثلاً 0 صفوف): يبقى دور `engaz_powersync` ناقصه صلاحية. شوف `$OUT/stack.log` (سطور powersync). الصلاحيات المطلوبة في توثيق PowerSync لـ Postgres (REPLICATION، وBYPASSRLS، وSELECT على جداول الـ publication) هي اللي في `server-roles.sql` بالظبط؛ أي سطر زيادة يتسجل في التقرير، ومن غير ما `user_credentials` و`refresh_sessions` ياخدوا أي صلاحية (I4).
 - لو `PASS restore drill repo2` فشل بـ "did not finish recovery": `docker logs` للكونتينر في الرسالة؛ الـ recovery لازم يكون على نفس شبكة الاسترجاع (I9).
