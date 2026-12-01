@@ -64,6 +64,11 @@ export function createStaticServer(rootDir: string, options: StaticServerOptions
       else response.destroy();
     });
     stream.once('open', () => {
+      // The client may have hung up while the file was opening: pipeline would throw synchronously on a destroyed response.
+      if (response.destroyed) {
+        stream.destroy();
+        return;
+      }
       response.writeHead(200, { ...headers, 'content-type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'cache-control': cacheControl(pathname) });
       // pipeline, not pipe: a client that goes away destroys the read stream, so the file descriptor is closed.
       pipeline(stream, response, () => undefined);

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, session, shell } from 'electron';
 import { desktopOptions, isHiddenRun, portWarning, resolvePort, windowOptions } from './config';
@@ -61,10 +61,15 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     denyPermissions(session.defaultSession);
-    // No Save dialog, ever (a hidden check must not open a native window): downloads land in the documents folder.
-    session.defaultSession.on('will-download', (_event, item) => {
-      item.setSavePath(downloadSavePath(OPTIONS.documents ?? app.getPath('userData'), item.getFilename()));
-    });
+    // Hidden checks only (no native window may open): downloads go to the documents folder or the profile's own downloads folder, never the profile root.
+    // Installed and normal runs keep Electron's own Save dialog, so the user picks where the sync file goes.
+    if (OPTIONS.hidden) {
+      const downloads = OPTIONS.documents ?? path.join(app.getPath('userData'), 'downloads');
+      session.defaultSession.on('will-download', (_event, item) => {
+        mkdirSync(downloads, { recursive: true });
+        item.setSavePath(downloadSavePath(downloads, item.getFilename()));
+      });
+    }
     const server = createStaticServer(WEB_DIR, { csp: contentSecurityPolicy(CONNECT) });
     server.on('error', (error: NodeJS.ErrnoException) => {
       showError(error.code === 'EADDRINUSE' ? desktopText('desktop.portInUse', { port: PORT }) : desktopText('desktop.loadFailed', { reason: error.message }));

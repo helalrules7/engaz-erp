@@ -2,11 +2,11 @@ import path from 'node:path';
 
 export const DEFAULT_PORT = 40031;
 
-/** Integer 1..65535 from an env-style value, else null. The one parser behind the port and its warning. */
+/** Integer 1024..65535 from an env-style value, else null. The one parser behind the port and its warning. */
 export function parsePort(value: string | undefined): number | null {
   if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return null;
   const port = Number(value);
-  return port >= 1 && port <= 65535 ? port : null;
+  return port >= 1024 && port <= 65535 ? port : null;
 }
 
 export function resolvePort(value: string | undefined): number {
@@ -16,7 +16,7 @@ export function resolvePort(value: string | undefined): number {
 /** M0 review: a port that was set but cannot be used no longer falls back in silence. */
 export function portWarning(value: string | undefined): string | null {
   if (value === undefined || value.trim() === '' || parsePort(value) !== null) return null;
-  return `ENGAZ_DESKTOP_PORT=${value} is not a port from 1 to 65535; using ${DEFAULT_PORT}`;
+  return `ENGAZ_DESKTOP_PORT=${value} is not a port from 1024 to 65535; using ${DEFAULT_PORT}`;
 }
 
 /** Hidden mode: only in an unpackaged app, so an installed app can never be told to hide. */

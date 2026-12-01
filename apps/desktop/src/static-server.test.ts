@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,10 @@ import { createStaticServer } from './static-server';
 
 const WINDOWS = process.platform === 'win32';
 const CSP = "default-src 'self'";
+const FD_DIR = [`/proc/self/fd`, `/dev/fd`].find((dir) => existsSync(dir));
+const FD_TESTS = !WINDOWS && FD_DIR !== undefined;
+const openFds = (): number => readdirSync(FD_DIR as string).length;
+const settle = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 200));
 let server: http.Server;
 let base: string;
 let emptyDir: string;
@@ -29,7 +34,8 @@ beforeAll(async () => {
   mkdirSync(path.join(webDir, '_expo', 'static', 'js'), { recursive: true });
   writeFileSync(path.join(webDir, '_expo', 'static', 'js', 'entry-abc.js'), 'run();');
   writeFileSync(path.join(outsideDir, 'secret.txt'), 'outside the build');
-  writeFileSync(path.join(webDir, 'big.bin'), Buffer.alloc(64 * 1024 * 1024));
+  // Only the fd tests read it; 8 MB is enough to outlast the socket buffers.
+  if (FD_TESTS) writeFileSync(path.join(webDir, 'big.bin'), Buffer.alloc(8 * 1024 * 1024));
   if (!WINDOWS) {
     symlinkSync(path.join(outsideDir, 'secret.txt'), path.join(webDir, 'leak.txt'));
     symlinkSync(outsideDir, path.join(webDir, 'linked-dir'));
@@ -142,11 +148,7 @@ describe('static server', () => {
     expect(await status(`127.0.0.1:${port}`)).toBe(200);
   });
 
-  it.skipIf(WINDOWS)('closes the file when the client aborts a download', async () => {
-    const fdDir = [`/proc/self/fd`, `/dev/fd`].find((dir) => existsSync(dir));
-    if (!fdDir) return;
-    const openFds = (): number => readdirSync(fdDir).length;
-    const settle = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 200));
+  it.skipIf(!FD_TESTS)('closes the file when the client aborts a download', async () => {
     await settle();
     const baseline = openFds();
     for (let i = 0; i < 5; i += 1) {
@@ -157,6 +159,21 @@ describe('static server', () => {
       controller.abort();
       await reader.read().catch(() => undefined);
     }
+    await settle();
+    expect(openFds()).toBeLessThanOrEqual(baseline);
+  });
+
+  it.skipIf(!FD_TESTS)('survives clients that hang up before the file opens, and leaks no file (round 2)', async () => {
+    const port = new URL(base).port;
+    await settle();
+    const baseline = openFds();
+    for (let i = 0; i < 50; i += 1) {
+      const socket = net.connect(Number(port), '127.0.0.1');
+      socket.on('error', () => undefined);
+      socket.write(`GET /big.bin HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`, () => socket.destroy());
+    }
+    await settle();
+    expect((await fetch(`${base}/`)).status).toBe(200);
     await settle();
     expect(openFds()).toBeLessThanOrEqual(baseline);
   });

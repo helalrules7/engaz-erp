@@ -8,6 +8,9 @@ describe('resolvePort', () => {
     ['abc', 40031],
     ['0', 40031],
     ['70000', 40031],
+    ['80', 40031],
+    ['1023', 40031],
+    ['1024', 1024],
     ['8080', 8080],
   ])('%s -> %s', (value, expected) => {
     expect(resolvePort(value)).toBe(expected);
@@ -17,12 +20,13 @@ describe('resolvePort', () => {
     expect([undefined, '', '8080', ' 8080 ', String(DEFAULT_PORT)].map(portWarning)).toEqual([null, null, null, null, null]);
     expect(portWarning('abc')).toContain('ENGAZ_DESKTOP_PORT=abc');
     expect(portWarning('70000')).toContain(String(DEFAULT_PORT));
+    expect(portWarning('80')).toContain(String(DEFAULT_PORT));
   });
 
   it('uses one parser, so the warning never names a port the app does not use', () => {
     expect(parsePort('08080')).toBe(8080);
     expect(parsePort(' 8080 ')).toBe(8080);
-    expect([parsePort('abc'), parsePort('0'), parsePort('70000'), parsePort(undefined)]).toEqual([null, null, null, null]);
+    expect([parsePort('abc'), parsePort('0'), parsePort('80'), parsePort('70000'), parsePort(undefined)]).toEqual([null, null, null, null, null]);
     expect(resolvePort('08080')).toBe(8080);
     expect(portWarning('08080')).toBeNull();
   });
