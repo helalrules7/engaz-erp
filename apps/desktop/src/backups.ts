@@ -15,10 +15,13 @@ export interface Backups {
  * M1b final review m8: on the desktop the copy kept after an export is a file the app writes itself, in
  * Documents/ENGAZ/backups, so "a copy stays on this device" is true. A copy is never overwritten.
  */
-export function createBackups(dir: string): Backups {
+export function createBackups(resolveDir: () => string): Backups {
   return {
-    dir,
+    get dir() {
+      return resolveDir();
+    },
     async save(name, content) {
+      const dir = resolveDir();
       if (!BACKUP_NAME.test(name)) throw new Error('Not a sync-file name');
       if (content.length === 0 || content.length > MAX_BACKUP_CHARS) throw new Error('Not a sync file');
       await mkdir(dir, { recursive: true });

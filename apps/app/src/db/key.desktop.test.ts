@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopBridge } from './desktop-bridge';
+import { KeychainError } from './desktop-errors';
 import { createDesktopVault, DESKTOP_ESCROW } from './key.desktop';
 
 const DEVICE = '0193a0c4-0000-7000-8000-0000000000d1';
@@ -75,7 +76,11 @@ describe('the desktop vault keeps an escrow copy (D2, review I5)', () => {
   it('seals the same key into the keychain again after the escrow copy reopened the database', async () => {
     const bridge = fakeBridge(KEY, true);
     const vault = createDesktopVault(bridge);
-    await expect(vault.loadKey()).rejects.toThrow('cannot decrypt');
+    const failure = await vault.loadKey().catch((cause: unknown) => cause);
+    // Review m2: a renderer-side catalog error that keeps the cause but never puts a key or raw IPC text in its message.
+    expect(failure).toBeInstanceOf(KeychainError);
+    expect((failure as KeychainError).message).not.toContain('cannot decrypt');
+    expect((failure as KeychainError).cause).toBeInstanceOf(Error);
     await vault.resealKey(KEY);
     expect(bridge.saved).toEqual([KEY]);
     expect(await vault.loadKey()).toBe(KEY);
@@ -92,7 +97,41 @@ describe('the desktop vault keeps an escrow copy (D2, review I5)', () => {
     deleted = [];
     storage.set('engaz.db.name', 'engaz-kept.db');
     storage.set('engaz.db.key.escrow', JSON.stringify({ v: 1, deviceId: DEVICE, iv: '00', data: '00' }));
-    await createDesktopVault(fakeBridge(null)).createKey();
-    expect([deleted, storage.get('engaz.db.name')]).toEqual([[], 'engaz-kept.db']);
+    const bridge = fakeBridge(null);
+    // Minor 1: and no new key either: a key for the same file name would hide the escrow route. It rejects, saves nothing.
+    await expect(createDesktopVault(bridge).createKey()).rejects.toBeInstanceOf(KeychainError);
+    expect([deleted, bridge.saved, storage.get('engaz.db.name')]).toEqual([[], [], 'engaz-kept.db']);
+  });
+
+  it('never mints a new key for a file a key copy could still open (Minor 1)', async () => {
+    storage.set('engaz.db.name', 'engaz-kept.db');
+    storage.set('engaz.db.key.escrow', JSON.stringify({ v: 1, deviceId: DEVICE, iv: '00', data: '00' }));
+    const bridge = fakeBridge(null);
+    await expect(createDesktopVault(bridge).createKey()).rejects.toBeInstanceOf(KeychainError);
+    expect([bridge.saved, deleted, storage.get('engaz.db.name')]).toEqual([[], [], 'engaz-kept.db']);
+  });
+
+  it('wraps a failing bridge call in a catalog error', async () => {
+    const bridge = { ...fakeBridge(null), saveKey: async () => Promise.reject(new Error("Error invoking remote method 'engaz:key-save'")) };
+    const failure = await createDesktopVault(bridge).createKey().catch((cause: unknown) => cause);
+    expect(failure).toBeInstanceOf(KeychainError);
+    expect((failure as KeychainError).message).not.toContain('remote method');
+  });
+
+  it('detects a key copy by presence, so a corrupt entry never throws (Minor 4)', async () => {
+    storage.set(DESKTOP_ESCROW, 'not json');
+    storage.set('engaz.db.key.wrapped', '{broken');
+    storage.set('engaz.db.key.escrow', '{broken');
+    const vault = createDesktopVault(fakeBridge(null));
+    expect(vault.hasEscrowCopy()).toBe(true);
+    const { browserVault } = await import('./key.browser');
+    expect([browserVault.hasProtectedKey(), browserVault.hasEscrowCopy()]).toEqual([true, true]);
+    await expect(vault.destroy()).resolves.toBeUndefined();
+  });
+
+  it("removes M0's raw key when it wipes (Minor 4)", async () => {
+    storage.set('engaz.db.key', KEY);
+    await createDesktopVault(fakeBridge(KEY)).destroy();
+    expect(storage.has('engaz.db.key')).toBe(false);
   });
 });

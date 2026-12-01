@@ -86,8 +86,9 @@ export const browserVault: KeyVault = {
   // D2: nothing to seal again here; after an escrow login the PIN setup writes the PIN copy.
   resealKey: async () => undefined,
   escrowDeviceId: () => read<EscrowWrappedDbKey>(ESCROW)?.deviceId ?? null,
-  hasProtectedKey: () => read<WrappedDbKey>(WRAPPED) !== null,
-  hasEscrowCopy: () => read<EscrowWrappedDbKey>(ESCROW) !== null,
+  // Presence only, never parsed: a corrupt entry must not make boot or destroy throw.
+  hasProtectedKey: () => globalThis.localStorage.getItem(WRAPPED) !== null,
+  hasEscrowCopy: () => globalThis.localStorage.getItem(ESCROW) !== null,
   async destroy() {
     const old = globalThis.localStorage.getItem(DB_NAME) ?? 'engaz.db';
     globalThis.localStorage.removeItem(WRAPPED);

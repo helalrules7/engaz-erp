@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DesktopBridgeMissingError } from './desktop-errors';
 import { chooseVault } from './vault-choice';
 
 const none = { browser: false, desktopEscrow: false };
@@ -18,5 +19,11 @@ describe('desktop or browser vault (spec 5.12, A16, D2)', () => {
   it("keeps the desktop vault while its escrow copy is there, even with the keychain key gone (D2)", () => {
     expect(chooseVault({ keyStoreAvailable: true, hasStoredKey: false }, { browser: false, desktopEscrow: true })).toBe('desktop');
     expect(chooseVault({ keyStoreAvailable: false, hasStoredKey: false }, { browser: true, desktopEscrow: true })).toBe('desktop');
+  });
+
+  it('never takes the browser vault for a desktop escrow copy when the bridge is missing (review I1)', () => {
+    expect(() => chooseVault(null, { browser: false, desktopEscrow: true })).toThrow(DesktopBridgeMissingError);
+    expect(() => chooseVault(null, { browser: true, desktopEscrow: true })).toThrow(DesktopBridgeMissingError);
+    expect(chooseVault(null, { browser: true, desktopEscrow: false })).toBe('browser');
   });
 });

@@ -367,4 +367,10 @@ export const en: Record<MessageKey, string> = {
   'desktop.loadFailed': 'ENGAZ could not open its screens: {reason}',
   // M1c-1 Task 13 (D2: the desktop's keychain copy of the data key cannot be read)
   'state.keychainLost': 'The data key saved on this computer cannot be read any more (an administrator reset the system password, or the app moved to another computer). Sign in with your password to open the same data.',
+  // M1c-1 Task 13 fix round 1
+  'state.desktopBridgeMissing': 'The ENGAZ desktop app did not start correctly. Your data on this computer is still there and was not touched. Close the app and open it again; if it keeps happening, install it again.',
+  'state.keychainFailed': "The computer's key store did not answer. Your data is still there. Close the app and open it again; if it keeps happening, sign in with your password.",
+  'desktop.preloadFailed': 'ENGAZ could not set up its link to the system, so it is closing without touching your data. Open it again; if it keeps happening, install it again.',
+  'action.exportedTo': 'Exported a file with {count} operations; a copy is saved in the folder: {folder}',
+  'syncFiles.exportedTo': 'Exported a file with {count} operations; a copy is saved on this device in the folder: {folder}',
 };

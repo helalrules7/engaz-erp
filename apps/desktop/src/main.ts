@@ -58,6 +58,12 @@ if (!app.requestSingleInstanceLock()) {
     contents.on('will-navigate', guard);
     contents.on('will-redirect', guard);
     contents.on('will-frame-navigate', guard);
+    // Review I1: a preload that is missing or throws leaves the page without its bridge; stop instead of running on.
+    contents.on('preload-error', (_event, preloadPath, error) => {
+      console.error(`ENGAZ: preload failed (${preloadPath})`, error);
+      showError(desktopText('desktop.preloadFailed'));
+      app.exit(1);
+    });
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.setWindowOpenHandler(windowOpenHandler(openLink));
   });
@@ -66,7 +72,7 @@ if (!app.requestSingleInstanceLock()) {
     denyPermissions(session.defaultSession);
     // Spec 5.12 + A16: the database key in the OS keychain; M1b m8: export copies the app writes and can confirm.
     const keys = createKeyStore(app.getPath('userData'), OPTIONS.testKeyStore ? testFileCipher : safeStorageCipher(safeStorage, process.platform));
-    registerIpc(ipcMain, { appOrigin: ORIGIN, keys, backups: createBackups(path.join(app.getPath('documents'), 'ENGAZ', 'backups')) });
+    registerIpc(ipcMain, { appOrigin: ORIGIN, keys, backups: createBackups(() => path.join(app.getPath('documents'), 'ENGAZ', 'backups')) });
     // Hidden checks only (no native window may open): downloads go to the documents folder or the profile's own downloads folder, never the profile root.
     // Installed and normal runs keep Electron's own Save dialog, so the user picks where the sync file goes.
     if (OPTIONS.hidden) {

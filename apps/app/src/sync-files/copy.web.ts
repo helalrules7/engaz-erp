@@ -1,5 +1,6 @@
 import { desktopBridge } from '../db/desktop-bridge';
 import { asSyncFileError } from './errors';
+import { setExportFolder } from './export-folder';
 
 /**
  * Web: the browser download is the copy that survives the wipe (it lands outside the browser's site storage); the app
@@ -8,9 +9,12 @@ import { asSyncFileError } from './errors';
  */
 export async function keepSyncFileCopy(name: string, content: string): Promise<string | null> {
   const bridge = desktopBridge();
+  setExportFolder(null);
   if (bridge) {
     try {
-      return await bridge.saveBackup(name, content);
+      const file = await bridge.saveBackup(name, content);
+      setExportFolder(file);
+      return file;
     } catch (cause) {
       // M1b T13-m1 (Task 9): the export fails with the catalog message, and the cause is warned, not dropped.
       throw asSyncFileError(cause, 'syncFiles.copyFailed');

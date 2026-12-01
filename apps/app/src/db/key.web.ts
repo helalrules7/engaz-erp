@@ -11,7 +11,8 @@ let chosen: KeyVault | null = null;
 function vault(): KeyVault {
   if (chosen === null) {
     const copies = { browser: browserVault.hasProtectedKey() || browserVault.hasEscrowCopy(), desktopEscrow: hasDesktopEscrowCopy() };
-    chosen = bridge && chooseVault(bridge, copies) === 'desktop' ? createDesktopVault(bridge) : browserVault;
+    const choice = chooseVault(bridge, copies);
+    chosen = bridge && choice === 'desktop' ? createDesktopVault(bridge) : browserVault;
   }
   return chosen;
 }

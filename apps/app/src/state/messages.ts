@@ -1,6 +1,8 @@
 import { ApiError, EXPORT_OP_LIMIT, NoLocalDeviceError, PendingWorkError, SyncFileTooLargeError } from '@engaz/data';
 import { formatCount } from '@engaz/i18n';
+import { DesktopBridgeMissingError, KeychainError } from '../db/desktop-errors';
 import { t } from '../i18n/runtime';
+import { lastExportFolder } from '../sync-files/export-folder';
 import { SyncFileError } from '../sync-files/errors';
 import { SYNC_BLOCK_TEXT, type SyncBlockKind } from './sync-block';
 import { LocalWorkKeptError } from './types';
@@ -15,6 +17,8 @@ export function errorText(cause: unknown): string {
   if (cause instanceof PendingWorkError) return t('state.pendingWork', { count: cause.pending });
   // Review m9: an export that fails while the blocked screen or a wipe guard runs it shows its catalog text, not its key.
   if (cause instanceof SyncFileError) return t(cause.key);
+  // Review I1 and m2: a missing bridge or a failed keychain call shows its catalog text, never raw IPC English.
+  if (cause instanceof DesktopBridgeMissingError || cause instanceof KeychainError) return t(cause.key);
   // Fix round 1: more ops wait than one sync file holds; every export path (sync files, blocked screen, wipe guards) says so.
   if (cause instanceof SyncFileTooLargeError) return t('syncFiles.tooManyOps', { max: formatCount(EXPORT_OP_LIMIT) });
   // M1b re-review: an export on an installation that never signed in (the login screen of a fresh install).
@@ -49,4 +53,11 @@ export function limitsCheckText(cause: unknown): string {
 /** What the paused-sync banner says; local work goes on (local-work rule). Made at render, so it follows the language. */
 export function syncBlockText(kind: SyncBlockKind): string {
   return t(SYNC_BLOCK_TEXT[kind]);
+}
+
+/** The export success note; on the desktop it names the folder the copy was saved in (review m3). */
+export function exportedText(webKey: 'action.exported' | 'syncFiles.exported', count: number): string {
+  const folder = lastExportFolder();
+  if (folder === null) return t(webKey, { count });
+  return t(webKey === 'action.exported' ? 'action.exportedTo' : 'syncFiles.exportedTo', { count, folder });
 }

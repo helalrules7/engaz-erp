@@ -56,10 +56,13 @@ interface SafeStorageLike {
   decryptString(data: Buffer): string;
 }
 
-/** Windows DPAPI and the macOS Keychain. On Linux only a real keyring counts, never the plain-text fallback. */
+/** The Linux backends that are a real keyring. Anything else (basic_text, unknown, none) never counts. */
+const LINUX_KEYRINGS: ReadonlySet<string> = new Set(['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6']);
+
+/** Windows DPAPI and the macOS Keychain. On Linux only a listed real keyring counts (allow-list). */
 export function safeStorageCipher(safeStorage: SafeStorageLike, platform: NodeJS.Platform): KeyCipher {
   return {
-    available: () => safeStorage.isEncryptionAvailable() && (platform !== 'linux' || safeStorage.getSelectedStorageBackend?.() !== 'basic_text'),
+    available: () => safeStorage.isEncryptionAvailable() && (platform !== 'linux' || LINUX_KEYRINGS.has(safeStorage.getSelectedStorageBackend?.() ?? '')),
     encrypt: (text) => safeStorage.encryptString(text),
     decrypt: (data) => safeStorage.decryptString(data),
   };

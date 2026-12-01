@@ -13,6 +13,7 @@ import { SyncFileError } from '../src/sync-files/errors';
 import { importAllowed, importErrorKey, importFailureKey, importResultMessage } from '../src/sync-files/import-result';
 import { hasNewerCopy, parseSyncFileName, syncFileTime } from '../src/sync-files/names';
 import { pickSyncFile } from '../src/sync-files/pick';
+import { exportedText } from '../src/state/messages';
 
 type Action = 'export' | 'import' | 'copy';
 
@@ -104,7 +105,7 @@ export default function SyncFilesScreen() {
               label={t('syncFiles.export')}
               busy={running === 'export'}
               disabled={busy && running !== 'export'}
-              onPress={() => void run('export', async () => t('syncFiles.exported', { count: await app.exportPendingWork() }))}
+              onPress={() => void run('export', async () => exportedText('syncFiles.exported', await app.exportPendingWork()))}
             />
           </>
         )}

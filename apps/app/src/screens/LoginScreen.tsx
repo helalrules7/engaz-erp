@@ -2,7 +2,7 @@ import { Banner, Clay, Field } from '@engaz/ui';
 import { useRef, useState } from 'react';
 import { useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
-import { loginErrorText } from '../state/messages';
+import { exportedText, loginErrorText } from '../state/messages';
 import { createSingleFlight } from '../state/single-flight';
 import { GateLayout } from './GateLayout';
 
@@ -46,7 +46,7 @@ export function LoginScreen({ message }: { message?: string }) {
         <Clay
           label={tr('action.exportSyncFile')}
           disabled={busy}
-          onPress={() => void run(async () => setNotice(tr('action.exported', { count: await app.exportPendingWork() })))}
+          onPress={() => void run(async () => setNotice(exportedText('action.exported', await app.exportPendingWork())))}
         />
       ) : null}
       <Clay variant="danger" label={tr('action.wipeDevice')} disabled={busy} onPress={() => void run(() => app.wipe())} />

@@ -2,9 +2,12 @@ import { PIN_KDF, unwrapDbKeyWithEscrow, wrapDbKeyWithEscrow, type EscrowWrapped
 import { toHex } from '@engaz/sync';
 import type { DesktopBridge } from './desktop-bridge';
 import type { KeyVault } from './key';
+import { KeychainError } from './desktop-errors';
 import { browserVault, deleteWebDatabase } from './key.browser';
 
 const DB_NAME = 'engaz.db.name';
+/** M0 kept the raw key here; it is removed on every destroy, as the browser vault does. */
+const M0_KEY = 'engaz.db.key';
 /** D2: the desktop's escrow copy, under its own name, so chooseVault never takes it for a browser-vault copy. */
 export const DESKTOP_ESCROW = 'engaz.desktop.key.escrow';
 
@@ -14,7 +17,8 @@ function readEscrow(): EscrowWrappedDbKey | null {
 }
 
 export function hasDesktopEscrowCopy(): boolean {
-  return readEscrow() !== null;
+  // Presence only, never parsed: one corrupt entry must not make vault() and destroy() throw on every call.
+  return globalThis.localStorage.getItem(DESKTOP_ESCROW) !== null;
 }
 
 /**
@@ -22,11 +26,21 @@ export function hasDesktopEscrowCopy(): boolean {
  * database file this profile names (a key made in a first-login window and never protected), so no local work can be
  * lost: the new key gets a new file and the old one goes, as the browser vault's boot does. Any copy left: nothing goes.
  */
-async function forgetUnopenableDatabase(): Promise<void> {
-  if (hasDesktopEscrowCopy() || browserVault.hasProtectedKey() || browserVault.hasEscrowCopy()) return;
+async function forgetUnopenableDatabase(): Promise<boolean> {
+  if (hasDesktopEscrowCopy() || browserVault.hasProtectedKey() || browserVault.hasEscrowCopy()) return false;
   const old = globalThis.localStorage.getItem(DB_NAME) ?? 'engaz.db';
   globalThis.localStorage.setItem(DB_NAME, `engaz-${Date.now().toString(36)}.db`);
   await deleteWebDatabase(old);
+  return true;
+}
+
+/** Renderer side of every bridge call: a rejection becomes a catalog error, never raw English. */
+async function viaKeychain<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (cause) {
+    throw new KeychainError(cause);
+  }
 }
 
 /**
@@ -42,17 +56,18 @@ async function forgetUnopenableDatabase(): Promise<void> {
 export function createDesktopVault(bridge: DesktopBridge): KeyVault {
   let keyPromise: Promise<string> | undefined;
   const loadOrCreate = async (): Promise<string> => {
-    const existing = await bridge.loadKey();
+    const existing = await viaKeychain(() => bridge.loadKey());
     if (existing) return existing;
-    await forgetUnopenableDatabase();
+    // A key copy is left but the keychain gave none: a new key for the same file name would lock the database (Minor 1).
+    if (!(await forgetUnopenableDatabase())) throw new KeychainError('no keychain key, key copy present');
     const key = toHex(globalThis.crypto.getRandomValues(new Uint8Array(32)));
-    await bridge.saveKey(key);
+    await viaKeychain(() => bridge.saveKey(key));
     return key;
   };
   return {
     pinUnlocksKey: false,
     pinKdf: PIN_KDF,
-    loadKey: () => bridge.loadKey(),
+    loadKey: () => viaKeychain(() => bridge.loadKey()),
     createKey() {
       // Memoized: concurrent first-launch calls share one key and never overwrite a stored one.
       keyPromise ??= loadOrCreate().catch((cause: unknown) => {
@@ -80,7 +95,7 @@ export function createDesktopVault(bridge: DesktopBridge): KeyVault {
       globalThis.localStorage.setItem(DESKTOP_ESCROW, JSON.stringify(wrapDbKeyWithEscrow(key, escrow.keyHex, escrow.deviceId)));
     },
     async resealKey(key) {
-      await bridge.saveKey(key);
+      await viaKeychain(() => bridge.saveKey(key));
     },
     escrowDeviceId: () => readEscrow()?.deviceId ?? null,
     hasProtectedKey: () => false,
@@ -91,7 +106,8 @@ export function createDesktopVault(bridge: DesktopBridge): KeyVault {
       // The new file name first, as on the phone: a crash in between leaves the old key with a new, empty file.
       globalThis.localStorage.setItem(DB_NAME, `engaz-${Date.now().toString(36)}.db`);
       globalThis.localStorage.removeItem(DESKTOP_ESCROW);
-      await bridge.clearKey();
+      globalThis.localStorage.removeItem(M0_KEY);
+      await viaKeychain(() => bridge.clearKey());
       await deleteWebDatabase(old);
     },
     dbFilename: async () => globalThis.localStorage.getItem(DB_NAME) ?? 'engaz.db',

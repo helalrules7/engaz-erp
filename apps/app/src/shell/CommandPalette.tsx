@@ -13,6 +13,7 @@ import type { ThemePref } from '../theme/preferences';
 import { voucherProjectChoices } from '../vouchers/project';
 import { buildCommands, filterCommands, isPaletteShortcut, type Command } from './commands';
 import { useShell } from './ShellContext';
+import { exportedText } from '../state/messages';
 
 const NEXT_THEME: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' };
 
@@ -60,7 +61,7 @@ function CommandPalette() {
           await prefs.setThemePref(NEXT_THEME[prefs.themePref]);
           return;
         case 'export':
-          setNote(t('action.exported', { count: await app.exportPendingWork() }));
+          setNote(exportedText('action.exported', await app.exportPendingWork()));
           return;
         case 'signOut':
           close();

@@ -5,6 +5,7 @@ import { errorText, useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
 import { createSingleFlight } from '../state/single-flight';
 import { canPasswordLogin } from '../state/sync-block';
+import { exportedText } from '../state/messages';
 
 /**
  * Final review C1: while sync is paused (expired session, a user disabled and enabled again, a revoked or unknown
@@ -26,7 +27,7 @@ export function SyncBlockBanner() {
       setExporting(true);
       setNote(null);
       try {
-        setNote(t('action.exported', { count: await app.exportPendingWork() }));
+        setNote(exportedText('action.exported', await app.exportPendingWork()));
       } catch (cause) {
         setNote(errorText(cause));
       } finally {

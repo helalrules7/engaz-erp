@@ -8,6 +8,7 @@ import { errorText, useApp } from '../app-state';
 import { useI18n } from '../i18n/I18nProvider';
 import { createSingleFlight } from '../state/single-flight';
 import { showStaleWarning, staleNotice } from './stale';
+import { exportedText } from '../state/messages';
 
 const CLOCK_MS = 60_000;
 
@@ -83,7 +84,7 @@ export function StaleGate({ children }: { children: ReactNode }) {
       onPress={() => {
         flight(async () => {
           try {
-            setNote(t('action.exported', { count: await app.exportPendingWork() }));
+            setNote(exportedText('action.exported', await app.exportPendingWork()));
           } catch (cause) {
             setNote(errorText(cause));
           }

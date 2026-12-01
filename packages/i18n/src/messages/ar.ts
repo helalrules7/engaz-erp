@@ -369,6 +369,12 @@ export const ar = {
   'desktop.loadFailed': 'إنجاز ماقدرش يفتح شاشاته: {reason}',
   // M1c-1 Task 13 (D2: the desktop's keychain copy of the data key cannot be read)
   'state.keychainLost': 'مفتاح بياناتك اللي محفوظ على الجهاز مابقاش يتقري (باسورد النظام اتغيّر من الإدارة، أو البرنامج اتنقل لجهاز تاني). سجّل دخول بالباسورد وهيفتح نفس البيانات.',
+  // M1c-1 Task 13 fix round 1
+  'state.desktopBridgeMissing': 'برنامج إنجاز على الكمبيوتر مافتحش بشكل سليم، وبياناتك على الجهاز لسه موجودة ومالمستهاش. اقفل البرنامج وافتحه تاني، ولو اتكرر ثبّته من جديد.',
+  'state.keychainFailed': 'مفتاح الحماية بتاع النظام على الكمبيوتر ماردّش. بياناتك لسه موجودة. اقفل البرنامج وافتحه تاني، ولو اتكرر سجّل دخول بالباسورد.',
+  'desktop.preloadFailed': 'إنجاز ماقدرش يجهّز اتصاله بالنظام، فهيقفل من غير ما يلمس بياناتك. افتحه تاني، ولو اتكرر ثبّته من جديد.',
+  'action.exportedTo': 'اتصدّر ملف فيه {count} عملية، ونسخة منه محفوظة في المجلد: {folder}',
+  'syncFiles.exportedTo': 'اتصدّر ملف فيه {count} عملية، ونسخة منه محفوظة على الجهاز في المجلد: {folder}',
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof ar;

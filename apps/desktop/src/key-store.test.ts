@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -47,6 +47,23 @@ describe('desktop key store (spec 5.12, A16)', () => {
   it('refuses to save when the keychain is not there', async () => {
     const store = createKeyStore(tempDir(), { ...reversing, available: () => false });
     await expect(store.save(HEX)).rejects.toThrow('keychain');
+  });
+
+  it('returns null only when the file is missing: any other read error rejects (never a new key over a locked file)', async () => {
+    const dir = tempDir();
+    mkdirSync(path.join(dir, KEY_FILE));
+    await expect(createKeyStore(dir, testFileCipher).load()).rejects.toThrow();
+  });
+
+  it("counts only a listed Linux keyring (allow-list), never the plain-text fallback or an unknown backend", () => {
+    const fake = (backend: string | undefined) => ({
+      isEncryptionAvailable: () => true,
+      getSelectedStorageBackend: backend === undefined ? undefined : () => backend,
+      encryptString: (text: string) => Buffer.from(text),
+      decryptString: (data: Buffer) => data.toString(),
+    });
+    for (const backend of ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6']) expect(safeStorageCipher(fake(backend), 'linux').available()).toBe(true);
+    for (const backend of ['basic_text', 'not_used', 'something_new', undefined]) expect(safeStorageCipher(fake(backend), 'linux').available()).toBe(false);
   });
 
   it("never counts Linux's plain-text fallback as a keychain", () => {

@@ -1,12 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createBackups } from './backups';
 
 const NAME = 'engaz-sync-D01-2026-11-30T10-15-00-000Z.ezsync';
 const root = mkdtempSync(path.join(tmpdir(), 'engaz-backups-'));
-const backups = createBackups(path.join(root, 'ENGAZ', 'backups'));
+const backups = createBackups(() => path.join(root, 'ENGAZ', 'backups'));
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -26,5 +26,13 @@ describe('desktop backups (M1b final review m8)', () => {
     for (const name of [`../${NAME}`, 'engaz-sync-D01.txt', 'notes.ezsync']) {
       await expect(backups.save(name, 'x')).rejects.toThrow('Not a sync-file name');
     }
+  });
+
+  it('asks for the folder only when it saves, never at startup (review m4)', async () => {
+    const resolve = vi.fn(() => path.join(root, 'late'));
+    const lazy = createBackups(resolve);
+    expect(resolve).not.toHaveBeenCalled();
+    await lazy.save('engaz-sync-D01-2026-11-30T10-17-00-000Z.ezsync', '{}');
+    expect(resolve).toHaveBeenCalled();
   });
 });
