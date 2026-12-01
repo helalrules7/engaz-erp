@@ -30,6 +30,10 @@ export const devices = pgTable(
     /** Set when the owner chose "revoke and wipe" (A6); the device erases itself on its next contact. */
     wipeRequestedAt: timestamp('wipe_requested_at', { withTimezone: true }),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    /** D1 (review I2): masterKeyId of the master behind the sync-file key this device got last (login or refresh); null before M1c. */
+    fileKeyId: text('file_key_id'),
+    /** D1: masterKeyId of the master behind the escrow key this device got last (a password login); null before M1c. */
+    escrowKeyId: text('escrow_key_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('devices_company_code_uq').on(t.companyId, t.code)],

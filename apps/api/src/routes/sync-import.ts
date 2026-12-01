@@ -17,6 +17,20 @@ import { ingestOps } from '../ingest/ingest';
 
 const bodySchema = z.object({ file: z.string().min(1) });
 
+/** R-M6 + D1: a file exported before the master key rotated was sealed with the device's key from a previous master. */
+function decryptWithKnownKeys(file: string, header: SyncFileHeader, cfg: ApiConfig): SyncFilePayload {
+  let refusal: unknown;
+  for (const master of [cfg.syncFileKeyHex, ...cfg.previousSyncFileKeysHex]) {
+    try {
+      return decryptSyncFile(file, deriveDeviceSyncKey(master, header.companyId, header.deviceId));
+    } catch (error) {
+      if (!(error instanceof InvalidSyncFileError)) throw error;
+      refusal = error;
+    }
+  }
+  throw refusal;
+}
+
 export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig }): void {
   app.post('/api/sync/import-file', async (request, reply) => {
     const claims = await requireAuth(request, deps.cfg);
@@ -36,7 +50,7 @@ export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     if (header.companyId !== claims.company_id) return reply.code(403).send({ error: 'company_mismatch' });
     let payload: SyncFilePayload;
     try {
-      payload = decryptSyncFile(file, deriveDeviceSyncKey(deps.cfg.syncFileKeyHex, header.companyId, header.deviceId));
+      payload = decryptWithKnownKeys(file, header, deps.cfg);
     } catch (error) {
       if (error instanceof InvalidSyncFileError) return reply.code(400).send({ error: 'invalid_sync_file' });
       throw error;

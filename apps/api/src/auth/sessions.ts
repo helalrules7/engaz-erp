@@ -5,6 +5,7 @@ import { deriveDeviceEscrowKey, deriveDeviceSyncKey } from '@engaz/sync';
 import { writeAudit } from '../audit';
 import type { ApiConfig } from '../config';
 import { loadDevice, registerDevice, touchDevice, type DeviceRecord } from '../devices';
+import { masterKeyId } from '../master-keys';
 import { loadUserProfile, publicUser, type PublicUser, type UserProfile } from '../principal';
 import { argon2Gate } from './argon2-gate';
 import { verifyDummyPassword, verifyPassword } from './passwords';
@@ -26,33 +27,51 @@ export interface SessionTokens {
   refreshExpiresAt: string;
 }
 
-export interface LoginResult extends SessionTokens {
+/** A5 + C2: what unwraps the escrow copy of a device's database key (web; the desktop from M1c). Only a password login hands it out. */
+export interface EscrowKeys {
+  dbKeyEscrowHex: string;
+  /** R-M6 + D1: one per SYNC_FILE_KEY_PREVIOUS_HEX entry, newest first, for a copy wrapped before a rotation; absent when that list is empty. */
+  dbKeyEscrowPreviousHex?: string[];
+}
+
+export interface LoginResult extends SessionTokens, EscrowKeys {
   user: PublicUser;
   device: { id: string; code: string };
   syncFileKeyHex: string;
-  /** A5 + C2: unwraps the escrow copy of a web device's database key. Only a password login hands it out. */
-  dbKeyEscrowHex: string;
 }
 
 export type LoginOutcome =
   | { kind: 'ok'; result: LoginResult }
   | { kind: 'invalid' }
   | { kind: 'locked'; retryAfterSeconds: number }
-  // dbKeyEscrowHex only without wipe: the password is proven, so the user can still open and export the local work (C2, C3).
-  | { kind: 'device_revoked'; wipe: boolean; dbKeyEscrowHex?: string }
-  // R-M4: the account is disabled; the escrow key lets the user open and export the local work of their own device.
-  | { kind: 'user_disabled'; dbKeyEscrowHex: string }
+  // The escrow keys only without wipe: the password is proven, so the user can still open and export the local work (C2, C3).
+  | { kind: 'device_revoked'; wipe: boolean; escrow?: EscrowKeys }
+  // R-M4: the account is disabled; the escrow keys let the user open and export the local work of their own device.
+  | { kind: 'user_disabled'; escrow: EscrowKeys }
   | { kind: 'device_unknown' };
 
 export type RefreshOutcome =
-  | { kind: 'ok'; result: SessionTokens & { user: PublicUser } }
+  // D1 (review I2): the current sync-file key at every refresh, so the device seals its exports with the current master
+  // soon after a rotation. Never an escrow key: that one stays behind a password login (A5).
+  | { kind: 'ok'; result: SessionTokens & { user: PublicUser; syncFileKeyHex: string } }
   | { kind: 'invalid' }
   | { kind: 'device_revoked'; wipe: boolean }
   | { kind: 'user_disabled' };
 
 type RefreshSession = typeof refreshSessions.$inferSelect;
 
-async function startSession(tx: Tx, cfg: ApiConfig, profile: UserProfile, deviceId: string, now: Date): Promise<{ sessionId: string; tokens: SessionTokens }> {
+/**
+ * escrow: true when the answer hands out the escrow keys too (a password login), false for a refresh (the sync-file key
+ * only). D1 (review I2): the device row records the master behind them, for the old-key check.
+ */
+async function startSession(
+  tx: Tx,
+  cfg: ApiConfig,
+  profile: UserProfile,
+  deviceId: string,
+  now: Date,
+  escrow: boolean,
+): Promise<{ sessionId: string; tokens: SessionTokens }> {
   const sessionId = newId();
   const refreshToken = newRefreshToken();
   const refreshExpiresAt = new Date(now.getTime() + cfg.refreshTokenTtlDays * 86_400_000);
@@ -69,7 +88,8 @@ async function startSession(tx: Tx, cfg: ApiConfig, profile: UserProfile, device
     { sub: profile.id, company_id: profile.companyId, device_id: deviceId, role: profile.role, project_ids: profile.projectIds },
     now,
   );
-  await touchDevice(tx, deviceId);
+  const keyId = masterKeyId(cfg.syncFileKeyHex);
+  await touchDevice(tx, deviceId, escrow ? { fileKeyId: keyId, escrowKeyId: keyId } : { fileKeyId: keyId });
   return {
     sessionId,
     tokens: { accessToken: access.token, accessExpiresAt: access.expiresAt.toISOString(), refreshToken, refreshExpiresAt: refreshExpiresAt.toISOString() },
@@ -103,6 +123,12 @@ async function revokeForReuse(tx: Tx, session: RefreshSession, now: Date): Promi
 
 function retryAfterSeconds(lockedUntil: Date, now: Date): number {
   return Math.ceil((lockedUntil.getTime() - now.getTime()) / 1000);
+}
+
+function escrowKeys(cfg: ApiConfig, companyId: string, deviceId: string): EscrowKeys {
+  const dbKeyEscrowHex = deriveDeviceEscrowKey(cfg.syncFileKeyHex, companyId, deviceId);
+  if (cfg.previousSyncFileKeysHex.length === 0) return { dbKeyEscrowHex };
+  return { dbKeyEscrowHex, dbKeyEscrowPreviousHex: cfg.previousSyncFileKeysHex.map((previous) => deriveDeviceEscrowKey(previous, companyId, deviceId)) };
 }
 
 export async function login(
@@ -167,7 +193,7 @@ export async function login(
       const own = input.deviceId ? await loadDevice(tx, input.deviceId) : null;
       if (!own || own.userId !== profile.id) return { kind: 'invalid' };
       if (own.wipeRequested) return { kind: 'device_revoked', wipe: true };
-      return { kind: 'user_disabled', dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, own.id) };
+      return { kind: 'user_disabled', escrow: escrowKeys(cfg, profile.companyId, own.id) };
     }
 
     let device: DeviceRecord;
@@ -177,13 +203,13 @@ export async function login(
       if (existing.revokedAt) {
         return existing.wipeRequested
           ? { kind: 'device_revoked', wipe: true }
-          : { kind: 'device_revoked', wipe: false, dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, existing.id) };
+          : { kind: 'device_revoked', wipe: false, escrow: escrowKeys(cfg, profile.companyId, existing.id) };
       }
       device = existing;
     } else {
       device = await registerDevice(tx, { companyId: profile.companyId, userId: profile.id, kind: input.kind });
     }
-    const { tokens } = await startSession(tx, cfg, profile, device.id, now);
+    const { tokens } = await startSession(tx, cfg, profile, device.id, now, true);
     await writeAudit(tx, {
       companyId: profile.companyId,
       userId: profile.id,
@@ -200,7 +226,7 @@ export async function login(
         user: publicUser(profile),
         device: { id: device.id, code: device.code },
         syncFileKeyHex: deriveDeviceSyncKey(cfg.syncFileKeyHex, profile.companyId, device.id),
-        dbKeyEscrowHex: deriveDeviceEscrowKey(cfg.syncFileKeyHex, profile.companyId, device.id),
+        ...escrowKeys(cfg, profile.companyId, device.id),
       },
     };
   });
@@ -258,12 +284,12 @@ export async function refresh(db: Db, cfg: ApiConfig, input: { refreshToken: str
       await revokeForReuse(tx, session, now);
       return { kind: 'invalid' };
     }
-    const { sessionId, tokens } = await startSession(tx, cfg, profile, session.deviceId, now);
+    const { sessionId, tokens } = await startSession(tx, cfg, profile, session.deviceId, now, false);
     await tx
       .update(refreshSessions)
       .set({ rotatedAt: session.rotatedAt ?? now, replacedBy: sessionId })
       .where(eq(refreshSessions.id, session.id));
-    return { kind: 'ok', result: { ...tokens, user: publicUser(profile) } };
+    return { kind: 'ok', result: { ...tokens, user: publicUser(profile), syncFileKeyHex: deriveDeviceSyncKey(cfg.syncFileKeyHex, profile.companyId, session.deviceId) } };
   });
 }
 

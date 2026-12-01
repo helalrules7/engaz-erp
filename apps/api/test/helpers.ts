@@ -33,6 +33,7 @@ export const testConfig: ApiConfig = {
   syncFileKeyHex: '11'.repeat(32),
   ingestLockTimeoutMs: 5000,
   corsOrigins: ['http://localhost:8081'],
+  previousSyncFileKeysHex: [],
   devRoutes: { secret: TEST_DEV_SECRET },
 };
 

@@ -30,6 +30,7 @@ import { api } from './api';
 import { clearForWipe, countPending } from './clear-for-wipe';
 import { needsApprovalLimits } from './limits';
 import { errorText, syncBlockText } from './messages';
+import { escrowKeysFrom, openEscrowCopy, shouldWriteEscrowAfterLogin, type EscrowKeys } from './escrow';
 import { LocalWorkKeptError, type AppState, type Phase } from './types';
 import { isUploadRefusal } from './upload-refusal';
 import { covers, failsOpen, forgetAfterFailedWipe, type WipeClearance } from './wipe-rules';
@@ -51,6 +52,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const dbRef = useRef<AbstractPowerSyncDatabase | null>(null);
   /** Web: the database key between opening and protectWithPin (a fresh key, or the one the escrow copy gave back). */
   const pendingKey = useRef<string | null>(null);
+  /** The key the open database was opened with (every vault); a password login makes the escrow copy open with its escrow key (D1). */
+  const openKey = useRef<string | null>(null);
   const lastLogin = useRef<LoginResponse | null>(null);
   /** The live connector; null while sync is paused. A wipe that a late op refused reconnects with it. */
   const connectorRef = useRef<EngazConnector | null>(null);
@@ -69,16 +72,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   async function openWith(key: string): Promise<AbstractPowerSyncDatabase> {
     const opened = await openDb(key, await keyVault.dbFilename());
     dbRef.current = opened;
+    openKey.current = key;
     setDb(opened);
     return opened;
   }
 
-  /** C2: the escrow key from a password login reopens the web database that a PIN lockout closed. */
-  async function openWithEscrow(escrowKeyHex: string): Promise<AbstractPowerSyncDatabase> {
-    const key = keyVault.unlockWithEscrow(escrowKeyHex);
-    if (!key) throw new Error(t('state.escrowMismatch'));
-    pendingKey.current = key;
-    return openWith(key);
+  /**
+   * C2: the escrow key from a password login reopens the web database that a PIN lockout closed. R-M6 + D1: a copy
+   * wrapped before the master key rotated opens with a previous key and is wrapped again with the current one at once.
+   */
+  async function openWithEscrow(keys: EscrowKeys, deviceId: string): Promise<AbstractPowerSyncDatabase> {
+    const opened = openEscrowCopy(keys, (hex) => keyVault.unlockWithEscrow(hex));
+    if (!opened) throw new Error(t('state.escrowMismatch'));
+    if (opened.previous) keyVault.rewrapEscrow(opened.key, { keyHex: keys.current, deviceId });
+    pendingKey.current = opened.key;
+    return openWith(opened.key);
   }
 
   async function boot(message?: string): Promise<void> {
@@ -263,6 +271,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     generation.current += 1;
     connectorRef.current = null;
     dbRef.current = null;
+    openKey.current = null;
     setDb(null);
     setTokens(null);
     setSyncBlock(null);
@@ -327,7 +336,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (error.code === 'device_revoked' || error.code === 'user_disabled') {
         // C3 + R-M4: revoked without wipe, or the account is disabled. The data stays: export it, then wipe to start clean.
         const wasOpen = opened !== null;
-        if (!opened && typeof error.body.dbKeyEscrowHex === 'string') opened = await openWithEscrow(error.body.dbKeyEscrowHex);
+        const escrow = escrowKeysFrom(error.body);
+        const escrowDevice = keyVault.escrowDeviceId();
+        if (!opened && escrow && escrowDevice) opened = await openWithEscrow(escrow, escrowDevice);
         if (!opened) throw error;
         // A PIN that locked out does not count: the blocked screen (export, guarded wipe) is the way on, as on the web.
         const hasLocalPin = keyVault.pinUnlocksKey ? keyVault.hasProtectedKey() : !pinLockedOut.current && (await hasPin(opened));
@@ -350,7 +361,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       throw error;
     }
-    if (!opened) opened = await openWithEscrow(response.dbKeyEscrowHex);
+    if (!opened) opened = await openWithEscrow({ current: response.dbKeyEscrowHex, previous: response.dbKeyEscrowPreviousHex ?? [] }, response.device.id);
     // A7: completeLogin replaces local_device and local_session. The server answers device_unknown for anyone else's
     // device (handled above); this check makes sure no other path overwrites a device that may hold pending work.
     const before = await getLocalDevice(opened);
@@ -358,6 +369,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw new LocalWorkKeptError((await opened.getUploadQueueStats()).count);
     }
     await completeLogin(opened, API_URL, response);
+    // D1 (review I2, N7): from now on the escrow copy opens with this login's escrow key: wrapped again when it opened only
+    // with an older master's key (every vault), and written when the device has none only where no PIN setup will write
+    // it (the desktop, Task 13): the browser's setupPin writes its copy with this same key, and a copy written before the
+    // PIN would leave an escrow-only profile if the tab closes first. The server recorded this login's master for the
+    // device (devices.escrow_key_id), which the old-key check reads. After completeLogin only: the device check above
+    // never lets another device's copy be wrapped. Native keeps no copy: rewrapEscrow does nothing there.
+    const keyNow = openKey.current;
+    const copy = { exists: keyVault.hasEscrowCopy(), opensWithCurrent: keyVault.unlockWithEscrow(response.dbKeyEscrowHex) !== null };
+    if (keyNow !== null && shouldWriteEscrowAfterLogin(copy, keyVault.pinUnlocksKey)) {
+      keyVault.rewrapEscrow(keyNow, { keyHex: response.dbKeyEscrowHex, deviceId: response.device.id });
+    }
     if (!keyVault.pinUnlocksKey) await unlockPinAfterPasswordLogin(opened);
     lastLogin.current = response;
     const needsPin = keyVault.pinUnlocksKey ? !keyVault.hasProtectedKey() : pinLockedOut.current || !(await hasPin(opened));

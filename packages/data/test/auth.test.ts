@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient, RequestTimeoutError, type LoginResponse } from '../src/api-client';
 import { EngazConnector } from '../src/connector';
 import { getLocalDevice } from '../src/device';
-import { completeLogin, getLocalPrincipal, getSession, normalizeApiUrl } from '../src/session';
+import { applyRefresh, completeLogin, getLocalPrincipal, getSession, normalizeApiUrl } from '../src/session';
 import { createTokenManager, type AuthFailure, type RefreshLock } from '../src/token-manager';
 import { createDraftVoucher } from '../src/vouchers';
 import { PendingWorkError, wipeLocalData } from '../src/wipe';
@@ -524,5 +524,18 @@ describe('wipeLocalData', () => {
     await wipeLocalData(db, { discardPending: true, expectedPending: exported });
     expect((await db.getUploadQueueStats()).count).toBe(0);
     expect(await getLocalDevice(db)).toBeNull();
+  });
+});
+
+describe('applyRefresh (D1, review I2)', () => {
+  it('stores the sync-file key a refresh brings, so exports seal with the current master after a rotation', async () => {
+    db = await openTestDb();
+    await completeLogin(db, 'http://api.test', login);
+    const tokens = { accessToken: 'access-2', accessExpiresAt: login.accessExpiresAt, refreshToken: 'refresh-2', refreshExpiresAt: login.refreshExpiresAt };
+    await applyRefresh(db, { ...tokens, user: login.user, syncFileKeyHex: '55'.repeat(32) });
+    expect((await getLocalDevice(db))?.syncFileKeyHex).toBe('55'.repeat(32));
+    // A server from before M1c sends no key: the stored one stays, and the refresh token still rotates.
+    await applyRefresh(db, { ...tokens, refreshToken: 'refresh-3', user: login.user });
+    expect([(await getLocalDevice(db))?.syncFileKeyHex, (await getSession(db))?.refreshToken]).toEqual(['55'.repeat(32), 'refresh-3']);
   });
 });

@@ -51,6 +51,9 @@ export const keyVault: KeyVault = {
     // Native keeps no PIN copy of the key.
   },
   unlockWithEscrow: () => null,
+  rewrapEscrow() {
+    // Native keeps no escrow copy: the key is in the OS keychain.
+  },
   escrowDeviceId: () => null,
   hasProtectedKey: () => false,
   hasEscrowCopy: () => false,

@@ -84,4 +84,14 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, CORS_ORIGINS: '*' })).toThrow('CORS_ORIGINS');
     expect(() => loadConfig({ ...base, CORS_ORIGINS: 'https://app.example.com/path' })).toThrow('CORS_ORIGINS');
   });
+
+  it('takes the previous master keys as a list, newest first, each different from the current one and from each other (R-M6, D1)', () => {
+    expect(loadConfig(base).previousSyncFileKeysHex).toEqual([]);
+    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: '' }).previousSyncFileKeysHex).toEqual([]);
+    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'cd'.repeat(32) }).previousSyncFileKeysHex).toEqual(['cd'.repeat(32)]);
+    expect(loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: `${'cd'.repeat(32)}, ${'ef'.repeat(32)}` }).previousSyncFileKeysHex).toEqual(['cd'.repeat(32), 'ef'.repeat(32)]);
+    expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'ab'.repeat(32) })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
+    expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: `${'cd'.repeat(32)},${'CD'.repeat(32)}` })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
+    expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'xyz' })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
+  });
 });

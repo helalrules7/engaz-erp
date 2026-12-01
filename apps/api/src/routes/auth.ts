@@ -32,11 +32,9 @@ export function authRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiConfig 
           .header('retry-after', String(outcome.retryAfterSeconds))
           .send({ error: 'too_many_attempts', retryAfterSeconds: outcome.retryAfterSeconds });
       case 'device_revoked':
-        return reply
-          .code(403)
-          .send({ error: 'device_revoked', wipe: outcome.wipe, ...(outcome.dbKeyEscrowHex === undefined ? {} : { dbKeyEscrowHex: outcome.dbKeyEscrowHex }) });
+        return reply.code(403).send({ error: 'device_revoked', wipe: outcome.wipe, ...(outcome.escrow ?? {}) });
       case 'user_disabled':
-        return reply.code(403).send({ error: 'user_disabled', dbKeyEscrowHex: outcome.dbKeyEscrowHex });
+        return reply.code(403).send({ error: 'user_disabled', ...outcome.escrow });
       case 'device_unknown':
         return reply.code(409).send({ error: 'device_unknown' });
     }

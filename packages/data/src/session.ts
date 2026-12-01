@@ -112,12 +112,16 @@ export async function completeLogin(db: AbstractPowerSyncDatabase, apiUrl: strin
   return device;
 }
 
-/** Keeps the rotated refresh token and the latest role, limit and projects the server sent (A15). */
+/** Keeps the rotated refresh token, the latest role, limit and projects the server sent (A15), and the current sync-file key (D1). */
 export async function applyRefresh(db: AbstractPowerSyncDatabase, response: RefreshResponse): Promise<void> {
-  await db.execute(
-    'UPDATE local_session SET refresh_token = ?, refresh_expires_at = ?, role = ?, display_name = ?, approval_limit = ?, project_ids = ?',
-    [response.refreshToken, response.refreshExpiresAt, response.user.role, response.user.displayName, response.user.approvalLimit, JSON.stringify(response.user.projectIds)],
-  );
+  await db.writeTransaction(async (tx) => {
+    await tx.execute(
+      'UPDATE local_session SET refresh_token = ?, refresh_expires_at = ?, role = ?, display_name = ?, approval_limit = ?, project_ids = ?',
+      [response.refreshToken, response.refreshExpiresAt, response.user.role, response.user.displayName, response.user.approvalLimit, JSON.stringify(response.user.projectIds)],
+    );
+    // D1 (review I2): after a master key rotation the next export seals with the current master's key.
+    if (response.syncFileKeyHex !== undefined) await tx.execute('UPDATE local_device SET sync_file_key_hex = ?', [response.syncFileKeyHex]);
+  });
 }
 
 interface CompanyLimitsRow {

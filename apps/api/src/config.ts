@@ -13,6 +13,11 @@ export interface ApiConfig {
   authRateLimitPerMinute: number;
   /** Master key (32 bytes hex). Each device's sync-file key is derived from it (packages/sync deriveDeviceSyncKey). */
   syncFileKeyHex: string;
+  /**
+   * R-M6 + D1 (review I2): the masters before the rotations, newest first, kept while a device may still bring a sync
+   * file or an escrow copy sealed with one of them (infra/server/master-key.sh drop decides when one may go); else empty.
+   */
+  previousSyncFileKeysHex: string[];
   ingestLockTimeoutMs: number;
   /** null = /api/dev/* not registered. */
   devRoutes: { secret: string } | null;
@@ -93,6 +98,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (Buffer.from(jwtSecretB64Url, 'base64url').length < 32) throw new Error('PS_JWT_SECRET_B64URL must decode to at least 32 bytes');
   const syncFileKeyHex = required('SYNC_FILE_KEY_HEX');
   if (!/^[0-9a-f]{64}$/i.test(syncFileKeyHex)) throw new Error('SYNC_FILE_KEY_HEX must be 64 hex characters');
+  const previousRaw = env.SYNC_FILE_KEY_PREVIOUS_HEX?.trim() ?? '';
+  const previousSyncFileKeysHex = previousRaw === '' ? [] : previousRaw.split(',').map((entry) => entry.trim());
+  const seen = new Set([syncFileKeyHex.toLowerCase()]);
+  for (const previous of previousSyncFileKeysHex) {
+    if (!/^[0-9a-f]{64}$/i.test(previous)) throw new Error('SYNC_FILE_KEY_PREVIOUS_HEX must list 64-hex keys, newest first, separated by commas (or be empty)');
+    if (seen.has(previous.toLowerCase())) throw new Error('SYNC_FILE_KEY_PREVIOUS_HEX must not repeat a key or hold SYNC_FILE_KEY_HEX');
+    seen.add(previous.toLowerCase());
+  }
 
   let devRoutes: ApiConfig['devRoutes'] = null;
   if (env.ENABLE_DEV_ROUTES !== undefined && env.ENABLE_DEV_ROUTES !== '0' && env.ENABLE_DEV_ROUTES !== '1') {
@@ -116,6 +129,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     refreshTokenTtlDays: positiveInt('REFRESH_TOKEN_TTL_DAYS', 30),
     authRateLimitPerMinute: positiveInt('AUTH_RATE_LIMIT_PER_MINUTE', 10),
     syncFileKeyHex,
+    previousSyncFileKeysHex,
     ingestLockTimeoutMs: positiveInt('INGEST_LOCK_TIMEOUT_MS', 5000),
     devRoutes,
     corsOrigins: parseCorsOrigins(env.CORS_ORIGINS),

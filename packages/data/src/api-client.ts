@@ -23,6 +23,8 @@ export interface LoginResponse extends SessionTokens {
   syncFileKeyHex: string;
   /** A5 + C2: unwraps the escrow copy of the web database key. Only a password login returns it; never stored. */
   dbKeyEscrowHex: string;
+  /** R-M6 + D1: one per previous master key, newest first, while the server's master key rotates; never stored. */
+  dbKeyEscrowPreviousHex?: string[];
 }
 
 /** Review R2: the pre-PIN wipe check; the server rotates nothing for it. */
@@ -33,6 +35,8 @@ export interface DeviceStatusResponse {
 
 export interface RefreshResponse extends SessionTokens {
   user: PublicUser;
+  /** D1 (review I2): this device's current sync-file key; applyRefresh stores it. A server from before M1c sends none. */
+  syncFileKeyHex?: string;
 }
 
 export interface IngestResult {

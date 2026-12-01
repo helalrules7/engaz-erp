@@ -77,6 +77,9 @@ export const keyVault: KeyVault = {
     const copy = read<EscrowWrappedDbKey>(ESCROW);
     return copy ? unwrapDbKeyWithEscrow(copy, escrowKeyHex) : null;
   },
+  rewrapEscrow(key, escrow) {
+    write(ESCROW, wrapDbKeyWithEscrow(key, escrow.keyHex, escrow.deviceId));
+  },
   escrowDeviceId: () => read<EscrowWrappedDbKey>(ESCROW)?.deviceId ?? null,
   hasProtectedKey: () => read<WrappedDbKey>(WRAPPED) !== null,
   hasEscrowCopy: () => read<EscrowWrappedDbKey>(ESCROW) !== null,

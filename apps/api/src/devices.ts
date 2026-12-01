@@ -50,6 +50,13 @@ export async function loadDevice(tx: Tx, deviceId: string): Promise<DeviceRecord
   };
 }
 
-export async function touchDevice(tx: Tx, deviceId: string): Promise<void> {
-  await tx.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, deviceId));
+/**
+ * keys (D1, review I2): the masterKeyId behind the keys a session start hands out: the sync-file key at every login and
+ * refresh, the escrow key too at a password login. The old-key check (scripts/master-keys.ts) reads them.
+ */
+export async function touchDevice(tx: Tx, deviceId: string, keys?: { fileKeyId: string; escrowKeyId?: string }): Promise<void> {
+  await tx
+    .update(devices)
+    .set({ lastSeenAt: new Date(), ...keys })
+    .where(eq(devices.id, deviceId));
 }

@@ -20,6 +20,11 @@ export interface KeyVault {
   dropPinCopy(): void;
   /** Web: the key from the escrow copy, or null when there is none or this escrow key does not open it. */
   unlockWithEscrow(escrowKeyHex: string): string | null;
+  /**
+   * Web (R-M6, D1): writes the escrow copy with this escrow key, over any older one: a new device's first copy, or a
+   * copy that opened only with an older master's key. Native: nothing to do (no escrow copy).
+   */
+  rewrapEscrow(key: string, escrow: { keyHex: string; deviceId: string }): void;
   /** Web: the device the escrow copy belongs to; the password login sends it so the server returns its escrow key. */
   escrowDeviceId(): string | null;
   hasProtectedKey(): boolean;
