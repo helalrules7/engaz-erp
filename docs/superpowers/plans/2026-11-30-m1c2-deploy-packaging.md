@@ -30,7 +30,7 @@
 - **مسارات الباك أب في الناتج:** `backup.sh` وسطر FAIL بتاع `hosts.sh` وسطر PASS بتاع `nginx-apply.sh` بيطبعوا مسارات تحت `<backup-dir>`. ده مقبول في التيرمينال وفي تقارير الـ tasks (محلية تحت `.superpowers/`، متجاهلة في git)، وممنوع يتنسخ في commit أو PR أو أي ملف في الريبو.
 - **نقطة توقف للمالك:** أي خطوة بره الريبو (أي أمر على السيرفر، تغيير مفاتيح، DNS أو Cloudflare، متغيرات أو أسرار GitHub، تشغيل workflow بيطلّع ملف تسطيب، حسابات Expo/EAS أو Apple أو Gmail، رفع لـ TestFlight، نشر ملف تسطيب أو APK أو ملف تحديث) خطوة لوحدها متعلّمة **[نقطة توقف للمالك]**: الـ agent بيقف ويسأل أحمد، ومايكمّلش غير بموافقته. كل خطوة منهم فيها: **قبل (الباك أب)**، **التنفيذ**، **التحقق**، **الرجوع**.
 - **حسابات أحمد:** الدخول لـ Apple وExpo وCloudflare وGmail (حساب التنبيهات) وApp Store Connect و2FA خطوات أحمد بنفسه في التيرمينال أو المتصفح بتاعه. الـ agent عمره ما يكتب باسورد أو كود 2FA، ومايطلبهمش في الشات. الـ App Password بتاع Gmail أحمد بيكتبه في صفحة Uptime Kuma بنفسه، ومابيدخلش الريبو ولا الشات ولا سطر أمر. التوكنات والمفاتيح اللي لازم توصل للسيرفر (R2، Uptime Kuma push، وكلمة سر تشفير repo2) في ملفات محلية تحت `.superpowers/` (600)، والأوامر بتبعتها للسيرفر على stdin بتاع SSH بـ `printf` و`read` (أوامر جوه الـ shell، فمابتظهرش في `ps`)، مش على سطر أمر، ومابتتطبعش.
-- **الأسرار:** بتتولد على السيرفر (`make-env.sh`) ومابتتنقلش ومابتتطبعش، ما عدا كلمة سر تشفير repo2: بتتولد على ماك أحمد في `.superpowers/r2.env`، وأحمد بياخد نسخة منها في مدير الباسوردات بتاعه، عشان سيرفر ضايع مايخليش نسخة R2 مستحيل تتفك (قرار D1). باسوردات المستخدمين بتظهر مرة واحدة: لشركة الفحص بتتحفظ في `e2e/out/*.local.json` (صلاحية 600، متجاهلة في git) عشان الفحوصات وأحمد بياخد منها نسخة في مدير الباسوردات، ولشركة الديمو أحمد بيشغّل الأمر بنفسه وبيشوفها هو بس (Task 17).
+- **الأسرار:** بتتولد على السيرفر (`make-env.sh`) ومابتتنقلش ومابتتطبعش، ما عدا كلمة سر تشفير repo2: بتتولد على ماك أحمد في `.superpowers/r2.env`، وأحمد بياخد نسخة منها في مدير الباسوردات بتاعه، عشان سيرفر ضايع مايخليش نسخة R2 مستحيل تتفك (قرار D1). باسوردات المستخدمين بتظهر مرة واحدة: لشركة الفحص بتتحفظ في `e2e/out/*.local.json` (صلاحية 600، متجاهلة في git) عشان الفحوصات وأحمد بياخد منها نسخة في مدير الباسوردات، ولشركة الديمو أحمد بيشغّل الأمر بنفسه وبيشوفها هو بس (Task 17). والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، قرار D-T3، M1c-1 Task 19) بيتولد على السيرفر زي باقي الأسرار، بس أحمد بياخد نسخة منه في مدير الباسوردات بأمر بيشغّله بنفسه من التيرمينال بتاعه وبيوديه للـ clipboard على طول (Task 9 Step 2b؛ الـ agent مابيشغّلوش ومابيشوفش القيمة)، لأنه لو ضاع كل مستخدم بيحتاج باسورد جديد.
 - **فحص الريبو public** قبل كل commit (زي M1c-1 Task 18، بيقرا قايمة الكلمات المحلية ومابيكتبش أي كلمة منها، والـ IPs في كل فولدر الخطة دي بتكتب فيه):
   ```bash
   WORDS=.superpowers/public-scan-words.txt
@@ -62,7 +62,7 @@
 
 ## القرارات (أكّدها أحمد في 2026-11-30)
 
-نفس جدول M1c-1 (C1 لـ C15) ومعاه قرارات M1c-2 (C16 لـ C20). **أحمد أكّدها كلها في 2026-11-30، فالـ implementer مابيسألش عنها تاني:** الجولة الأولى C1 وC4 وC5 وC8؛ والجولة التانية الباقي، وفيها C11 اتغيّر لإيميل (حساب Gmail منفصل للتنبيهات)؛ وقرارات مراجعة الخطة دي D1 لـ D5 (الجدول اللي تحت ده بيقولها في صفوفها، وكل واحد مكتوب في الـ task بتاعه). المصدر: `.superpowers/sdd/m1c-decisions.md`. **لو أحمد غيّر حاجة بعد كده، الـ task المذكور بيتعدل قبل ما يبدأ.**
+نفس جدول M1c-1 (C1 لـ C15) ومعاه قرارات M1c-2 (C16 لـ C20). **أحمد أكّدها كلها في 2026-11-30، فالـ implementer مابيسألش عنها تاني:** الجولة الأولى C1 وC4 وC5 وC8؛ والجولة التانية الباقي، وفيها C11 اتغيّر لإيميل (حساب Gmail منفصل للتنبيهات)؛ وقرارات مراجعة الخطة دي D1 لـ D5 (الجدول اللي تحت ده بيقولها في صفوفها، وكل واحد مكتوب في الـ task بتاعه)، وقرار D-T3 من مراجعة M1c-1 Task 3 (pepper للباسوردات، M1c-1 Task 19) بيوصل هنا في Task 9 Step 2 و2b. المصدر: `.superpowers/sdd/m1c-decisions.md`. **لو أحمد غيّر حاجة بعد كده، الـ task المذكور بيتعدل قبل ما يبدأ.**
 
 | # | الموضوع | القرار | البدائل والسبب | Task |
 |---|---|---|---|---|
@@ -82,7 +82,7 @@
 | C14 | `android.allowBackup` | **`false`** (والـ APK بتاع EAS بيتفحص) | الاستبعاد الجزئي بيتنسى مع كل ملف جديد | M1c-1 Task 11، 6، 15 |
 | C15 | تتبع الأخطاء | **يتأجل لـ M2** | محتاج قرار في الأداة (التفاصيل في `SERVER.md`) وSDK في التطبيق والسيرفر | — |
 | C16 | مين بيجرّب على iPhone | **أحمد في مجموعة TestFlight الداخلية؛ ناس الشركة في مجموعة خارجية بدعوة بالإيميل** (مراجعة Beta من Apple مرة لكل نسخة، حوالي يوم؛ بيانات الفحص بتتجهز قبل الإرسال، والمراجع بيدخل بحساب من شركة الفحص، قرار D5) | الداخلي محتاج كل واحد يبقى مستخدم في حساب App Store Connect بتاع أحمد؛ Ad Hoc بيحتاج UDID كل موبايل وبيتعمل build جديد مع كل موبايل جديد | 16 |
-| C17 | الأسرار على staging | **المفتاح الرئيسي وسر الـ JWT جداد (`make-env.sh upgrade --rotate-master-key --rotate-jwt`)، ومفتاح M0 اللي بيتنقل لـ "المفتاح القديم" بيتشال على طول بخطوة M1c-1 المتفحّصة (بتعدّي لأن `0004` مسح أجهزة M0)؛ وباسوردات الأدوار الجديدة وكلمة سر تشفير repo1 بتتولد لأنها مش موجودة في `.env` بتاع M0؛ وباسوردات صاحب الداتابيز وتخزين PowerSync زي ما هي (الـ volumes اتعملت بيها)** | أجهزة M0 خدت المفتاح الرئيسي، و`0004` بيمسح أجهزة M0 أصلاً، فمفيش ملف مزامنة قديم محتاج المفتاح القديم. كل التوكنات القديمة بتقع، وده المطلوب | 9 |
+| C17 | الأسرار على staging | **المفتاح الرئيسي وسر الـ JWT جداد (`make-env.sh upgrade --rotate-master-key --rotate-jwt`)، ومفتاح M0 اللي بيتنقل لـ "المفتاح القديم" بيتشال على طول بخطوة M1c-1 المتفحّصة (بتعدّي لأن `0004` مسح أجهزة M0)؛ وباسوردات الأدوار الجديدة وكلمة سر تشفير repo1 والـ pepper بتاع الباسوردات (D-T3) بتتولد لأنها مش موجودة في `.env` بتاع M0؛ وباسوردات صاحب الداتابيز وتخزين PowerSync زي ما هي (الـ volumes اتعملت بيها)** | أجهزة M0 خدت المفتاح الرئيسي، و`0004` بيمسح أجهزة M0 أصلاً، فمفيش ملف مزامنة قديم محتاج المفتاح القديم. كل التوكنات القديمة بتقع، وده المطلوب | 9 |
 | C18 | الوصول لـ Uptime Kuma | **عن طريق SSH tunnel بس (`127.0.0.1:3410`)، من غير صفحة حالة عامة ولا دومين** | صفحة عامة محتاجة دومين وnginx وباسورد قوي، ومفيش حد محتاجها غير أحمد | 12 |
 | C19 | حسابات الفحص على staging | **"شركة الفحص" بإيميلات `@engaz.test` (نفس أدوار الـ dev) للفحوصات الأوتوماتيك، منفصلة عن شركة الديمو** | الـ seed بتاع dev ممنوع على السيرفر (M1c-1 Task 8)، وفحص الأدوار الستة محتاج باسوردات معروفة للفحص؛ شركة الديمو باسورداتها لأحمد بس | 7، 11 |
 | C20 | ملف التسطيب | **NSIS بضغطة واحدة لكل مستخدم (من غير صلاحية Admin، والتحديث من غير سؤال UAC)، والداتا بتفضل بعد إلغاء التسطيب في `%APPDATA%\ENGAZ` (اتحدد قبل أول تسطيب حقيقي)؛ الـ fuses: من غير `RunAsNode` ولا `NODE_OPTIONS`، و`main.cjs` و`preload.cjs` من الـ asar المتفحّص بس. `--inspect` بيفضل شغال لحد التوقيع (C4)** عشان فحص التطبيق المتسطب بـ Playwright | تقفيل `--inspect` بيمنع أي فحص أوتوماتيك للتطبيق المتسطب؛ واللي يقدر يشغّل الملف بـ `--inspect` هو نفس المستخدم اللي يقدر يفك الـ DPAPI أصلاً. الويب و`endpoints.json` (اللي بيحدد عناوين الـ CSP) جنب الـ asar في فولدر المستخدم يقدر يكتب فيه، فالـ asar لوحده مابيحميش التطبيق كله: مع التوقيع (C4) الويب يتحط جوه الـ asar أو الـ hash بتاعه يتفحص وقت الفتح | 4 |
@@ -130,14 +130,14 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
   - `nginx-apply.sh [--first-install] <site.conf>`: بيرفض فولدر إعدادات مش بتاع الدومين، وفولدر مافيهوش `nginx.ssl.conf_engaz` (اللي M0 عمله) إلا بـ `--first-install`؛ وبعدين snapshot (`before-nginx`)، باك أب، الملفين `nginx.ssl.conf_engaz` و`nginx.conf_engaz` في `<domain-conf-dir>` و`engaz-upgrade-map.conf`، `nginx -t`، reload، فحص `/api/health` و`/powersync/probes/liveness` والمواقع التانية. باك أب بيفشل بيوقف السكريبت قبل أي نسخ أو reload (من غير ما حاجة تتغيّر). أي طريق خروج بعد الباك أب غير سطر `PASS` بيرجّع الباك أب: `nginx -t` فشل (من غير reload)، أو فحص بعد الـ reload فشل (وreload تاني)، أو أي أمر في النص فشل.
   - `nginx-apply.sh --restore <tgz>`: بياخد بس `*-nginx*.tgz` تحت فولدر الباك أب وكل ملفاته في فولدر الدومين أو الـ map، وبياخد باك أب للي موجود قبل ما يرجّع (ولو الباك أب فشل: بيقف من غير ما يرجّع حاجة)، وبعدين `nginx -t` وreload؛ ولو `nginx -t` فشل على الملفات المرجّعة: بيرجّع الحالة اللي كانت قبل الـ restore، من غير reload، ويطبع "stop and ask the owner" ويخرج بـ 1.
   - `tools/ops/test/fake-server.ts`: السيرفر المزيف للاختبارات (`fakeServer()`، `run()`، `write()`، `cleanupServers()`، `REPO`، `DEPLOY`)، وTask 2 بيستخدمه.
-  - ops: 10 → 20 اختبار (الـ 10 بتوع `make-env.sh` و`master-key.sh` من M1c-1 Task 14).
+  - ops: 12 → 22 اختبار (الـ 12 بتوع M1c-1: `make-env.sh` و`master-key.sh` من Task 14 ومعاهم Task 19، وخدمات الـ compose من Task 19).
 
 - [ ] **Step 1: اعمل الفرع**
 
 Run:
 ```bash
 git switch master && git pull --ff-only
-test -f .github/workflows/ci.yml && test -x infra/server/make-env.sh && test -f infra/server/postgres/restore-drill.sh && echo m1c1-merged
+test -f .github/workflows/ci.yml && test -x infra/server/make-env.sh && test -f infra/server/postgres/restore-drill.sh && test -f apps/api/scripts/set-password.ts && echo m1c1-merged
 git switch -c m1c2-deploy-packaging
 ```
 Expected: `m1c1-merged` ثم `Switched to a new branch 'm1c2-deploy-packaging'`. لو `m1c1-merged` ماظهرش: M1c-1 لسه مااتدمجش، وقف.
@@ -521,7 +521,7 @@ describe('deploy scripts (M1c-2): SSH, backups, other sites and nginx with SERVE
 ```
 
 Run: `pnpm --filter @engaz/ops test`
-Expected: FAIL: الـ 10 الجداد بيقعوا (`No such file or directory` للسكريبتات)، والـ 10 بتوع `make-env.sh` و`master-key.sh` (M1c-1) بيعدّوا.
+Expected: FAIL: الـ 10 الجداد بيقعوا (`No such file or directory` للسكريبتات)، والـ 12 بتوع M1c-1 (`make-env.sh` و`master-key.sh` وخدمات الـ compose) بيعدّوا.
 
 - [ ] **Step 3: اكتب السكريبتات**
 
@@ -849,7 +849,7 @@ Run:
 pnpm --filter @engaz/ops test && pnpm lint && pnpm typecheck
 for f in infra/server/deploy/*.sh; do bash -n "$f" || echo "SYNTAX $f"; done
 ```
-Expected: ops `20 passed` (10 من M1c-1 + 10)؛ الـ lint والـ typecheck نضاف؛ ومفيش سطر `SYNTAX`.
+Expected: ops `22 passed` (12 من M1c-1 + 10)؛ الـ lint والـ typecheck نضاف؛ ومفيش سطر `SYNTAX`.
 
 - [ ] **Step 5: فحص الريبو public وCommit**
 
@@ -880,7 +880,7 @@ git push -u origin m1c2-deploy-packaging
   - `infra/server/stack.sh` (على السيرفر): `docker compose -p "${ENGAZ_PROJECT:-engaz-staging}" -f infra/server/docker-compose.yaml --env-file "$ENGAZ_ENV_FILE" ...`، و`psql '<sql>'` بصاحب الداتابيز، و`roles`.
   - `infra/server/cron/engaz-restore-drill`: سطر cron لتجربة الاسترجاع الشهرية (Task 12 بيركّبه): repo1، وrepo2 كمان من ساعة ما يتعرّف (`PGBACKREST_REPO2_TYPE`)، وبعد ما الاتنين يعدّوا نبضة واحدة بـ `curl -K /opt/engaz-staging/drill-push.curlrc` (ملف 600). الملف ده نفسه مافيهوش توكن.
   - `infra/server/web.htaccess`: أول سطر العلامة `# ENGAZ web root: ...` (Task 3 بيكمّل الملف ويسيب السطر ده أول سطر)؛ و`infra/server/web-files.htaccess` لفولدرات `desktop/` و`android/`: ملف مش موجود = 404، مش `index.html`.
-  - ops: 20 → 31.
+  - ops: 22 → 33.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -1544,7 +1544,7 @@ docker run --rm -v engaz-voltest_pg_data:/v --entrypoint sh "$IMG" -c 'cat /v/PG
 for v in pg_data pg_storage_data; do docker volume rm "engaz-voltest_$v" >/dev/null; done
 rm -rf "$TMP"
 ```
-Expected: ops `31 passed` (20 + 11)؛ الـ lint والـ typecheck نضاف؛ مفيش سطر `SYNTAX`؛ الـ save والـ restore بيطبعوا سطر لكل volume؛ وآخر `docker run` بيطبع `before` ثم `PG_VERSION` بس (من غير `extra`). مفيش volume `engaz-voltest_*` فاضل (`docker volume ls -q --filter name=engaz-voltest` فاضي).
+Expected: ops `33 passed` (22 + 11)؛ الـ lint والـ typecheck نضاف؛ مفيش سطر `SYNTAX`؛ الـ save والـ restore بيطبعوا سطر لكل volume؛ وآخر `docker run` بيطبع `before` ثم `PG_VERSION` بس (من غير `extra`). مفيش volume `engaz-voltest_*` فاضل (`docker volume ls -q --filter name=engaz-voltest` فاضي).
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -1570,7 +1570,7 @@ git push
   - `pnpm --filter @engaz/ops exec tsx src/realip-cli.ts <out>`: بيجيب القايمتين من Cloudflare وقت التشغيل ويكتب الملف (العناوين عمرها ما بتتكتب في الريبو).
   - `engaz-locations.conf` الجديد: `X-Forwarded-For` و`X-Real-IP` = الزائر (مش قيمة جاية من العميل)، و`X-Forwarded-Proto` على `/powersync/` كمان (مراجعة M0)، و`X-Robots-Tag` على `/api/` و`/powersync/`.
   - `web.htaccess`: أول سطر لسه العلامة بتاعة Task 2، وبعده wasm وapk، والـ fallback، و`X-Robots-Tag` و`nosniff`، و`no-cache` لـ `index.html` و`latest.yml`. (`web-files.htaccess` بتاع `desktop/` و`android/` اتعمل في Task 2.)
-  - ops: 31 → 34.
+  - ops: 33 → 36.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -1770,7 +1770,7 @@ docker run --rm --network none -v "$TMP:/check:ro" -v "$TMP/default.conf:/etc/ng
   nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 nginx -t
 rm -rf "$TMP"
 ```
-Expected: ops `34 passed` (ومنهم اختبار Task 2 اللي بيقارن `.htaccess` المنشور بالملف ده، وأول سطره لسه العلامة)؛ الـ lint والـ typecheck نضاف؛ `wrote .../engaz-realip.conf (N ranges)` وN أكبر من 15؛ و`nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` و`test is successful` (صورة nginx الرسمية فيها `http_realip_module` زي nginx السيرفر، واتأكد منه في Task 8).
+Expected: ops `36 passed` (ومنهم اختبار Task 2 اللي بيقارن `.htaccess` المنشور بالملف ده، وأول سطره لسه العلامة)؛ الـ lint والـ typecheck نضاف؛ `wrote .../engaz-realip.conf (N ranges)` وN أكبر من 15؛ و`nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` و`test is successful` (صورة nginx الرسمية فيها `http_realip_module` زي nginx السيرفر، واتأكد منه في Task 8).
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -2947,8 +2947,8 @@ Expected: `ignored`، و`0` (مفيش مكان فاضي)، و`600`، و`deploy.e
 **Files:** مفيش ملف جديد. لو احتجت تعدّل حاجة في الريبو وقت النشر: commit وpush، وبعدين Step 1 تاني (`push-code.sh` بيبعت commit بس)، و`ENGAZ_RELEASE` بيتحدّث بنفس أمر Step 2 قبل أي build.
 
 **Interfaces:**
-- Consumes: `push-code.sh` و`volumes-remote.sh` و`infra/server/stack.sh` (Task 2)؛ `make-env.sh upgrade <old> <new> --backup-dir <dir> --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` و`RUNBOOK.md` (M1c-1 Task 14)؛ `docker-compose.yaml` و`server-roles.sql` (دور PowerSync بيقرا جداول الـ publication بس، M1c-1 Task 3) وpgBackRest و`backup-loop.sh` (M1c-1 Task 15)؛ باك أبات Task 8.
-- Produces: على السيرفر: `/opt/engaz-staging/repo` على commit الفرع بالظبط، و`/opt/engaz-staging/server.env` و`server.env.pgbackrest` (600): مفتاح رئيسي جديد ومفتاح M0 اتشال بالخطوة المتفحّصة (قرار C17)، وسر JWT جديد، وباسوردات الأدوار وكلمة سر تشفير repo1 جداد، وباسوردات صاحب الداتابيز والتخزين زي ما هي، و`ENGAZ_RELEASE`؛ و`<backup-dir>/engaz/pgbackrest` (repo1، `999:999`، 700)؛ والصور `engaz-api:<REL>` و`engaz-postgres:18`؛ والـ stack `engaz-staging` الجديد على نفس الـ volumes؛ وأول backup (full واحد على repo1، و`pgbackrest info` بيقول `status: ok`)؛ ونسخة باردة من الـ volumes قبل الـ migrations (`*-volumes-m0/`). أول تجربة استرجاع في Task 11 Step 3 بعد ما شركة الفحص تتعمل: قبلها الداتابيز مافيهاش ولا شركة، و`restore-drill.sh` بيرفض استرجاع من غير شركة.
+- Consumes: `push-code.sh` و`volumes-remote.sh` و`infra/server/stack.sh` (Task 2)؛ `make-env.sh upgrade <old> <new> --backup-dir <dir> --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` و`RUNBOOK.md` (M1c-1 Task 14)؛ `docker-compose.yaml` و`server-roles.sql` (دور PowerSync بيقرا جداول الـ publication بس، M1c-1 Task 3) وpgBackRest و`backup-loop.sh` (M1c-1 Task 15)؛ و`PASSWORD_PEPPER_HEX` (M1c-1 Task 19: `make-env.sh` بيعمله، والـ compose بيديه لـ `api` و`migrate` بس، وقسمه في `RUNBOOK.md`)؛ باك أبات Task 8.
+- Produces: على السيرفر: `/opt/engaz-staging/repo` على commit الفرع بالظبط، و`/opt/engaz-staging/server.env` و`server.env.pgbackrest` (600): مفتاح رئيسي جديد ومفتاح M0 اتشال بالخطوة المتفحّصة (قرار C17)، وسر JWT جديد، وباسوردات الأدوار وكلمة سر تشفير repo1 والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، قرار D-T3) جداد، وباسوردات صاحب الداتابيز والتخزين زي ما هي، و`ENGAZ_RELEASE`؛ ونسخة من الـ pepper في مدير الباسوردات بتاع أحمد (Step 2b)؛ و`<backup-dir>/engaz/pgbackrest` (repo1، `999:999`، 700)؛ والصور `engaz-api:<REL>` و`engaz-postgres:18`؛ والـ stack `engaz-staging` الجديد على نفس الـ volumes؛ وأول backup (full واحد على repo1، و`pgbackrest info` بيقول `status: ok`)؛ ونسخة باردة من الـ volumes قبل الـ migrations (`*-volumes-m0/`). أول تجربة استرجاع في Task 11 Step 3 بعد ما شركة الفحص تتعمل: قبلها الداتابيز مافيهاش ولا شركة، و`restore-drill.sh` بيرفض استرجاع من غير شركة.
 
 قبل كل خطوة في الـ task ده:
 ```bash
@@ -2957,7 +2957,7 @@ R() { bash infra/server/deploy/run.sh "$@"; }
 S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
 ```
 
-**Steps 1 لـ 4 بيتعملوا ورا بعض في نفس القعدة.** من Step 1، فولدر `infra/dev/powersync/` على السيرفر فيه إعدادات المزامنة بتاعة M1c، وPowerSync بتاع M0 (اللي بيقرا الفولدر ده وقت ما يقوم بس) لو قام تاني لأي سبب قبل Step 4 هيقرا إعدادات M1c على schema بتاعة M0. الـ API وPostgres بتوع M0 مابيتأثروش (الكود جوه صورهم). Step 4 بيتأكد من ده، وبيشيك على الـ replication slots بعد التبديل.
+**Steps 1 لـ 4 (ومعاهم 2b) بيتعملوا ورا بعض في نفس القعدة.** من Step 1، فولدر `infra/dev/powersync/` على السيرفر فيه إعدادات المزامنة بتاعة M1c، وPowerSync بتاع M0 (اللي بيقرا الفولدر ده وقت ما يقوم بس) لو قام تاني لأي سبب قبل Step 4 هيقرا إعدادات M1c على schema بتاعة M0. الـ API وPostgres بتوع M0 مابيتأثروش (الكود جوه صورهم). Step 4 بيتأكد من ده، وبيشيك على الـ replication slots بعد التبديل.
 
 - [ ] **Step 1: [نقطة توقف للمالك] رفع الكود**
 
@@ -2978,7 +2978,7 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 - [ ] **Step 2: [نقطة توقف للمالك] الأسرار الجديدة (تغيير المفتاح الرئيسي وسر الـ JWT، قرار C17)**
 
-> **قف هنا واسأل أحمد قبل ما تنفّذ.** بيتعمل ملف أسرار جديد على السيرفر من `.env` بتاع M0: `make-env.sh upgrade` بيحافظ على كل قيمة موجودة، وبالفلاجات الصريحة المفتاح الرئيسي (`SYNC_FILE_KEY_HEX`) وسر الـ JWT بيتغيّروا (مفتاح M0 بيروح لـ `SYNC_FILE_KEY_PREVIOUS_HEX` لحد Step 5)، وباسوردات الأدوار الجديدة وكلمة سر تشفير repo1 بتتولد لأنها مش في ملف M0؛ باسوردات صاحب الداتابيز وتخزين PowerSync زي ما هي. كل التوكنات القديمة هتقع لما الـ stack الجديد يقوم (Step 4)، وأجهزة M0 أصلاً بتتمسح بـ `0004`.
+> **قف هنا واسأل أحمد قبل ما تنفّذ.** بيتعمل ملف أسرار جديد على السيرفر من `.env` بتاع M0: `make-env.sh upgrade` بيحافظ على كل قيمة موجودة، وبالفلاجات الصريحة المفتاح الرئيسي (`SYNC_FILE_KEY_HEX`) وسر الـ JWT بيتغيّروا (مفتاح M0 بيروح لـ `SYNC_FILE_KEY_PREVIOUS_HEX` لحد Step 5)، وباسوردات الأدوار الجديدة وكلمة سر تشفير repo1 والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، M1c-1 Task 19) بتتولد لأنها مش في ملف M0؛ باسوردات صاحب الداتابيز وتخزين PowerSync زي ما هي. كل التوكنات القديمة هتقع لما الـ stack الجديد يقوم (Step 4)، وأجهزة M0 أصلاً بتتمسح بـ `0004`.
 
 - **قبل (الباك أب):** `*-staging-app.tgz` من Task 8 (فيه الـ `.env` القديم). الملف القديم نفسه مابيتغيّرش.
 - **التنفيذ:**
@@ -2992,12 +2992,31 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
   ```bash
   R "stat -c '%a %u:%g %n' /opt/engaz-staging/server.env /opt/engaz-staging/server.env.pgbackrest '$ENGAZ_REMOTE_BACKUP_DIR/engaz/pgbackrest'"
   R "grep -c generate-me /opt/engaz-staging/server.env; grep -c '^PGBACKREST_REPO1_CIPHER_PASS=' /opt/engaz-staging/server.env.pgbackrest; grep -c '^ENGAZ_RELEASE=' /opt/engaz-staging/server.env"
+  R "grep -cE '^PASSWORD_PEPPER_HEX=[0-9a-f]{64}\$' /opt/engaz-staging/server.env; grep -c PASSWORD_PEPPER_HEX /opt/engaz-staging/server.env.pgbackrest || true"
   R "$S config -q && echo compose-ok"
   R "cd /opt/engaz-staging/repo && bash infra/server/master-key.sh ids /opt/engaz-staging/server.env"
   R "old=/opt/engaz-staging/repo/infra/staging/.env new=/opt/engaz-staging/server.env; v() { grep \"^\$1=\" \"\$2\" | tail -n 1 | cut -d= -f2-; }; [ \"\$(v SYNC_FILE_KEY_HEX \$new)\" != \"\$(v SYNC_FILE_KEY_HEX \$old)\" ] && [ \"\$(v SYNC_FILE_KEY_PREVIOUS_HEX \$new)\" = \"\$(v SYNC_FILE_KEY_HEX \$old)\" ] && echo 'master key rotated, the M0 key is the only previous one'; [ \"\$(v PS_JWT_SECRET_B64URL \$new)\" != \"\$(v PS_JWT_SECRET_B64URL \$old)\" ] && echo 'JWT secret rotated'; for k in PG_PASSWORD PG_STORAGE_PASSWORD; do [ \"\$(v \$k \$new)\" = \"\$(v \$k \$old)\" ] && echo \"\$k kept\"; done"
   ```
-  المتوقع: `make-env.sh` بيطبع أسامي المفاتيح بس (من غير قيم) وسطر `SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX`؛ `600` للملفين و`700 999:999` لفولدر repo1؛ `0` ثم `1` ثم `1`؛ `compose-ok` (الملف فيه كل مفتاح الـ compose بيطلبه)؛ سطر `current <id>` وسطر `previous <id>` واحد (الـ ids مش أسرار: سجّلهم في التقرير، والـ previous هو مفتاح M0 اللي Step 5 بيشيله)؛ و`master key rotated, the M0 key is the only previous one` و`JWT secret rotated` و`PG_PASSWORD kept` و`PG_STORAGE_PASSWORD kept`. مفيش قيمة سر اتطبعت.
+  المتوقع: `make-env.sh` بيطبع أسامي المفاتيح بس (من غير قيم) وسطر `SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX`؛ `600` للملفين و`700 999:999` لفولدر repo1؛ `0` ثم `1` ثم `1`؛ و`1` ثم `0` (الـ pepper موجود في `server.env` بالاسم بقيمة 64 hex مابتتطبعش، ومش في ملف pgBackRest اللي `pg-db` و`backup` بياخدوه)؛ `compose-ok` (الملف فيه كل مفتاح الـ compose بيطلبه)؛ سطر `current <id>` وسطر `previous <id>` واحد (الـ ids مش أسرار: سجّلهم في التقرير، والـ previous هو مفتاح M0 اللي Step 5 بيشيله)؛ و`master key rotated, the M0 key is the only previous one` و`JWT secret rotated` و`PG_PASSWORD kept` و`PG_STORAGE_PASSWORD kept`. مفيش قيمة سر اتطبعت.
 - **الرجوع:** `R 'rm -f /opt/engaz-staging/server.env /opt/engaz-staging/server.env.pgbackrest'` (لسه محدش بيستخدمهم).
+
+- [ ] **Step 2b: [نقطة توقف للمالك] نسخة أحمد من الـ pepper (بأمره هو، قرار D-T3)**
+
+> **قف هنا واسأل أحمد قبل ما تنفّذ.** مفيش حاجة بتتغيّر على السيرفر (قراية بس). أحمد بياخد نسخة من `PASSWORD_PEPPER_HEX` اللي Step 2 عمله في مدير الباسوردات بتاعه، عشان لو `server.env` ضاع مايبقاش كل مستخدم محتاج باسورد جديد (`RUNBOOK.md`، قسم الـ pepper). الأمر بيشغّله أحمد بنفسه في التيرمينال بتاعه على الماك، والقيمة بتروح من السيرفر للـ clipboard على طول من غير ما تتطبع؛ الـ agent عمره ما بيشغّله ولا بيشوف القيمة.
+
+- **قبل (الباك أب):** مفيش حاجة بتتغيّر. اتأكد إن تحقق Step 2 طبع `1` ثم `0` لسطر الـ pepper (موجود بالاسم في `server.env` بس).
+- **التنفيذ (أحمد بنفسه، من جذر الريبو على الماك):**
+  ```bash
+  set -a; . .superpowers/deploy.env; set +a
+  bash infra/server/deploy/run.sh 'sed -n "s/^PASSWORD_PEPPER_HEX=//p" /opt/engaz-staging/server.env | tr -d "\n"' | pbcopy
+  [ "$(pbpaste | wc -c | tr -d ' ')" = 64 ] && echo 'the pepper is on the clipboard (64 characters)' || echo 'NOT 64 characters: stop and ask'
+  ```
+  لو السطر قال `on the clipboard`: أحمد بيلصق القيمة في entry جديد في مدير الباسوردات باسم "ENGAZ staging password pepper"، وبعدين بيفضّي الـ clipboard:
+  ```bash
+  pbcopy < /dev/null
+  ```
+- **التحقق:** أحمد بيقول إن الأمر طبع `the pepper is on the clipboard (64 characters)` بس، وإن الـ entry اتحفظ، وإن الـ clipboard اتفضّى. الـ agent بيكتب في التقرير "الـ pepper في مدير الباسوردات (أحمد)" من غير أي قيمة.
+- **الرجوع:** مفيش حاجة اتغيّرت على السيرفر. لو الأمر طبع `NOT 64 characters`: `pbcopy < /dev/null`، ووقف واسأل (الـ agent بيعيد فحص Step 2 بالاسم). ولو Step 2 اترجع بعد كده (`server.env` اتمسح): أحمد يمسح الـ entry، لأن الـ pepper ده مابقاش موجود، والـ upgrade الجاي بيعمل واحد جديد وStep 2b بيتعاد.
 
 - [ ] **Step 3: [نقطة توقف للمالك] بناء الصور على السيرفر (من غير توقف)**
 
@@ -3807,7 +3826,7 @@ git grep -hoE '([0-9]{1,3}\.){3}[0-9]{1,3}' -- docs .github infra e2e tools apps
 REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 gh run list --repo "$REPO" --workflow ci.yml --branch m1c2-deploy-packaging --limit 1 --json conclusion --jq '.[0].conclusion'
 ```
-Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و878 اختبار (domain 117، i18n 87، ui 15، db 23، sync 12، api 288، data 119، desktop 53، app 126، admin 4، ops 34)؛ فحص الكلمات فاضي، والـ IPs `0.0.0.0` و`10.0.2.2` و`127.0.0.1` بس؛ وآخر CI `success`. بعدين superpowers:finishing-a-development-branch، والدمج في `master` قرار أحمد (زي M0 وM1a وM1b).
+Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و891 اختبار (domain 117، i18n 87، ui 15، db 25، sync 12، api 297، data 119، desktop 53، app 126، admin 4، ops 36)؛ فحص الكلمات فاضي، والـ IPs `0.0.0.0` و`10.0.2.2` و`127.0.0.1` بس؛ وآخر CI `success`. بعدين superpowers:finishing-a-development-branch، والدمج في `master` قرار أحمد (زي M0 وM1a وM1b).
 
 ---
 
@@ -3815,8 +3834,8 @@ Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و878 �
 
 شرط M1c: "الـ CI أخضر، والـ staging شغال بباك أب وعليه M1a [وM1b]، وملف تسطيب Electron وEAS Build جاهزين"، وهدف أحمد بعد M1c: ديمو على السيرفر (ويب + ملف تسطيب ديسكتوب + Android + iPhone عن طريق TestFlight).
 
-1. **الاختبارات والـ CI:** `pnpm test` أخضر بـ 878 اختبار، والـ lint والـ typecheck نضاف، وآخر CI على الفرع وعلى `master` بعد الدمج `success`.
-2. **staging عليه M1a وM1b وM1c:** الأدوار الستة لشركة الفحص بتدخل وتشوف رئيسيتها بالعربي والإنجليزي على `https://fin.ahmedhelal.dev` (Task 11)؛ `engaz_api` و`engaz_powersync` شغالين ومابيملكوش ولا جدول، و`engaz_api` تحت RLS، و`engaz_powersync` بيقرا جداول الـ publication بس؛ المفتاح الرئيسي وسر الـ JWT اتغيّروا ومفتاح M0 اتشال بالخطوة المتفحّصة (C17)؛ الـ API بيشوف عنوان الزائر الحقيقي.
+1. **الاختبارات والـ CI:** `pnpm test` أخضر بـ 891 اختبار، والـ lint والـ typecheck نضاف، وآخر CI على الفرع وعلى `master` بعد الدمج `success`.
+2. **staging عليه M1a وM1b وM1c:** الأدوار الستة لشركة الفحص بتدخل وتشوف رئيسيتها بالعربي والإنجليزي على `https://fin.ahmedhelal.dev` (Task 11)؛ `engaz_api` و`engaz_powersync` شغالين ومابيملكوش ولا جدول، و`engaz_api` تحت RLS، و`engaz_powersync` بيقرا جداول الـ publication بس؛ المفتاح الرئيسي وسر الـ JWT اتغيّروا ومفتاح M0 اتشال بالخطوة المتفحّصة (C17)؛ والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، D-T3) في `server.env` بس، للـ `api` و`migrate`، ونسخة منه في مدير الباسوردات بتاع أحمد (Task 9 Step 2b)؛ الـ API بيشوف عنوان الزائر الحقيقي.
 3. **الباك أب:** pgBackRest يومي + WAL على repo1 (وrepo2 على R2 لو أحمد ماأجّلش، C8، وكلمة سر تشفيره في مدير الباسوردات بتاع أحمد، D1)؛ دليل تجربة الاسترجاع بتاع M1c هو `PASS restore drill repo1` في Task 11 Step 3، من باك أب فيه شركة الفحص (و`PASS restore drill repo2` في Task 13)؛ التجربة الشهرية في cron (repo1، وrepo2 من ساعة ما يتعرّف)؛ نبضة الباك أب والتجربة في Uptime Kuma؛ وتنبيهات الإيميل شغالة (رسالة الـ Test وصلت إيميل أحمد الأساسي)، أو، لو مزود الاستضافة لسه مافتحش SMTP، الطلب اتبعت والتنبيهات مستنياه (D4).
 4. **المواقع التانية:** `N/N other sites unchanged` بعد كل تغيير على السيرفر، قصاد snapshot الخطوة نفسها، وكل تعديل nginx عدّى `nginx -t` قبل الـ reload.
 5. **الديسكتوب:** ملف التسطيب اتبنى واتسطب واتفحص على runner ويندوز (5 سطور PASS، ومنهم فولدر الداتا `%APPDATA%\ENGAZ`)، ومنشور مع الـ feed، و0.1.0 اتحدّثت لوحدها لـ 0.1.1 على جهاز ويندوز حقيقي من غير ما بيانات تضيع. من غير توقيع: ديمو بس؛ التوقيع (C4) شرط قبل شغل حقيقي لناس الشركة.
@@ -3854,7 +3873,7 @@ Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و878 �
 | Play Store | قبل التشغيل الفعلي (C5) | حساب Play Console باسم الشركة بعد D-U-N-S |
 | تطبيق iOS بتاع الشركة | قبل التشغيل الفعلي (قرار D3) | App Transfer محتاج نسخة اتنشرت على App Store. حساب الشركة بينشر تطبيقه بـ bundle id بتاعه؛ كل iPhone بيرفع شغله المعلّق كله الأول (مستني رفع = 0)، وبعدين يسطّب التطبيق الجديد ويدخل تاني، وبياناته بترجع من السيرفر؛ `com.engaz.erp` على حساب أحمد بيفضل تطبيق الديمو والتجربة |
 | bucket lock على R2 أو credential بيكتب بس | M7 (قرار C8) | توكن R2 على السيرفر يقدر يمسح النسخ اللي برا كمان، فسيرفر مخترق يقدر يمسح الـ repo الاتنين؛ مقبول للديمو |
-| نسخة برا السيرفر من `SYNC_FILE_KEY_HEX` وباسوردات الداتابيز | M7 (ملاحظة قرار D1) | نفس منطق كلمة سر repo2؛ لـ production |
+| نسخة برا السيرفر من `SYNC_FILE_KEY_HEX` وباسوردات الداتابيز | M7 (ملاحظة قرار D1) | نفس منطق كلمة سر repo2؛ لـ production. الـ pepper بتاع الباسوردات مش منهم: نسخته عند أحمد من دلوقتي (Task 9 Step 2b، قرار D-T3) |
 | تحديد المسارات اللي PowerSync بيستخدمها تحت `/powersync/` في nginx | M7 (توصية مراجعة M0 النهائية) | المسارات بتيجي من نسخة الـ SDK (`/sync/stream` و`/write-checkpoint2.json` والـ probes النهارده)، وقايمة غلط بتوقف المزامنة على كل الأجهزة من غير ما حد ياخد باله؛ محتاجة فحص بيسجّل طلبات الـ SDK. لحد كده مسارات المزامنة محتاجة token صالح |
 | converge على staging نفسه | اتقبل | الـ seed بتاع dev ممنوع على السيرفر؛ نفس الصور بتعدّي converge في كل CI، وstaging بيتفحص بالأدوار الستة |
 | مراقب من برا السيرفر | M7 | Uptime Kuma على نفس السيرفر مابيبلّغش لو السيرفر كله وقع؛ محتاج خدمة برا |
@@ -3863,7 +3882,7 @@ Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و878 �
 
 ## Runbook بعد M1c-2 (M2 بيحتاجه)
 
-`infra/server/RUNBOOK.md` (M1c-1) فيه `make-env.sh upgrade` من غير ما قيمة تضيع، وتغيير المفتاح الرئيسي وشيل القديم بـ `master-key.sh`. الأربع إجراءات دي بتكمّله على staging، وكل واحد نقطة توقف للمالك بنفس الشكل. قبل أي واحد:
+`infra/server/RUNBOOK.md` (M1c-1) فيه `make-env.sh upgrade` من غير ما قيمة تضيع، وتغيير المفتاح الرئيسي وشيل القديم بـ `master-key.sh`، وقسم الـ pepper (نسخة أحمد، والرجوع لو ضاع بـ `set-password`). الأربع إجراءات دي بتكمّله على staging، وكل واحد نقطة توقف للمالك بنفس الشكل. قبل أي واحد:
 ```bash
 set -a; . .superpowers/deploy.env; set +a
 R() { bash infra/server/deploy/run.sh "$@"; }
@@ -3934,6 +3953,7 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 | قرار M1c: iPhone بحساب أحمد الفردي عن طريق TestFlight، وAd Hoc بديل، وخطوات Apple بتاعته (ومن غير App Transfer، D3) | 16 |
 | هدف الديمو (ويب + ديسكتوب + Android + iPhone) | 11، 14، 15، 16، 17 |
 | تغيير `SYNC_FILE_KEY_HEX` على staging وشيل القديم بخطوة متفحّصة | 9 |
+| قرار D-T3: الـ pepper موجود بالاسم بعد الـ upgrade، ونسخة أحمد منه بأمره هو | 9 (Step 2 و2b) |
 | أدوار السيرفر (دور الـ API مابيملكش، PowerSync بـ BYPASSRLS والـ publication بس) | 9 |
 | nginx real_ip لحد الدخول لكل IP | 3، 10 |
 | pgBackRest وUptime Kuma والتنبيهات بالإيميل (المخطط 11، C11) | 9، 11، 12، 13 |
@@ -3943,8 +3963,8 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 **2. فحص الـ placeholders:** مفيش "TBD". القيم اللي بين `< >` نوعين بس: قيم السيرفر من `SERVER.md` وتقرير M0 (`<ssh-user>@<server>`، `<panel-user>`، `<domain-conf-dir>`، `<web-root>` ومصدره تقرير M0 Step 7، `<backup-dir>`، `<other-site-N>`)، والحاجات اللي بتطلع وقت التنفيذ وبتتسجل في تقرير الـ task (مسار باك أب طبعه السكريبت، `VOL`، id المفتاح القديم من `master-key.sh ids`، كود جهاز، الـ id اللي `eas init` طبعه، اسم شركة الديمو اللي أحمد بيختاره، و`<server>` في نص طلب مزود الاستضافة). كل خطوة كود فيها الكود كامل، وكود Tasks 1 و2 اتجرّب على سيرفر مزيف قبل ما يتكتب هنا.
 
-**3. اتساق الأسماء:** `ENGAZ_SERVER`/`ENGAZ_SSH_KEY`/`ENGAZ_REMOTE_*`/`ENGAZ_PUBLIC_URL` نفس الأسامي في `lib.sh` و`deploy.env` و`fake-server.ts`. `need_site_dir` بيستخدمه `nginx-apply.sh` (`ENGAZ_REMOTE_CONF_DIR`) و`publish.sh` (`ENGAZ_REMOTE_WEB_ROOT`)، وTask 8 Step 1 بيشغّله على `deploy.env` قبل أي اتصال. علامة `# ENGAZ web root` هي أول سطر في `web.htaccess` (Tasks 2 و3) و`MARK` في `publish.sh`. `stack.sh` بياخد `ENGAZ_ENV_FILE` و`ENGAZ_PROJECT` (الافتراضي `engaz-staging` = اسم المشروع في `docker-compose.yaml` بتاع M1c-1)، و`psql`/`roles`/`config` هما اللي Tasks 9 و11 و17 والـ Runbook بيستخدموهم. `make-env.sh upgrade ... --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` هما أسامي M1c-1 Task 14. `ENGAZ_BACKUP_PUSH_URL` هو اللي `backup-loop.sh` بيقراه، و`PGBACKREST_REPO2_*` هو اللي `repos()` فيه وسطر الـ cron بيدوّروا عليه و`restore-drill.sh` بيمرّره. `drill-push.curlrc` هو اللي سطر الـ cron وTask 12 Step 4 بيستخدموه. `builderConfig().extraResources` (`web`، `endpoints.json`) هما اللي `main.ts` بيقراهم من `process.resourcesPath`، و`extraMetadata.productName` (`ENGAZ`) هو اللي `installed.mjs` بيتأكد منه في `app.getPath('userData')`، و`publish` (`/desktop/`) هو اللي `publish.sh desktop` بينشر فيه و`NsisUpdater` بيقراه من `app-update.yml`. `desktop.updateReady`/`updateRestart`/`updateLater` في القاموسين و`updates.ts`. `RELEASE_ID` (`com.engaz.erp`) هو `appId` في `release-home.yaml` و`RELEASE_ID` في `release.sh` و`appId` في `builderConfig`. `MAESTRO_PASSWORD` بين `release.sh` و`release-home.yaml`. إيميلات `staging-check-plan.json` هي إيميلات `ROLES`، وملفات `e2e/out/staging-*.local.json` هي اللي `remote-roles.mjs` و`release.sh` وTasks 14 و16 بيقروها، و`companyId` منها هو `CID` في تنضيف Task 11.
+**3. اتساق الأسماء:** `ENGAZ_SERVER`/`ENGAZ_SSH_KEY`/`ENGAZ_REMOTE_*`/`ENGAZ_PUBLIC_URL` نفس الأسامي في `lib.sh` و`deploy.env` و`fake-server.ts`. `need_site_dir` بيستخدمه `nginx-apply.sh` (`ENGAZ_REMOTE_CONF_DIR`) و`publish.sh` (`ENGAZ_REMOTE_WEB_ROOT`)، وTask 8 Step 1 بيشغّله على `deploy.env` قبل أي اتصال. علامة `# ENGAZ web root` هي أول سطر في `web.htaccess` (Tasks 2 و3) و`MARK` في `publish.sh`. `stack.sh` بياخد `ENGAZ_ENV_FILE` و`ENGAZ_PROJECT` (الافتراضي `engaz-staging` = اسم المشروع في `docker-compose.yaml` بتاع M1c-1)، و`psql`/`roles`/`config` هما اللي Tasks 9 و11 و17 والـ Runbook بيستخدموهم. `make-env.sh upgrade ... --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` هما أسامي M1c-1 Task 14. `PASSWORD_PEPPER_HEX` هو اسم M1c-1 Task 19 في `make-env.sh` والـ compose و`RUNBOOK.md`، وهو اللي Task 9 Step 2 بيفحصه بالاسم وStep 2b بينسخه من `server.env`. `ENGAZ_BACKUP_PUSH_URL` هو اللي `backup-loop.sh` بيقراه، و`PGBACKREST_REPO2_*` هو اللي `repos()` فيه وسطر الـ cron بيدوّروا عليه و`restore-drill.sh` بيمرّره. `drill-push.curlrc` هو اللي سطر الـ cron وTask 12 Step 4 بيستخدموه. `builderConfig().extraResources` (`web`، `endpoints.json`) هما اللي `main.ts` بيقراهم من `process.resourcesPath`، و`extraMetadata.productName` (`ENGAZ`) هو اللي `installed.mjs` بيتأكد منه في `app.getPath('userData')`، و`publish` (`/desktop/`) هو اللي `publish.sh desktop` بينشر فيه و`NsisUpdater` بيقراه من `app-update.yml`. `desktop.updateReady`/`updateRestart`/`updateLater` في القاموسين و`updates.ts`. `RELEASE_ID` (`com.engaz.erp`) هو `appId` في `release-home.yaml` و`RELEASE_ID` في `release.sh` و`appId` في `builderConfig`. `MAESTRO_PASSWORD` بين `release.sh` و`release-home.yaml`. إيميلات `staging-check-plan.json` هي إيميلات `ROLES`، وملفات `e2e/out/staging-*.local.json` هي اللي `remote-roles.mjs` و`release.sh` وTasks 14 و16 بيقروها، و`companyId` منها هو `CID` في تنضيف Task 11.
 
-**4. أعداد الاختبارات:** البداية أعداد M1c-1 (840: domain 117، i18n 87، ui 15، db 23، sync 12، api 288، data 119، desktop 43، app 122، admin 4، ops 10). ops 10 → 20 (Task 1) → 31 (Task 2) → 34 (Task 3). desktop 43 → 48 (Task 4) → 53 (Task 5). app 122 → 126 (Task 6). الباقي زي M1c-1. الإجمالي 840 → 878.
+**4. أعداد الاختبارات:** البداية أعداد M1c-1 (853: domain 117، i18n 87، ui 15، db 25، sync 12، api 297، data 119، desktop 43، app 122، admin 4، ops 12؛ ومنهم db 25 من Task 3، وTask 19 بتاع الـ pepper). ops 12 → 22 (Task 1) → 33 (Task 2) → 36 (Task 3). desktop 43 → 48 (Task 4) → 53 (Task 5). app 122 → 126 (Task 6). الباقي زي M1c-1. الإجمالي 853 → 891.
 
 **5. حجم الخطة:** 17 task: 7 في الريبو من غير أي وصول برا (ما عدا تشغيل workflow واحد في آخر Task 4 كنقطة توقف)، و10 فيهم نقط التوقف. أدوات النشر اتقسمت على Task 1 (SSH وباك أب ومواقع وnginx) وTask 2 (كود وويب وملفات وtunnel وvolumes وcron) عشان كل implementer وreviewer ياخد حتة معقولة. أوامر السيرفر كلها بتعدّي على سكريبتات مختبَرة في Tasks 1 و2، فالرجوع وفحص المواقع التانية وفولدرات الدومين مش معتمدين على ذاكرة اللي بينفّذ.
