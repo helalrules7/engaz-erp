@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "tools/*"
+  - "e2e"
 # pnpm 12 reads its settings here. The old .npmrc line (node-linker=hoisted) was ignored, so the repo always ran isolated.
 nodeLinker: isolated
 allowBuilds:

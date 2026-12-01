@@ -4,6 +4,7 @@ node_modules/
 SERVER.md
 dist/
 apps/desktop/release/
+e2e/out/
 .turbo/
 *.db
 *.db-wal

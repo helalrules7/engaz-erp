@@ -115,7 +115,20 @@ grep -E 'device\(s\) still need master key' "$OUT/master-key-busy.log"
 compose --profile tools run --rm -T migrate node dist/master-keys.mjs devices-on 0000000000000000 | grep -Fx 'no device needs master key 0000000000000000'
 compose --profile tools run --rm -T migrate node dist/master-keys.mjs end-sessions 0000000000000000 | grep -F 'ended the sessions of 0 web or desktop device(s)'
 
-# 4. (Task 16) the web and desktop checks.
+# 4. The web and desktop checks against this stack: a web build that talks to it, served on :8081 (CORS allows it).
+EXPO_PUBLIC_API_URL="http://localhost:$ENGAZ_API_PORT" EXPO_PUBLIC_POWERSYNC_URL="http://localhost:$ENGAZ_POWERSYNC_PORT" \
+  pnpm --filter @engaz/app export:web >"$OUT/export-web.log" 2>&1 || { tail -n 40 "$OUT/export-web.log"; exit 1; }
+pnpm --filter @engaz/desktop build >"$OUT/desktop-build.log" 2>&1
+node e2e/serve-web.mjs apps/app/dist 8081 >"$OUT/serve-web.log" 2>&1 &
+WEB_PID=$!
+export E2E_WEB_URL=http://localhost:8081 E2E_API_URL="http://localhost:$ENGAZ_API_PORT" E2E_COMPOSE_PROJECT="$PROJECT" E2E_OUT="$OUT/e2e"
+export ENGAZ_CONNECT_ORIGINS="http://localhost:$ENGAZ_API_PORT http://localhost:$ENGAZ_POWERSYNC_PORT ws://localhost:$ENGAZ_POWERSYNC_PORT"
+node e2e/web/six-roles.mjs
+node e2e/web/c1-paused-sync.mjs
+node e2e/web/sign-out-export-wipe.mjs
+desktop() { if [ "$MODE" = ci ]; then xvfb-run -a node "$@"; else node "$@"; fi; }
+desktop e2e/desktop/six-roles.mjs
+desktop e2e/desktop/keychain-lost.mjs
 
 # 5. One backup to repo1 and repo2, then a restore drill from each into a throwaway volume.
 compose exec -T backup engaz-backup-loop --now >"$OUT/backup.log" 2>&1 || { tail -n 40 "$OUT/backup.log"; exit 1; }
