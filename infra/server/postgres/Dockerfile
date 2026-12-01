@@ -1,8 +1,12 @@
 # Postgres 18 with pgBackRest from the PGDG repository the official image already uses (spec 11: daily backups + WAL).
 FROM postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+# Pinned: the PGDG package for this base. The build fails if the installed binary reports another version.
+ARG PGBACKREST_VERSION=2.60.1
+ARG PGBACKREST_PACKAGE=2.60.1-1.pgdg13+1
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends pgbackrest curl ca-certificates tzdata \
+  && apt-get install -y --no-install-recommends "pgbackrest=${PGBACKREST_PACKAGE}" curl ca-certificates tzdata \
   && rm -rf /var/lib/apt/lists/* \
+  && test "$(pgbackrest version)" = "pgBackRest ${PGBACKREST_VERSION}" \
   && install -d -o postgres -g postgres -m 0750 /var/lib/pgbackrest /var/log/pgbackrest /var/spool/pgbackrest
 # A REPLICATION role (engaz_powersync) could open a logical slot of its own with test_decoding and read every change of
 # the unpublished tables (password and refresh-token hashes). PowerSync decodes with pgoutput, which stays held to the

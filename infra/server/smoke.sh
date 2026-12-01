@@ -19,11 +19,19 @@ if port_busy 127.0.0.1 8081 || port_busy ::1 8081; then
   echo 'FAIL smoke: port 8081 is in use (a Metro or a web server?): stop it first'
   exit 1
 fi
-# Review m11: after a run on Linux the backup repo belongs to the container's postgres user (uid 999).
+# Review m11: after a run on Linux the backup repo belongs to the container's postgres user (uid 999). Only a folder this
+# smoke made is removed: it holds the marker file, or is itself called engaz-smoke (an ENGAZ_SMOKE_OUT pointing at
+# someone's own folder is never wiped).
 if [ -d "$OUT" ]; then
-  if [ "$(uname -s)" = Linux ]; then sudo rm -rf "$OUT"; else rm -rf "$OUT"; fi
+  if [ -e "$OUT/.engaz-smoke" ] || [ "$(basename "$OUT")" = engaz-smoke ]; then
+    if [ "$(uname -s)" = Linux ]; then sudo rm -rf "$OUT"; else rm -rf "$OUT"; fi
+  else
+    echo "FAIL smoke: $OUT exists and was not made by this smoke (no .engaz-smoke marker): choose another ENGAZ_SMOKE_OUT"
+    exit 1
+  fi
 fi
 mkdir -p "$OUT/pgbackrest" "$OUT/s3-certs"
+touch "$OUT/.engaz-smoke"
 compose() { docker compose -p "$PROJECT" -f infra/server/docker-compose.yaml -f infra/server/smoke-s3.yaml --env-file "$ENV_FILE" "$@"; }
 WEB_PID=''
 cleanup() {
@@ -31,6 +39,8 @@ cleanup() {
   if [ -n "$WEB_PID" ]; then kill "$WEB_PID" 2>/dev/null || true; fi
   compose --profile tools --profile monitoring logs --no-color >"$OUT/stack.log" 2>&1 || true
   compose --profile tools --profile monitoring down -v --remove-orphans >/dev/null 2>&1 || true
+  docker rm -f "$PROJECT-restore-drill" >/dev/null 2>&1 || true
+  docker volume rm -f "$PROJECT-restore-drill" >/dev/null 2>&1 || true
   if [ "$status" -eq 0 ]; then echo "PASS smoke ($MODE)"; else echo "FAIL smoke ($MODE): logs in $OUT"; fi
 }
 trap cleanup EXIT
@@ -110,5 +120,32 @@ compose --profile tools run --rm -T migrate node dist/master-keys.mjs end-sessio
 # 5. One backup to repo1 and repo2, then a restore drill from each into a throwaway volume.
 compose exec -T backup engaz-backup-loop --now >"$OUT/backup.log" 2>&1 || { tail -n 40 "$OUT/backup.log"; exit 1; }
 grep -E 'backup repo2 type=' "$OUT/backup.log"
-bash infra/server/postgres/restore-drill.sh "$PROJECT" 1
-bash infra/server/postgres/restore-drill.sh "$PROJECT" 2
+# Nothing writes after the backup here, so the drill requires equal counts.
+ENGAZ_DRILL_EXACT=1 bash infra/server/postgres/restore-drill.sh "$PROJECT" 1
+ENGAZ_DRILL_EXACT=1 bash infra/server/postgres/restore-drill.sh "$PROJECT" 2
+
+# 6. (Review I1) a failed backup never reports ok. A run the way the daily loop runs it (--guarded), with a backup that
+# must fail (backup-standby needs a standby that does not exist; stanza-create ignores it, so the failure happens
+# inside backup_once, the path the old "backup_once || log" ran with set -e switched off), a throwaway push URL and a
+# curl stand-in that records the config it reads on stdin. Expected: non-zero exit, "backup FAILED" logged, a down
+# heartbeat, and no up heartbeat.
+compose exec -T backup sh -c 'rm -rf /tmp/fakebin && mkdir -p /tmp/fakebin && printf "#!/bin/sh\ncat >>/tmp/fakebin/heartbeats\n" >/tmp/fakebin/curl && chmod +x /tmp/fakebin/curl'
+if compose exec -T -e PATH="/tmp/fakebin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" -e PGBACKREST_BACKUP_STANDBY=y \
+  -e ENGAZ_BACKUP_PUSH_URL=http://kuma.invalid/api/push/smoke-token backup engaz-backup-loop --guarded >"$OUT/backup-fail.log" 2>&1; then
+  echo 'FAIL smoke: a failed backup exited 0'
+  exit 1
+fi
+grep -q 'backup FAILED' "$OUT/backup-fail.log" || { tail -n 20 "$OUT/backup-fail.log"; echo 'FAIL smoke: a failed backup was not logged'; exit 1; }
+if grep -q 'backup done' "$OUT/backup-fail.log"; then echo 'FAIL smoke: a failed backup logged "backup done"'; exit 1; fi
+compose exec -T backup cat /tmp/fakebin/heartbeats >"$OUT/heartbeats.log"
+grep -q 'status=down&msg=backup-failed' "$OUT/heartbeats.log" || { echo 'FAIL smoke: no down heartbeat after a failed backup'; exit 1; }
+if grep -q 'status=up' "$OUT/heartbeats.log"; then echo 'FAIL smoke: an up heartbeat after a failed backup'; exit 1; fi
+echo 'PASS a failed backup reports down, never ok'
+
+# 7. (Review I2) pgBackRest's async archive process must not have crashed the live Postgres at any point of the run.
+compose logs --no-color pg-db >"$OUT/pg-db.log" 2>&1
+if grep -E 'untracked child process|terminating any other active server processes' "$OUT/pg-db.log"; then
+  echo 'FAIL smoke: pg-db crash-restarted (an unreaped pgBackRest child)'
+  exit 1
+fi
+echo 'PASS pg-db never crash-restarted'

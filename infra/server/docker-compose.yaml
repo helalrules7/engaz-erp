@@ -21,6 +21,9 @@ services:
     build: ./postgres
     image: engaz-postgres:18
     restart: unless-stopped
+    # A real PID 1: pgBackRest's async archive process is double-forked and would be adopted by the postmaster, whose
+    # "untracked child" handling crash-restarts the whole server when it fails.
+    init: true
     <<: [*pgbackrest, *logging]
     environment:
       POSTGRES_USER: ${PG_USER:?PG_USER must be set in the .env}
@@ -167,7 +170,7 @@ services:
       ENGAZ_BACKUP_AT: ${ENGAZ_BACKUP_AT:-01:30}
     entrypoint: ["engaz-backup-loop"]
     volumes:
-      - pg_data:/var/lib/postgresql
+      - pg_data:/var/lib/postgresql:ro
       - pg_socket:/var/run/postgresql
       - ${ENGAZ_BACKUP_DIR:?ENGAZ_BACKUP_DIR must be set in the .env}:/var/lib/pgbackrest
     mem_limit: 256m
