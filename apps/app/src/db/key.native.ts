@@ -69,6 +69,9 @@ export const keyVault: KeyVault = {
   rewrapEscrow() {
     // Native keeps no escrow copy: the key is in the OS keychain.
   },
+  async resealKey() {
+    // Native keeps no escrow copy, so nothing ever reopens a database without the keychain.
+  },
   escrowDeviceId: () => null,
   hasProtectedKey: () => false,
   hasEscrowCopy: () => false,

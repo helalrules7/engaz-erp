@@ -27,6 +27,11 @@ export interface KeyVault {
    * copy that opened only with an older master's key. Native: nothing to do (no escrow copy).
    */
   rewrapEscrow(key: string, escrow: { keyHex: string; deviceId: string }): void;
+  /**
+   * Desktop (D2, review I5): after the escrow copy reopened the database because the keychain copy was gone or could
+   * not be read, seals the same key into the OS keychain again. Web and native: nothing to do.
+   */
+  resealKey(key: string): Promise<void>;
   /** Web: the device the escrow copy belongs to; the password login sends it so the server returns its escrow key. */
   escrowDeviceId(): string | null;
   hasProtectedKey(): boolean;

@@ -1,8 +1,11 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from 'electron';
+import { createBackups } from './backups';
 import { desktopOptions, isHiddenRun, portWarning, resolvePort, windowOptions } from './config';
 import { DEV_CONNECT_ORIGINS, readEndpoints } from './endpoints';
+import { registerIpc } from './ipc';
+import { createKeyStore, safeStorageCipher, testFileCipher } from './key-store';
 import { desktopText } from './messages';
 import { contentSecurityPolicy, denyPermissions, downloadSavePath, externalLinkOpener, navigationGuard, windowOpenHandler } from './security';
 import { createStaticServer } from './static-server';
@@ -61,6 +64,9 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     denyPermissions(session.defaultSession);
+    // Spec 5.12 + A16: the database key in the OS keychain; M1b m8: export copies the app writes and can confirm.
+    const keys = createKeyStore(app.getPath('userData'), OPTIONS.testKeyStore ? testFileCipher : safeStorageCipher(safeStorage, process.platform));
+    registerIpc(ipcMain, { appOrigin: ORIGIN, keys, backups: createBackups(path.join(app.getPath('documents'), 'ENGAZ', 'backups')) });
     // Hidden checks only (no native window may open): downloads go to the documents folder or the profile's own downloads folder, never the profile root.
     // Installed and normal runs keep Electron's own Save dialog, so the user picks where the sync file goes.
     if (OPTIONS.hidden) {
@@ -76,7 +82,7 @@ if (!app.requestSingleInstanceLock()) {
       app.exit(1);
     });
     server.listen(PORT, '127.0.0.1', () => {
-      mainWindow = new BrowserWindow(windowOptions(OPTIONS, null, TITLE));
+      mainWindow = new BrowserWindow(windowOptions(OPTIONS, path.join(__dirname, 'preload.cjs'), TITLE));
       // The page sets its own title; the window keeps the app name and version, which the owner reads after an update.
       mainWindow.on('page-title-updated', (event) => event.preventDefault());
       mainWindow.on('closed', () => {

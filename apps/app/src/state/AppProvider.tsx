@@ -24,6 +24,7 @@ import { ask } from '../ask';
 import { API_URL, DEVICE_KIND, POWERSYNC_URL } from '../config';
 import { keyVault } from '../db/key';
 import { openDb } from '../db/open';
+import { startupKey } from '../db/startup-key';
 import { t } from '../i18n/runtime';
 import { saveSyncFile } from '../sync-files/export';
 import { api } from './api';
@@ -89,7 +90,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!opened) throw new Error(t('state.escrowMismatch'));
     if (opened.previous) keyVault.rewrapEscrow(opened.key, { keyHex: keys.current, deviceId });
     pendingKey.current = opened.key;
-    return openWith(opened.key);
+    const reopened = await openWith(opened.key);
+    // D2 (review I5): the desktop's keychain copy was lost or unreadable; the same key goes back into the keychain. Best
+    // effort: without it the next start asks for the password again, and the database stays the same one.
+    await keyVault.resealKey(opened.key).catch((cause: unknown) => console.warn('ENGAZ: the database key was not sealed into the keychain again', cause));
+    return reopened;
   }
 
   async function boot(message?: string): Promise<void> {
@@ -111,7 +116,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPhase({ name: 'login', message });
         return;
       }
-      const opened = await openWith((await keyVault.loadKey()) ?? (await keyVault.createKey()));
+      // D2 (review I5): a keychain copy that is gone or cannot be read, beside an escrow copy, waits for the password
+      // login that reopens the same database: never a new key over it, and never the error screen.
+      const key = await startupKey(keyVault);
+      if (key === null) {
+        setPhase({ name: 'login', message: message ?? t('state.keychainLost') });
+        return;
+      }
+      const opened = await openWith(key);
       await afterOpen(opened, message, false);
     } catch (cause) {
       setPhase({ name: 'error', message: errorText(cause) });

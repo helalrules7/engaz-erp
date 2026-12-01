@@ -365,4 +365,6 @@ export const en: Record<MessageKey, string> = {
   // M1c-1 Task 12 (Electron dialogs: Arabic, then English)
   'desktop.portInUse': 'Port {port} is used by another program. Close it and open ENGAZ again.',
   'desktop.loadFailed': 'ENGAZ could not open its screens: {reason}',
+  // M1c-1 Task 13 (D2: the desktop's keychain copy of the data key cannot be read)
+  'state.keychainLost': 'The data key saved on this computer cannot be read any more (an administrator reset the system password, or the app moved to another computer). Sign in with your password to open the same data.',
 };

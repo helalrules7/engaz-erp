@@ -367,6 +367,8 @@ export const ar = {
   // M1c-1 Task 12 (Electron dialogs: Arabic, then English)
   'desktop.portInUse': 'البورت {port} مستخدم من برنامج تاني. اقفله وافتح إنجاز تاني.',
   'desktop.loadFailed': 'إنجاز ماقدرش يفتح شاشاته: {reason}',
+  // M1c-1 Task 13 (D2: the desktop's keychain copy of the data key cannot be read)
+  'state.keychainLost': 'مفتاح بياناتك اللي محفوظ على الجهاز مابقاش يتقري (باسورد النظام اتغيّر من الإدارة، أو البرنامج اتنقل لجهاز تاني). سجّل دخول بالباسورد وهيفتح نفس البيانات.',
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof ar;
