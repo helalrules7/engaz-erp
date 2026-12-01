@@ -9,6 +9,7 @@
 # owner). drop refuses unless the check prints "no device needs master key <id>" (an exit code alone is not enough,
 # review N3) and while any device still needs the key (RUNBOOK.md). Restart the API after a drop.
 set -euo pipefail
+unset CDPATH
 umask 077
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -53,7 +54,7 @@ done
 [ "$found" = 1 ] || { echo "SYNC_FILE_KEY_PREVIOUS_HEX in $env_file holds no key with id $id (see: master-key.sh ids)" >&2; exit 2; }
 cli() {
   docker compose -p "$project" -f "$HERE/docker-compose.yaml" --env-file "$env_file" --profile tools \
-    run --rm -T migrate node dist/master-keys.mjs "$@"
+    run --rm --no-deps -T migrate node dist/master-keys.mjs "$@"
 }
 
 if [ "$mode" = end-sessions ]; then
@@ -76,12 +77,14 @@ if [ "$rc" -ne 0 ] || ! printf '%s\n' "$checked" | grep -qxF "no device needs ma
   exit 1
 fi
 tmp=$(mktemp "$(dirname "$env_file")/.master-key.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
 while IFS= read -r line || [ -n "$line" ]; do
   case $line in
     SYNC_FILE_KEY_PREVIOUS_HEX=*) printf 'SYNC_FILE_KEY_PREVIOUS_HEX=%s\n' "$keep" ;;
     *) printf '%s\n' "$line" ;;
   esac
 done <"$env_file" >"$tmp"
+sync
 mv "$tmp" "$env_file"
 echo "master key $id left SYNC_FILE_KEY_PREVIOUS_HEX; restart the API so it reads the list again:"
 echo "  docker compose -p $project -f $HERE/docker-compose.yaml --env-file $env_file up -d api"

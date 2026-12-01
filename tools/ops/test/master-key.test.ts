@@ -45,6 +45,17 @@ function withFakeDocker(dir: string, exitCode: number, output = ''): NodeJS.Proc
   };
 }
 
+/** Runs the script expecting a failure: its exit status and stderr. */
+function failure(args: string[], env: NodeJS.ProcessEnv): { status: number | null; stderr: string } {
+  try {
+    run(args, env);
+  } catch (error) {
+    const { status, stderr } = error as { status: number | null; stderr: string };
+    return { status, stderr: String(stderr) };
+  }
+  throw new Error('master-key.sh did not fail');
+}
+
 const run = (args: string[], env: NodeJS.ProcessEnv = process.env): string =>
   execFileSync('bash', [SCRIPT, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -60,15 +71,18 @@ describe('master-key.sh (D1, review I2)', () => {
     const file = envFile(dir);
     const before = readFileSync(file, 'utf8');
     const env = withFakeDocker(dir, 1, `1 device(s) still need master key ${idOf(OLDER)}`);
-    expect(() => run(['drop', file, idOf(OLDER), '--project', 'engaz-staging'], env)).toThrow();
+    const result = failure(['drop', file, idOf(OLDER), '--project', 'engaz-staging'], env);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/kept: master key/);
     expect(readFileSync(file, 'utf8')).toBe(before);
-    expect(readFileSync(path.join(dir, 'docker.log'), 'utf8')).toContain(`--profile tools run --rm -T migrate node dist/master-keys.mjs devices-on ${idOf(OLDER)}`);
+    expect(readFileSync(path.join(dir, 'docker.log'), 'utf8')).toContain(`--profile tools run --rm --no-deps -T migrate node dist/master-keys.mjs devices-on ${idOf(OLDER)}`);
   });
 
   it('takes only that key out once no device needs it, keeps every other line and mode 600, and prints no key', () => {
     const dir = tempDir();
     const file = envFile(dir);
     const output = run(['drop', file, idOf(OLDER), '--project', 'engaz-staging'], withFakeDocker(dir, 0, `no device needs master key ${idOf(OLDER)}`));
+    expect(readFileSync(path.join(dir, 'docker.log'), 'utf8')).toContain(`devices-on ${idOf(OLDER)}`);
     expect(readFileSync(file, 'utf8')).toBe(`PG_USER=engaz\nSYNC_FILE_KEY_HEX=${CURRENT}\nSYNC_FILE_KEY_PREVIOUS_HEX=${NEWER}\nENGAZ_RELEASE=abc\n`);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     for (const key of [CURRENT, NEWER, OLDER]) expect(output).not.toContain(key);
@@ -78,8 +92,24 @@ describe('master-key.sh (D1, review I2)', () => {
     const dir = tempDir();
     const file = envFile(dir);
     const before = readFileSync(file, 'utf8');
-    expect(() => run(['drop', file, idOf(OLDER), '--project', 'engaz-staging'], withFakeDocker(dir, 0))).toThrow();
-    expect(() => run(['drop', file, idOf(OLDER), '--project', 'engaz-staging'], withFakeDocker(tempDir(), 0, `no device needs master key ${idOf(NEWER)}`))).toThrow();
+    const answers = ['', `no device needs master key ${idOf(NEWER)}`, `no device needs master key ${idOf(OLDER)} (partial)`];
+    for (const answer of answers) {
+      const result = failure(['drop', file, idOf(OLDER), '--project', 'engaz-staging'], withFakeDocker(tempDir(), 0, answer));
+      expect([result.status, result.stderr]).toEqual([1, expect.stringMatching(/kept: master key/)]);
+    }
+    expect(readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  it('refuses a drop of an id that is not in the list before it reaches docker', () => {
+    const dir = tempDir();
+    const file = envFile(dir);
+    const before = readFileSync(file, 'utf8');
+    for (const id of [idOf(CURRENT), '0000000000000000']) {
+      const other = tempDir();
+      const result = failure(['drop', file, id, '--project', 'engaz-staging'], withFakeDocker(other, 0, `no device needs master key ${id}`));
+      expect([result.status, result.stderr]).toEqual([2, expect.stringMatching(/holds no key/)]);
+      expect(existsSync(path.join(other, 'docker.log'))).toBe(false);
+    }
     expect(readFileSync(file, 'utf8')).toBe(before);
   });
 
@@ -90,7 +120,7 @@ describe('master-key.sh (D1, review I2)', () => {
     const output = run(['end-sessions', file, idOf(OLDER), '--project', 'engaz-staging'], withFakeDocker(dir, 0, 'ended the sessions of 2 web or desktop device(s)'));
     expect(output).toContain('ended the sessions of 2');
     expect(readFileSync(file, 'utf8')).toBe(before);
-    expect(readFileSync(path.join(dir, 'docker.log'), 'utf8')).toContain(`--profile tools run --rm -T migrate node dist/master-keys.mjs end-sessions ${idOf(OLDER)}`);
+    expect(readFileSync(path.join(dir, 'docker.log'), 'utf8')).toContain(`--profile tools run --rm --no-deps -T migrate node dist/master-keys.mjs end-sessions ${idOf(OLDER)}`);
     // Not the current key, and not an id the file does not hold: those refusals never reach docker.
     for (const id of [idOf(CURRENT), '0000000000000000']) {
       const other = tempDir();

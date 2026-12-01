@@ -16,6 +16,7 @@ infra/server/.env
 # make-env.sh writes <name>.env and <name>.env.pgbackrest anywhere (review m13)
 *.env
 *.env.pgbackrest
+*.env.before-*
 tools/admin/*.local.json
 apps/app/ios/
 apps/app/android/

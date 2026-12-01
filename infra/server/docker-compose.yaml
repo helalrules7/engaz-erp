@@ -130,6 +130,9 @@ services:
     environment:
       DATABASE_URL: postgres://${PG_USER:?PG_USER must be set in the .env}:${PG_PASSWORD:?PG_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
     command: ["node", "dist/migrate.mjs"]
+    <<: *logging
+    mem_limit: 256m
+    cpus: 0.5
 
   uptime-kuma:
     image: louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a

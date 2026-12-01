@@ -12,8 +12,12 @@
 # If <old-env>.pgbackrest is missing but <old-env> names a pgBackRest file (ENGAZ_PGBACKREST_ENV: an env file copied or
 # renamed without its pair), that file is read; if it is missing too, upgrade refuses with exit 2 and writes nothing,
 # because a new backup cipher pass cannot read the repo that exists (second review N2). Only an old file that names no
-# pgBackRest file (M0) gets a new pass.
+# pgBackRest file (M0) gets a new pass. A source that has no PGBACKREST_REPO1_CIPHER_PASS refuses the same way.
+# upgrade also refuses (exit 2, nothing written) an old file without SYNC_FILE_KEY_HEX (a new master key would orphan
+# every stored file key) and any line that is not blank, a comment or KEY=VALUE (it would be dropped). Both files are
+# written to temporary names and linked into place, so a failure never leaves one without the other.
 set -euo pipefail
+unset CDPATH
 umask 077
 
 usage() {
@@ -22,6 +26,8 @@ usage() {
 }
 hex() { openssl rand -hex "$1"; }
 b64url() { openssl rand -base64 "$1" | tr '+/' '-_' | tr -d '=\n'; }
+# Lines upgrade could not carry over: not blank, not a comment, not KEY=VALUE.
+bad_lines() { grep -vEq '^[[:space:]]*($|#)|^[A-Za-z_][A-Za-z0-9_]*=' "$1"; }
 has_key() { grep -qE "^$1=" "$2"; }
 value_of() { grep -E "^$1=" "$2" | tail -n 1 | cut -d= -f2-; }
 
@@ -79,6 +85,14 @@ if [ -n "$old" ]; then
       exit 2
     fi
   done
+  if ! has_key SYNC_FILE_KEY_HEX "$old" || [ -z "$(value_of SYNC_FILE_KEY_HEX "$old")" ]; then
+    echo "$old has no SYNC_FILE_KEY_HEX: a new master key could not open the stored file keys" >&2
+    exit 2
+  fi
+  if bad_lines "$old"; then
+    echo "$old has a line that is not blank, a comment or KEY=VALUE: it would be dropped, so nothing is written" >&2
+    exit 2
+  fi
 fi
 if [ -z "$backup_dir" ] && { [ -z "$old" ] || ! has_key ENGAZ_BACKUP_DIR "$old" || [ -z "$(value_of ENGAZ_BACKUP_DIR "$old")" ]; }; then
   echo '--backup-dir is required (the old file has no ENGAZ_BACKUP_DIR)' >&2
@@ -103,9 +117,25 @@ if [ -n "$old" ]; then
     fi
     pgbackrest_src=$named
   fi
+  if [ -n "$pgbackrest_src" ]; then
+    if ! has_key PGBACKREST_REPO1_CIPHER_PASS "$pgbackrest_src"; then
+      echo "the pgBackRest file $pgbackrest_src has no PGBACKREST_REPO1_CIPHER_PASS: a new pass cannot read repo1's backups" >&2
+      exit 2
+    fi
+    if bad_lines "$pgbackrest_src"; then
+      echo "the pgBackRest file $pgbackrest_src has a line that is not blank, a comment or KEY=VALUE: nothing is written" >&2
+      exit 2
+    fi
+  fi
 fi
 # Review m12: Compose reads a relative env_file path from infra/server/, not from here, so the path is absolute.
-out_abs="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
+out_dir="$(cd "$(dirname "$out")" && pwd)"
+out_abs="$out_dir/$(basename "$out")"
+# Temporary files in the target directory (mode 600 under the umask), removed on any exit.
+tmp_env=$(mktemp "$out_dir/.make-env.XXXXXX")
+tmp_pg=$(mktemp "$out_dir/.make-env.XXXXXX")
+link1='' link2=''
+trap 'rm -f "$tmp_env" "$tmp_pg" "$link1" "$link2"' EXIT
 
 old_master=''
 for key in $KEYS; do
@@ -122,7 +152,7 @@ for key in $KEYS; do
     ENGAZ_BACKUP_DIR) if [ -n "$backup_dir" ]; then value=$backup_dir; fi ;;
     ENGAZ_PGBACKREST_ENV) value="$out_abs.pgbackrest" ;;
   esac
-  printf '%s=%s\n' "$key" "$value" >>"$out"
+  printf '%s=%s\n' "$key" "$value" >>"$tmp_env"
 done
 # Every other key of the old file stays as it was (ENGAZ_RELEASE, a key a later milestone adds, an M0 leftover).
 if [ -n "$old" ]; then
@@ -130,16 +160,24 @@ if [ -n "$old" ]; then
   (grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$old" || true) | while IFS= read -r line; do
     case $known in
       *" ${line%%=*} "*) ;;
-      *) printf '%s\n' "$line" >>"$out" ;;
+      *) printf '%s\n' "$line" >>"$tmp_env" ;;
     esac
   done
 fi
-# The backup cipher pass and repo2 stay: a new pass cannot read the backups the repo already holds.
-if [ -n "$pgbackrest_src" ]; then cat "$pgbackrest_src" >"$out.pgbackrest"; else : >"$out.pgbackrest"; fi
-has_key PGBACKREST_REPO1_CIPHER_PASS "$out.pgbackrest" || printf 'PGBACKREST_REPO1_CIPHER_PASS=%s\n' "$(hex 32)" >>"$out.pgbackrest"
+# The backup cipher pass and repo2 stay: a new pass cannot read the backups the repo already holds. Only with no source
+# at all (M0, decision C17) is there a new one.
+if [ -n "$pgbackrest_src" ]; then cat "$pgbackrest_src" >"$tmp_pg"; else printf 'PGBACKREST_REPO1_CIPHER_PASS=%s\n' "$(hex 32)" >"$tmp_pg"; fi
+# ln fails when the name exists: nothing is ever overwritten, and a failure on the second leaves neither.
+ln "$tmp_env" "$out"
+link1=$out
+ln "$tmp_pg" "$out.pgbackrest"
+link2=$out.pgbackrest
+rm -f "$tmp_env" "$tmp_pg"
 
 echo "wrote $out and $out.pgbackrest (mode 600) with these keys:"
-cut -d= -f1 "$out" "$out.pgbackrest" | paste -sd' ' -
+# Key names only: a value line never reaches the output.
+grep -hoE '^[A-Za-z_][A-Za-z0-9_]*=' "$out" "$out.pgbackrest" | tr -d = | paste -sd' ' -
+link1='' link2=''
 if [ "$rotate_master" = 1 ]; then
   echo 'SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX: see the ids with master-key.sh ids (RUNBOOK.md)'
 fi

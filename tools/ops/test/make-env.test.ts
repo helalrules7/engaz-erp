@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,17 @@ function tempDir(): string {
 }
 
 const run = (args: string[], cwd?: string): string => execFileSync('bash', [SCRIPT, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+/** Runs the script expecting a refusal: its exit status and stderr. */
+function refusal(args: string[]): { status: number | null; stderr: string } {
+  try {
+    run(args);
+  } catch (error) {
+    const { status, stderr } = error as { status: number | null; stderr: string };
+    return { status, stderr: String(stderr) };
+  }
+  throw new Error('make-env.sh did not refuse');
+}
 
 function parse(file: string): Record<string, string> {
   const entries = readFileSync(file, 'utf8')
@@ -65,7 +76,9 @@ describe('make-env.sh (M1c)', () => {
     expect(realpathSync(env.ENGAZ_PGBACKREST_ENV ?? '')).toBe(realpathSync(`${file}.pgbackrest`));
     expect(parse(`${file}.pgbackrest`).PGBACKREST_REPO1_CIPHER_PASS).toMatch(/^[0-9a-f]{64}$/);
     for (const target of [file, `${file}.pgbackrest`]) expect(statSync(target).mode & 0o777).toBe(0o600);
-    for (const value of Object.values(env).filter((entry) => entry.length >= 24)) expect(output).not.toContain(value);
+    const cipher = parse(`${file}.pgbackrest`).PGBACKREST_REPO1_CIPHER_PASS ?? '';
+    for (const value of [...Object.values(env).filter((entry) => entry.length >= 24), cipher]) expect(output).not.toContain(value);
+    expect(output).toContain('PGBACKREST_REPO1_CIPHER_PASS');
   });
 
   it('keeps every value of the old pair on an upgrade and only adds the missing keys (review I3)', () => {
@@ -116,8 +129,17 @@ describe('make-env.sh (M1c)', () => {
     const named = path.join(dir, 'named.pgbackrest');
     const old = oldEnv(dir, [`ENGAZ_PGBACKREST_ENV=${named}`]);
     const refused = path.join(dir, 'refused.env');
-    expect(() => run(['upgrade', old, refused])).toThrow(/pgBackRest/);
+    expect(refusal(['upgrade', old, refused])).toMatchObject({ status: 2 });
+    expect(refusal(['upgrade', old, refused]).stderr).toMatch(/pgBackRest/);
     expect([existsSync(refused), existsSync(`${refused}.pgbackrest`)]).toEqual([false, false]);
+    // The file it names exists but has no repo1 pass (only repo2 lines, or empty): a new pass could not read repo1.
+    for (const content of ['PGBACKREST_REPO2_TYPE=s3\n', '']) {
+      writeFileSync(named, content);
+      const bad = path.join(dir, 'bad.env');
+      expect(refusal(['upgrade', old, bad])).toMatchObject({ status: 2 });
+      expect(refusal(['upgrade', old, bad]).stderr).toMatch(/pgBackRest/);
+      expect([existsSync(bad), existsSync(`${bad}.pgbackrest`)]).toEqual([false, false]);
+    }
     // The file it names is there: its cipher pass travels on.
     writeFileSync(named, `PGBACKREST_REPO1_CIPHER_PASS=${'ef'.repeat(32)}\n`);
     const kept = path.join(dir, 'kept.env');
@@ -130,10 +152,40 @@ describe('make-env.sh (M1c)', () => {
     expect(parse(`${fresh}.pgbackrest`).PGBACKREST_REPO1_CIPHER_PASS).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('never writes over an existing file', () => {
-    const file = path.join(tempDir(), 'server.env');
+  it('never writes over an existing file, and a collision on the pgBackRest file alone writes nothing either', () => {
+    const dir = tempDir();
+    const file = path.join(dir, 'server.env');
     writeFileSync(file, 'KEEP=1\n');
-    expect(() => run(['new', file, '--backup-dir', '/backups/engaz/pgbackrest'])).toThrow();
+    const first = refusal(['new', file, '--backup-dir', '/backups/engaz/pgbackrest']);
+    expect(first.status).toBe(2);
+    expect(first.stderr).toMatch(/never overwritten/);
     expect(readFileSync(file, 'utf8')).toBe('KEEP=1\n');
+    const other = path.join(dir, 'other.env');
+    writeFileSync(`${other}.pgbackrest`, 'KEEP=2\n');
+    expect(refusal(['new', other, '--backup-dir', '/backups/engaz/pgbackrest']).status).toBe(2);
+    expect(existsSync(other)).toBe(false);
+    expect(readFileSync(`${other}.pgbackrest`, 'utf8')).toBe('KEEP=2\n');
+    expect(readdirSync(dir).sort()).toEqual(['other.env.pgbackrest', 'server.env']);
+  });
+
+  it('an upgrade never invents a master key or drops a line: no SYNC_FILE_KEY_HEX, or a line that is not KEY=VALUE, exits 2 and writes nothing; a missing JWT secret is made', () => {
+    const dir = tempDir();
+    const good = oldEnv(dir);
+    const noKey = path.join(dir, 'no-key.env');
+    writeFileSync(noKey, readFileSync(good, 'utf8').replace(/^SYNC_FILE_KEY_HEX=.*\n/m, ''));
+    const bad = path.join(dir, 'bad-line.env');
+    writeFileSync(bad, `${readFileSync(good, 'utf8')}export FOO=1\n`);
+    for (const source of [noKey, bad]) {
+      const target = path.join(dir, 'target.env');
+      expect(refusal(['upgrade', source, target]).status).toBe(2);
+      expect([existsSync(target), existsSync(`${target}.pgbackrest`)]).toEqual([false, false]);
+    }
+    expect(refusal(['upgrade', noKey, path.join(dir, 'target.env')]).stderr).toMatch(/SYNC_FILE_KEY_HEX/);
+    // Comments and blank lines are fine; a missing JWT secret only signs everyone out, so it is made.
+    const noJwt = path.join(dir, 'no-jwt.env');
+    writeFileSync(noJwt, `# note\n\n${readFileSync(good, 'utf8').replace(/^PS_JWT_SECRET_B64URL=.*\n/m, '')}`);
+    const made = path.join(dir, 'made.env');
+    run(['upgrade', noJwt, made]);
+    expect(parse(made).PS_JWT_SECRET_B64URL).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 });
