@@ -469,6 +469,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (booted.current) return;
     booted.current = true;
     void boot();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one boot per app start (the booted guard); boot must not rerun on a render.
   }, []);
 
   const value: AppState = {

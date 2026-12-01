@@ -42,6 +42,7 @@ export default function SyncFilesScreen() {
       .then((principal) => setRole(principal.role))
       .catch(() => undefined);
     refresh().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh() reads db: load once per database, not on every render.
   }, [db]);
 
   /** One action at a time: a double tap never exports, imports, shares or deletes twice. Only the running button spins. */

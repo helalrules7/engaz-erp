@@ -62,6 +62,7 @@ export default function DevicesScreen() {
 
   useEffect(() => {
     if (isOwner) load().catch((cause: unknown) => setMessage(errorText(cause)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load() reads app.tokens itself: reload when the token manager or the role changes, not on every render.
   }, [app.tokens, isOwner]);
 
   if (!principal) {
