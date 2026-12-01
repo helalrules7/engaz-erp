@@ -1195,7 +1195,7 @@ describe('deploy scripts (M1c-2): code, web, installers and the drill with SERVE
 ```
 
 Run: `pnpm --filter @engaz/ops test`
-Expected: FAIL: الـ 11 الجداد بيقعوا (السكريبتات وملف الـ cron مش موجودين)، والـ 17 اللي قبلهم بيعدّوا.
+Expected: FAIL: الـ 11 الجداد بيقعوا (السكريبتات وملف الـ cron مش موجودين)، والـ 20 اللي قبلهم بيعدّوا.
 
 - [ ] **Step 2: اكتب السكريبتات والملفات**
 
