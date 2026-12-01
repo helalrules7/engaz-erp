@@ -17,8 +17,8 @@ export const uploadBodySchema = z.object({
 
 export type CrudOpInput = z.infer<typeof crudOpSchema>;
 
-/** A6 + C3: why every op of an imported file is held instead of applied. */
-export type HoldAllReason = Extract<QuarantineReason, 'device_revoked' | 'user_disabled'>;
+/** A6 + C3, and M1c (restore plan): why every op of an imported file is held instead of applied. */
+export type HoldAllReason = Extract<QuarantineReason, 'device_revoked' | 'user_disabled' | 'device_unknown'>;
 
 export interface IngestContext {
   companyId: string;
@@ -26,7 +26,7 @@ export interface IngestContext {
   deviceCode: string;
   /** The author device's user as the server sees them now; every permission check in ingest uses this. */
   principal: Principal;
-  /** Set only for an imported file whose device was revoked without wipe or whose user is disabled. */
+  /** Set only for an imported file whose device was revoked without wipe, whose user is disabled, or that this server does not know. */
   holdReason: HoldAllReason | null;
 }
 

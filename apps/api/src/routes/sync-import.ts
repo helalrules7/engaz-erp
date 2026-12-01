@@ -12,7 +12,7 @@ import {
 } from '@engaz/sync';
 import { requireAuth } from '../auth/guard';
 import type { ApiConfig } from '../config';
-import { loadIngestContext, sendDeviceRefusal, sendSourceRefusal } from '../ingest/context';
+import { loadIngestContext, sendDeviceRefusal, sendSourceRefusal, unknownDeviceContext } from '../ingest/context';
 import { ingestOps } from '../ingest/ingest';
 
 const bodySchema = z.object({ file: z.string().min(1) });
@@ -58,6 +58,10 @@ export function syncImportRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiC
     // The ops belong to the device that made the file, with its user's permissions (A13). A revoked-without-wipe
     // device or a disabled user still gets its file stored, every op held; a signed-out device is applied normally (A6, A7).
     const author = await loadIngestContext(deps.db, claims.company_id, header.deviceId, 'import');
+    // M1c (restore plan): a device this server no longer knows. Its own key opened the file, so every op is kept, held.
+    if (author.kind === 'not_found') {
+      return ingestOps(deps.db, unknownDeviceContext(claims.company_id, header.deviceId), payload.ops, { lockTimeoutMs: deps.cfg.ingestLockTimeoutMs });
+    }
     if (author.kind !== 'ok') return sendSourceRefusal(reply, author);
     return ingestOps(deps.db, author.context, payload.ops, { lockTimeoutMs: deps.cfg.ingestLockTimeoutMs });
   });

@@ -2,6 +2,7 @@ import { and, eq, lt, or } from 'drizzle-orm';
 import { cashBoxes, journalEntries, journalLines, paymentVouchers, periods, projects, type Tx } from '@engaz/db';
 import {
   formatDocNumber,
+  isDeviceCode,
   isOpenDraftState,
   paymentVoucherRowSchema,
   postPaymentVoucher,
@@ -114,6 +115,8 @@ function quarantinedValues(
   // Like a stored draft, a held draft or discard never keeps a number.
   const ownNumber =
     keepNumber &&
+    // A file of a device this server does not know (device_unknown) has no code to check a number against.
+    isDeviceCode(ctx.deviceCode) &&
     heldStatus === 'posted' &&
     docNumber !== null &&
     seq !== null &&

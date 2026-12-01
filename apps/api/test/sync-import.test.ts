@@ -214,14 +214,20 @@ describe('device identity on import', () => {
     expect((await importAs(owner, fileFor([]))).json()).toEqual({ applied: 0, quarantined: 0 });
   });
 
-  it('refuses a file whose device the server does not know, under a code that is not about the importer\'s own device (review I1)', async () => {
+  it('holds every op of a file whose device this server no longer knows (a restored server), and applies none (M1c)', async () => {
     const ghost = await loginAs(env.app, seeded, 'treasurer', 'mobile');
-    const file = fileFrom(ghost, []);
+    const voucherId = newId();
+    const file = fileFrom(ghost, postedVoucherOps(voucherId, 1, ghost));
     await env.db.delete(refreshSessions).where(eq(refreshSessions.deviceId, ghost.deviceId));
     await env.db.delete(devices).where(eq(devices.id, ghost.deviceId));
     const response = await importAs(accountant, file);
-    expect(response.statusCode).toBe(403);
-    expect(response.json()).toEqual({ error: 'source_device_not_found' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ applied: 0, quarantined: 1 });
+    const [voucher] = await env.db.select().from(paymentVouchers).where(eq(paymentVouchers.id, voucherId));
+    expect(voucher).toMatchObject({ status: 'quarantined', quarantineReason: 'device_unknown', docNumber: null, deviceId: ghost.deviceId });
+    const held = await env.db.select().from(syncQuarantine).where(eq(syncQuarantine.rowId, voucherId));
+    expect(held.map((row) => row.reason)).toEqual(['device_unknown']);
+    expect((held[0]?.payload as { doc_number?: string }).doc_number).toBe(formatDocNumber('PV', ghost.code, 2026, 1));
   });
 
   it('holds the ops of a signed-out device whose user is disabled', async () => {

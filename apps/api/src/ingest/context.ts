@@ -62,3 +62,22 @@ export function sendSourceRefusal(reply: FastifyReply, result: Exclude<DeviceCon
       return reply.code(403).send({ error: 'source_user_missing' });
   }
 }
+
+/** Never a real user: an unknown device's ops are all held, so no permission check ever reads this principal. */
+const NO_USER = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * M1c (restore plan): a file whose device this server does not know, for example after the server came back from a
+ * backup older than the device. The file opened with that device's own key, so a device of this server made it.
+ * Nothing in it applies: every op is held as device_unknown for the accountant (spec 5.5: a device's data is never
+ * refused). No device code is known, so a held voucher row keeps no number; sync_quarantine keeps each op as it came.
+ */
+export function unknownDeviceContext(companyId: string, deviceId: string): IngestContext {
+  return {
+    companyId,
+    deviceId,
+    deviceCode: '',
+    principal: { userId: NO_USER, companyId, deviceId, role: 'auditor', projectIds: [], approvalLimit: '0.00' },
+    holdReason: 'device_unknown',
+  };
+}

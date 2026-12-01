@@ -21,6 +21,8 @@ export const QUARANTINE_REASONS = [
   // A6 (C3): a sync file from a device revoked by the owner without wipe, or from a disabled user. Stored, never applied (a signed-out device's file is applied normally).
   'device_revoked',
   'user_disabled',
+  // M1c (restore plan): a sync file from a device this server does not know, for example after it came back from an older backup. Stored, never applied.
+  'device_unknown',
 ] as const;
 
 export type QuarantineReason = (typeof QUARANTINE_REASONS)[number];
