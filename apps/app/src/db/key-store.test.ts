@@ -40,6 +40,8 @@ describe('loadOrCreate', () => {
     const { ks, calls } = setup();
     expect(await ks.loadOrCreate()).toBe(HEX);
     expect(calls.filter((c) => c.startsWith('set:'))).toEqual([`set:${KEY_FORMAT}`, `set:${KEY_NAME}`]);
+    // The marker it wrote must make a new database raw-keyed (C3), not silently passphrase-keyed.
+    expect(await ks.databaseKey(HEX)).toBe(`x'${HEX}'`);
   });
 
   it('never overwrites an existing key and never writes its marker', async () => {
