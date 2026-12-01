@@ -130,7 +130,7 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
   - `nginx-apply.sh [--first-install] <site.conf>`: بيرفض فولدر إعدادات مش بتاع الدومين، وفولدر مافيهوش `nginx.ssl.conf_engaz` (اللي M0 عمله) إلا بـ `--first-install`؛ وبعدين snapshot (`before-nginx`)، باك أب، الملفين `nginx.ssl.conf_engaz` و`nginx.conf_engaz` في `<domain-conf-dir>` و`engaz-upgrade-map.conf`، `nginx -t`، reload، فحص `/api/health` و`/powersync/probes/liveness` والمواقع التانية. باك أب بيفشل بيوقف السكريبت قبل أي نسخ أو reload (من غير ما حاجة تتغيّر). أي طريق خروج بعد الباك أب غير سطر `PASS` بيرجّع الباك أب: `nginx -t` فشل (من غير reload)، أو فحص بعد الـ reload فشل (وreload تاني)، أو أي أمر في النص فشل.
   - `nginx-apply.sh --restore <tgz>`: بياخد بس `*-nginx*.tgz` تحت فولدر الباك أب وكل ملفاته في فولدر الدومين أو الـ map، وبياخد باك أب للي موجود قبل ما يرجّع (ولو الباك أب فشل: بيقف من غير ما يرجّع حاجة)، وبعدين `nginx -t` وreload؛ ولو `nginx -t` فشل على الملفات المرجّعة: بيرجّع الحالة اللي كانت قبل الـ restore، من غير reload، ويطبع "stop and ask the owner" ويخرج بـ 1.
   - `tools/ops/test/fake-server.ts`: السيرفر المزيف للاختبارات (`fakeServer()`، `run()`، `write()`، `cleanupServers()`، `REPO`، `DEPLOY`)، وTask 2 بيستخدمه.
-  - ops: 7 → 17 اختبار (الـ 7 بتوع `make-env.sh` و`master-key.sh` من M1c-1 Task 14).
+  - ops: 10 → 20 اختبار (الـ 10 بتوع `make-env.sh` و`master-key.sh` من M1c-1 Task 14).
 
 - [ ] **Step 1: اعمل الفرع**
 
@@ -521,7 +521,7 @@ describe('deploy scripts (M1c-2): SSH, backups, other sites and nginx with SERVE
 ```
 
 Run: `pnpm --filter @engaz/ops test`
-Expected: FAIL: الـ 10 الجداد بيقعوا (`No such file or directory` للسكريبتات)، والـ 7 بتوع `make-env.sh` و`master-key.sh` (M1c-1) بيعدّوا.
+Expected: FAIL: الـ 10 الجداد بيقعوا (`No such file or directory` للسكريبتات)، والـ 10 بتوع `make-env.sh` و`master-key.sh` (M1c-1) بيعدّوا.
 
 - [ ] **Step 3: اكتب السكريبتات**
 
@@ -849,7 +849,7 @@ Run:
 pnpm --filter @engaz/ops test && pnpm lint && pnpm typecheck
 for f in infra/server/deploy/*.sh; do bash -n "$f" || echo "SYNTAX $f"; done
 ```
-Expected: ops `17 passed` (7 من M1c-1 + 10)؛ الـ lint والـ typecheck نضاف؛ ومفيش سطر `SYNTAX`.
+Expected: ops `20 passed` (10 من M1c-1 + 10)؛ الـ lint والـ typecheck نضاف؛ ومفيش سطر `SYNTAX`.
 
 - [ ] **Step 5: فحص الريبو public وCommit**
 
@@ -880,7 +880,7 @@ git push -u origin m1c2-deploy-packaging
   - `infra/server/stack.sh` (على السيرفر): `docker compose -p "${ENGAZ_PROJECT:-engaz-staging}" -f infra/server/docker-compose.yaml --env-file "$ENGAZ_ENV_FILE" ...`، و`psql '<sql>'` بصاحب الداتابيز، و`roles`.
   - `infra/server/cron/engaz-restore-drill`: سطر cron لتجربة الاسترجاع الشهرية (Task 12 بيركّبه): repo1، وrepo2 كمان من ساعة ما يتعرّف (`PGBACKREST_REPO2_TYPE`)، وبعد ما الاتنين يعدّوا نبضة واحدة بـ `curl -K /opt/engaz-staging/drill-push.curlrc` (ملف 600). الملف ده نفسه مافيهوش توكن.
   - `infra/server/web.htaccess`: أول سطر العلامة `# ENGAZ web root: ...` (Task 3 بيكمّل الملف ويسيب السطر ده أول سطر)؛ و`infra/server/web-files.htaccess` لفولدرات `desktop/` و`android/`: ملف مش موجود = 404، مش `index.html`.
-  - ops: 17 → 28.
+  - ops: 20 → 31.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -1544,7 +1544,7 @@ docker run --rm -v engaz-voltest_pg_data:/v --entrypoint sh "$IMG" -c 'cat /v/PG
 for v in pg_data pg_storage_data; do docker volume rm "engaz-voltest_$v" >/dev/null; done
 rm -rf "$TMP"
 ```
-Expected: ops `28 passed` (17 + 11)؛ الـ lint والـ typecheck نضاف؛ مفيش سطر `SYNTAX`؛ الـ save والـ restore بيطبعوا سطر لكل volume؛ وآخر `docker run` بيطبع `before` ثم `PG_VERSION` بس (من غير `extra`). مفيش volume `engaz-voltest_*` فاضل (`docker volume ls -q --filter name=engaz-voltest` فاضي).
+Expected: ops `31 passed` (20 + 11)؛ الـ lint والـ typecheck نضاف؛ مفيش سطر `SYNTAX`؛ الـ save والـ restore بيطبعوا سطر لكل volume؛ وآخر `docker run` بيطبع `before` ثم `PG_VERSION` بس (من غير `extra`). مفيش volume `engaz-voltest_*` فاضل (`docker volume ls -q --filter name=engaz-voltest` فاضي).
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -1570,7 +1570,7 @@ git push
   - `pnpm --filter @engaz/ops exec tsx src/realip-cli.ts <out>`: بيجيب القايمتين من Cloudflare وقت التشغيل ويكتب الملف (العناوين عمرها ما بتتكتب في الريبو).
   - `engaz-locations.conf` الجديد: `X-Forwarded-For` و`X-Real-IP` = الزائر (مش قيمة جاية من العميل)، و`X-Forwarded-Proto` على `/powersync/` كمان (مراجعة M0)، و`X-Robots-Tag` على `/api/` و`/powersync/`.
   - `web.htaccess`: أول سطر لسه العلامة بتاعة Task 2، وبعده wasm وapk، والـ fallback، و`X-Robots-Tag` و`nosniff`، و`no-cache` لـ `index.html` و`latest.yml`. (`web-files.htaccess` بتاع `desktop/` و`android/` اتعمل في Task 2.)
-  - ops: 28 → 31.
+  - ops: 31 → 34.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -1770,7 +1770,7 @@ docker run --rm --network none -v "$TMP:/check:ro" -v "$TMP/default.conf:/etc/ng
   nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 nginx -t
 rm -rf "$TMP"
 ```
-Expected: ops `31 passed` (ومنهم اختبار Task 2 اللي بيقارن `.htaccess` المنشور بالملف ده، وأول سطره لسه العلامة)؛ الـ lint والـ typecheck نضاف؛ `wrote .../engaz-realip.conf (N ranges)` وN أكبر من 15؛ و`nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` و`test is successful` (صورة nginx الرسمية فيها `http_realip_module` زي nginx السيرفر، واتأكد منه في Task 8).
+Expected: ops `34 passed` (ومنهم اختبار Task 2 اللي بيقارن `.htaccess` المنشور بالملف ده، وأول سطره لسه العلامة)؛ الـ lint والـ typecheck نضاف؛ `wrote .../engaz-realip.conf (N ranges)` وN أكبر من 15؛ و`nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` و`test is successful` (صورة nginx الرسمية فيها `http_realip_module` زي nginx السيرفر، واتأكد منه في Task 8).
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -2469,7 +2469,7 @@ git push
   - `apps/app/eas.json`: `requireCommit: true`، و`appVersionSource: remote`، وبروفايل `base` (Node 26.13.1، pnpm 12.23.0، `APP_VARIANT=release`، وعناوين staging العامة)، و`demo-android` (APK internal، قرار C5)، و`testflight` (store)، و`adhoc` (internal iOS، البديل)، و`submit.testflight`.
   - `app.json`: `version` `0.1.0`.
   - `e2e/android/release.sh <apk>` (بـ `E2E_EMAIL` و`E2E_PASSWORD` و`E2E_TITLE_AR`): الـ APK بتاع EAS على `engaz-test`: من غير backup (C14)، ومستخدم بيوصل لرئيسيته على السيرفر اللي الـ APK اتبنى له. الباسورد بيوصل لـ Maestro في `MAESTRO_PASSWORD` من البيئة (مش على سطر أمر)، والـ debug output بتاع Maestro في فولدر مؤقت بيتمسح. Task 15 بيشغّله.
-  - app: 121 → 125.
+  - app: 122 → 126.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -2713,7 +2713,7 @@ pnpm --filter @engaz/app test && pnpm typecheck && pnpm lint
 bash -n e2e/android/release.sh && npx --yes js-yaml@4.3.2 e2e/android/flows/release-home.yaml >/dev/null && echo 'flow ok'
 grep -c -- '-e PASSWORD=' e2e/android/release.sh
 ```
-Expected: app `125 passed` (121 + 4)؛ typecheck والـ lint نضاف؛ `com.engaz.erp com.engaz.erp false 0.1.0`؛ ثم `com.engaz.erp.dev com.engaz.erp.dev`؛ و`flow ok` (الـ flow فيه مستندين YAML، و`js-yaml` بيقراهم الاتنين)؛ و`0` (الباسورد مابيعدّيش على سطر أمر Maestro). فحص الـ APK نفسه بيحتاج build من EAS وسيرفر شغال بـ M1c، فبيتعمل في Task 15 (build الـ release بيمنع http، فمايتجربش قصاد الـ dev stack المحلي).
+Expected: app `126 passed` (122 + 4)؛ typecheck والـ lint نضاف؛ `com.engaz.erp com.engaz.erp false 0.1.0`؛ ثم `com.engaz.erp.dev com.engaz.erp.dev`؛ و`flow ok` (الـ flow فيه مستندين YAML، و`js-yaml` بيقراهم الاتنين)؛ و`0` (الباسورد مابيعدّيش على سطر أمر Maestro). فحص الـ APK نفسه بيحتاج build من EAS وسيرفر شغال بـ M1c، فبيتعمل في Task 15 (build الـ release بيمنع http، فمايتجربش قصاد الـ dev stack المحلي).
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -3807,7 +3807,7 @@ git grep -hoE '([0-9]{1,3}\.){3}[0-9]{1,3}' -- docs .github infra e2e tools apps
 REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 gh run list --repo "$REPO" --workflow ci.yml --branch m1c2-deploy-packaging --limit 1 --json conclusion --jq '.[0].conclusion'
 ```
-Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و869 اختبار (domain 117، i18n 87، ui 15، db 23، sync 12، api 283، data 119، desktop 53، app 125، admin 4، ops 31)؛ فحص الكلمات فاضي، والـ IPs `0.0.0.0` و`10.0.2.2` و`127.0.0.1` بس؛ وآخر CI `success`. بعدين superpowers:finishing-a-development-branch، والدمج في `master` قرار أحمد (زي M0 وM1a وM1b).
+Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و878 اختبار (domain 117، i18n 87، ui 15، db 23، sync 12، api 288، data 119، desktop 53، app 126، admin 4، ops 34)؛ فحص الكلمات فاضي، والـ IPs `0.0.0.0` و`10.0.2.2` و`127.0.0.1` بس؛ وآخر CI `success`. بعدين superpowers:finishing-a-development-branch، والدمج في `master` قرار أحمد (زي M0 وM1a وM1b).
 
 ---
 
@@ -3815,7 +3815,7 @@ Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و869 �
 
 شرط M1c: "الـ CI أخضر، والـ staging شغال بباك أب وعليه M1a [وM1b]، وملف تسطيب Electron وEAS Build جاهزين"، وهدف أحمد بعد M1c: ديمو على السيرفر (ويب + ملف تسطيب ديسكتوب + Android + iPhone عن طريق TestFlight).
 
-1. **الاختبارات والـ CI:** `pnpm test` أخضر بـ 869 اختبار، والـ lint والـ typecheck نضاف، وآخر CI على الفرع وعلى `master` بعد الدمج `success`.
+1. **الاختبارات والـ CI:** `pnpm test` أخضر بـ 878 اختبار، والـ lint والـ typecheck نضاف، وآخر CI على الفرع وعلى `master` بعد الدمج `success`.
 2. **staging عليه M1a وM1b وM1c:** الأدوار الستة لشركة الفحص بتدخل وتشوف رئيسيتها بالعربي والإنجليزي على `https://fin.ahmedhelal.dev` (Task 11)؛ `engaz_api` و`engaz_powersync` شغالين ومابيملكوش ولا جدول، و`engaz_api` تحت RLS، و`engaz_powersync` بيقرا جداول الـ publication بس؛ المفتاح الرئيسي وسر الـ JWT اتغيّروا ومفتاح M0 اتشال بالخطوة المتفحّصة (C17)؛ الـ API بيشوف عنوان الزائر الحقيقي.
 3. **الباك أب:** pgBackRest يومي + WAL على repo1 (وrepo2 على R2 لو أحمد ماأجّلش، C8، وكلمة سر تشفيره في مدير الباسوردات بتاع أحمد، D1)؛ دليل تجربة الاسترجاع بتاع M1c هو `PASS restore drill repo1` في Task 11 Step 3، من باك أب فيه شركة الفحص (و`PASS restore drill repo2` في Task 13)؛ التجربة الشهرية في cron (repo1، وrepo2 من ساعة ما يتعرّف)؛ نبضة الباك أب والتجربة في Uptime Kuma؛ وتنبيهات الإيميل شغالة (رسالة الـ Test وصلت إيميل أحمد الأساسي)، أو، لو مزود الاستضافة لسه مافتحش SMTP، الطلب اتبعت والتنبيهات مستنياه (D4).
 4. **المواقع التانية:** `N/N other sites unchanged` بعد كل تغيير على السيرفر، قصاد snapshot الخطوة نفسها، وكل تعديل nginx عدّى `nginx -t` قبل الـ reload.
@@ -3945,6 +3945,6 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 **3. اتساق الأسماء:** `ENGAZ_SERVER`/`ENGAZ_SSH_KEY`/`ENGAZ_REMOTE_*`/`ENGAZ_PUBLIC_URL` نفس الأسامي في `lib.sh` و`deploy.env` و`fake-server.ts`. `need_site_dir` بيستخدمه `nginx-apply.sh` (`ENGAZ_REMOTE_CONF_DIR`) و`publish.sh` (`ENGAZ_REMOTE_WEB_ROOT`)، وTask 8 Step 1 بيشغّله على `deploy.env` قبل أي اتصال. علامة `# ENGAZ web root` هي أول سطر في `web.htaccess` (Tasks 2 و3) و`MARK` في `publish.sh`. `stack.sh` بياخد `ENGAZ_ENV_FILE` و`ENGAZ_PROJECT` (الافتراضي `engaz-staging` = اسم المشروع في `docker-compose.yaml` بتاع M1c-1)، و`psql`/`roles`/`config` هما اللي Tasks 9 و11 و17 والـ Runbook بيستخدموهم. `make-env.sh upgrade ... --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` هما أسامي M1c-1 Task 14. `ENGAZ_BACKUP_PUSH_URL` هو اللي `backup-loop.sh` بيقراه، و`PGBACKREST_REPO2_*` هو اللي `repos()` فيه وسطر الـ cron بيدوّروا عليه و`restore-drill.sh` بيمرّره. `drill-push.curlrc` هو اللي سطر الـ cron وTask 12 Step 4 بيستخدموه. `builderConfig().extraResources` (`web`، `endpoints.json`) هما اللي `main.ts` بيقراهم من `process.resourcesPath`، و`extraMetadata.productName` (`ENGAZ`) هو اللي `installed.mjs` بيتأكد منه في `app.getPath('userData')`، و`publish` (`/desktop/`) هو اللي `publish.sh desktop` بينشر فيه و`NsisUpdater` بيقراه من `app-update.yml`. `desktop.updateReady`/`updateRestart`/`updateLater` في القاموسين و`updates.ts`. `RELEASE_ID` (`com.engaz.erp`) هو `appId` في `release-home.yaml` و`RELEASE_ID` في `release.sh` و`appId` في `builderConfig`. `MAESTRO_PASSWORD` بين `release.sh` و`release-home.yaml`. إيميلات `staging-check-plan.json` هي إيميلات `ROLES`، وملفات `e2e/out/staging-*.local.json` هي اللي `remote-roles.mjs` و`release.sh` وTasks 14 و16 بيقروها، و`companyId` منها هو `CID` في تنضيف Task 11.
 
-**4. أعداد الاختبارات:** البداية أعداد M1c-1 (831: domain 117، i18n 87، ui 15، db 23، sync 12، api 283، data 119، desktop 43، app 121، admin 4، ops 7). ops 7 → 17 (Task 1) → 28 (Task 2) → 31 (Task 3). desktop 43 → 48 (Task 4) → 53 (Task 5). app 121 → 125 (Task 6). الباقي زي M1c-1. الإجمالي 831 → 869.
+**4. أعداد الاختبارات:** البداية أعداد M1c-1 (840: domain 117، i18n 87، ui 15، db 23، sync 12، api 288، data 119، desktop 43، app 122، admin 4، ops 10). ops 10 → 20 (Task 1) → 31 (Task 2) → 34 (Task 3). desktop 43 → 48 (Task 4) → 53 (Task 5). app 122 → 126 (Task 6). الباقي زي M1c-1. الإجمالي 840 → 878.
 
 **5. حجم الخطة:** 17 task: 7 في الريبو من غير أي وصول برا (ما عدا تشغيل workflow واحد في آخر Task 4 كنقطة توقف)، و10 فيهم نقط التوقف. أدوات النشر اتقسمت على Task 1 (SSH وباك أب ومواقع وnginx) وTask 2 (كود وويب وملفات وtunnel وvolumes وcron) عشان كل implementer وreviewer ياخد حتة معقولة. أوامر السيرفر كلها بتعدّي على سكريبتات مختبَرة في Tasks 1 و2، فالرجوع وفحص المواقع التانية وفولدرات الدومين مش معتمدين على ذاكرة اللي بينفّذ.
