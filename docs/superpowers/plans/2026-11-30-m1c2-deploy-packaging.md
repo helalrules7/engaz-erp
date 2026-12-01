@@ -100,15 +100,17 @@
 
 **المواقع التانية، snapshot لكل خطوة:** أي خطوة بتلمس nginx أو فولدر الويب أو كونتينر أو cron بتاخد في **قبل** snapshot جديد باسم الخطوة نفسها (`t<task>s<step>`، مثلاً `t9s4`)، وبتقارن بيه هو بعد التغيير. `m1c-start` (Task 8) مرجع بس، ومفيش خطوة بتقارن بيه: موقع تاني اتغيّر لوحده في يوم من الأيام مايوقفش الشغل ولا يرجّع خطوة ملهاش دعوة. الخطوات اللي بتكتب ملفات في `/opt/engaz-staging/` أو `<backup-dir>/engaz/` بس مابتحتاجش snapshot. لو `compare` فشل (بعد ما بيعيد مرة بعد 30 ثانية): **وقف واسأل**. أحمد بيشوف الفرق بنفسه في `<backup-dir>/engaz/hosts-<tN-sM>.txt.diff` على السيرفر (الأسامي مابتطلعش من السيرفر)؛ لو التغيير ممكن يكون من الخطوة دي (الذاكرة، nginx، فولدر الويب): الرجوع؛ لو موقع تاني اتغيّر لوحده: نكمل بموافقة أحمد.
 
+**الـ shell:** أوامر نقط التوقف كلها بتشتغل في zsh (shell الـ agent وتيرمينال أحمد) وفي bash. ممنوع أمر في متغير نصي (`R='bash ...'; $R ...`)؛ الأوامر دايماً دوال (`R() { bash infra/server/deploy/run.sh "$@"; }`) أو أمر مكتوب بالكامل.
+
 **القيم بين الخطوات:** الـ shell بتاع الـ agent مابيحتفظش بأي متغير بين أمر وأمر. أي قيمة خطوة بتطلّعها وخطوة تانية بتستخدمها (`REL`، `VOL`، `D`، `VERSION`، `run_id`، مسارات الباك أب، `CID`) بتتسجل في تقرير الـ task، وبتتكتب تاني في أول الخطوة اللي بتستخدمها، أو بتتحسب تاني من مصدر ثابت (`server.env`، `app.json`، ملف تحت `e2e/out/` أو `.superpowers/`). وأي `rm` أو `docker image rm` على السيرفر فيه متغير بيكتبه `${VAR:?}`، فمتغير فاضي يوقف الأمر بدل ما يمسح حاجة تانية.
 
 قبل أي أمر على السيرفر في نفس الـ shell:
 ```bash
 set -a; . .superpowers/deploy.env; set +a
-R='bash infra/server/deploy/run.sh'
+R() { bash infra/server/deploy/run.sh "$@"; }
 S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
 ```
-(`$R "<أمر>"` بيشغّل أمر على السيرفر، و`$R "$S <أمر compose>"` بيشغّل docker compose بتاع الـ stack هناك.)
+(`R "<أمر>"` بيشغّل أمر على السيرفر، و`R "$S <أمر compose>"` بيشغّل docker compose بتاع الـ stack هناك. `R` و`B` دوال مش متغيّرات نصية: الـ shell بتاع الـ agent وتيرمينال أحمد هو zsh، وzsh مابيقسمش متغير على الكلمات (`R='bash x.sh'; $R y` بيفشل عندهم بـ `command not found`)، والدالة بتشتغل زي بعض في bash وzsh وبتوصّل الـ stdin للأمر. `S` نص بيتحط جوه أمر تاني بس، فبيفضل متغير.)
 
 ---
 
@@ -121,14 +123,14 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 **Interfaces:**
 - Consumes: `infra/server/nginx/engaz-upgrade-map.conf` (اتنقل من `infra/staging/` في M1c-1 Task 14)؛ حزمة `@engaz/ops` (`tools/ops`، M1c-1 Task 14: vitest واختبارات `make-env.sh`).
 - Produces (كله بيقرا قيم السيرفر من البيئة بس: `ENGAZ_SERVER`، `ENGAZ_SSH_KEY`، `ENGAZ_REMOTE_BACKUP_DIR`، ومعاهم حسب السكريبت `ENGAZ_REMOTE_CONF_DIR` و`ENGAZ_PUBLIC_URL`؛ ولو واحد ناقص السكريبت بيخرج بـ 2 قبل أي اتصال):
-  - `lib.sh` (بيتعمله `source`): `need_env <var>...`؛ `need_site_dir <var>...` (كل فولدر لازم يكون فيه host الدومين من `ENGAZ_PUBLIC_URL` كجزء من المسار، غير كده exit 2 قبل أي اتصال)؛ `site_host`؛ `remote <cmd>`؛ `copy_to <local> <remote>`؛ `backup <label> [--exclude <path>]... <path>...`؛ `stamp`؛ `q`؛ و`SSH_OPTS`/`RSYNC_SSH`. مسار المفتاح بيتحسب مرة واحدة: `~/` في أوله بيتفك لـ `$HOME`، ومسار فيه مسافة أو علامة تنصيص أو backslash أو ملف مش مقروء بيترفض (exit 2) من غير ما المسار يتطبع.
+  - `lib.sh` (بيتعمله `source`): `need_env <var>...`؛ `need_site_dir <var>...` (كل فولدر لازم يكون فيه host الدومين من `ENGAZ_PUBLIC_URL` كجزء من المسار، غير كده exit 2 قبل أي اتصال؛ و`ENGAZ_PUBLIC_URL` من غير host (`https://`) بيترفض، لأنه كان هيعدّي أي مسار؛ وفولدر الإعدادات وفولدر الويب لو نفس الفولدر أو واحد جوه التاني بيترفضوا)؛ `site_host`؛ `remote <cmd>`؛ `copy_to <local> <remote>`؛ `backup <label> [--exclude <path>]... <path>...` (لو tar على السيرفر فشل بيرجّع 1 ومابيطبعش مسار، فكل استدعاء جوه `$(...)` لازم يكون `x=$(backup ...) || exit 1`، لأن bash مابيوقفش السكريبت على فشل جوه `$(...)`)؛ `stamp`؛ `q`؛ و`SSH_OPTS`/`RSYNC_SSH`. مسار المفتاح بيتحسب مرة واحدة: `~/` في أوله بيتفك لـ `$HOME`، ومسار فيه مسافة أو علامة تنصيص أو backslash أو ملف مش مقروء بيترفض (exit 2) من غير ما المسار يتطبع.
   - `run.sh '<cmd>'`: أمر على السيرفر (stdin بتاعه بيوصل للأمر، فالسر بيعدّي من هناك مش من سطر الأمر).
   - `backup.sh <label> [--exclude <absolute path>]... <absolute path>...`: tar واحد متفحّص (صلاحية 600) في `<backup-dir>/engaz/<stamp>-<label>.tgz` للمسارات الموجودة، وبيطبع مساره.
   - `hosts.sh snapshot|compare <name>`: حالة HTTP لكل موقع تاني بيخدمه nginx؛ الأسامي بتفضل في ملف على السيرفر (`<backup-dir>/engaz/hosts-<name>.txt`)، والناتج أعداد بس (`N/N other sites unchanged`)؛ `compare` بيعيد مرة بعد 30 ثانية قبل ما يقول فشل.
-  - `nginx-apply.sh [--first-install] <site.conf>`: بيرفض فولدر إعدادات مش بتاع الدومين، وفولدر مافيهوش `nginx.ssl.conf_engaz` (اللي M0 عمله) إلا بـ `--first-install`؛ وبعدين snapshot (`before-nginx`)، باك أب، الملفين `nginx.ssl.conf_engaz` و`nginx.conf_engaz` في `<domain-conf-dir>` و`engaz-upgrade-map.conf`، `nginx -t`، reload، فحص `/api/health` و`/powersync/probes/liveness` والمواقع التانية. أي طريق خروج بعد الباك أب غير سطر `PASS` بيرجّع الباك أب: `nginx -t` فشل (من غير reload)، أو فحص بعد الـ reload فشل (وreload تاني)، أو أي أمر في النص فشل.
-  - `nginx-apply.sh --restore <tgz>`: بياخد بس `*-nginx*.tgz` تحت فولدر الباك أب وكل ملفاته في فولدر الدومين أو الـ map، وبياخد باك أب للي موجود قبل ما يرجّع، وبعدين `nginx -t` وreload.
+  - `nginx-apply.sh [--first-install] <site.conf>`: بيرفض فولدر إعدادات مش بتاع الدومين، وفولدر مافيهوش `nginx.ssl.conf_engaz` (اللي M0 عمله) إلا بـ `--first-install`؛ وبعدين snapshot (`before-nginx`)، باك أب، الملفين `nginx.ssl.conf_engaz` و`nginx.conf_engaz` في `<domain-conf-dir>` و`engaz-upgrade-map.conf`، `nginx -t`، reload، فحص `/api/health` و`/powersync/probes/liveness` والمواقع التانية. باك أب بيفشل بيوقف السكريبت قبل أي نسخ أو reload (من غير ما حاجة تتغيّر). أي طريق خروج بعد الباك أب غير سطر `PASS` بيرجّع الباك أب: `nginx -t` فشل (من غير reload)، أو فحص بعد الـ reload فشل (وreload تاني)، أو أي أمر في النص فشل.
+  - `nginx-apply.sh --restore <tgz>`: بياخد بس `*-nginx*.tgz` تحت فولدر الباك أب وكل ملفاته في فولدر الدومين أو الـ map، وبياخد باك أب للي موجود قبل ما يرجّع (ولو الباك أب فشل: بيقف من غير ما يرجّع حاجة)، وبعدين `nginx -t` وreload؛ ولو `nginx -t` فشل على الملفات المرجّعة: بيرجّع الحالة اللي كانت قبل الـ restore، من غير reload، ويطبع "stop and ask the owner" ويخرج بـ 1.
   - `tools/ops/test/fake-server.ts`: السيرفر المزيف للاختبارات (`fakeServer()`، `run()`، `write()`، `cleanupServers()`، `REPO`، `DEPLOY`)، وTask 2 بيستخدمه.
-  - ops: 7 → 16 اختبار (الـ 7 بتوع `make-env.sh` و`master-key.sh` من M1c-1 Task 14).
+  - ops: 7 → 17 اختبار (الـ 7 بتوع `make-env.sh` و`master-key.sh` من M1c-1 Task 14).
 
 - [ ] **Step 1: اعمل الفرع**
 
@@ -158,7 +160,7 @@ const REAL_STAT = which('stat');
 
 // The "server" is a temporary folder: fake ssh runs the command here, fake scp and rsync make host:path local, stat
 // answers in the server's (GNU) form, and nginx, systemctl, chown, curl and docker only log. On request: nginx -t fails,
-// the reload fails, or a site changes its status when nginx reloads.
+// the reload fails, a site changes its status when nginx reloads, or the backup's tar fails (FAKE_TAR_FAIL).
 const FAKES: Record<string, string> = {
   ssh: `#!/usr/bin/env bash
 while [ $# -gt 0 ]; do
@@ -170,6 +172,11 @@ while [ $# -gt 0 ]; do
 done
 shift
 echo "ssh $*" >>"$FAKE_LOG"
+case "$*" in
+  *'tar czf'*)
+    if [ -n "$FAKE_TAR_FAIL" ]; then echo 'tar: fake failure' >&2; exit 1; fi
+    ;;
+esac
 exec bash -c "$*"
 `,
   scp: `#!/usr/bin/env bash
@@ -295,6 +302,7 @@ export function fakeServer(): Server {
     FAKE_NGINX_FAIL: '',
     FAKE_RELOAD_FAIL: '',
     FAKE_BREAK_ON_RELOAD: '',
+    FAKE_TAR_FAIL: '',
     REAL_RSYNC,
     REAL_STAT,
   };
@@ -436,6 +444,16 @@ describe('deploy scripts (M1c-2): SSH, backups, other sites and nginx with SERVE
     const refused = run(server, 'nginx-apply.sh', ['--restore', foreign]);
     expect(refused.status).toBe(2);
     expect(refused.stderr).toContain('outside this domain folder and the map');
+    // nginx -t fails on the restored files: what was there before the restore comes back, with no reload (re-review N6).
+    const reloads = (): number => server.log().filter((line) => line === 'systemctl reload nginx').length;
+    const reloadsBefore = reloads();
+    const rolledBack = run(server, 'nginx-apply.sh', ['--restore', backup], { FAKE_NGINX_FAIL: '1' });
+    expect(rolledBack.status).toBe(1);
+    expect(rolledBack.stderr).toContain('putting back what was there before the restore, no reload');
+    expect(rolledBack.stderr).toContain('stop and ask the owner');
+    expect(includeOf(server, 'nginx.ssl.conf_engaz')).toBe('new include\n');
+    expect(includeOf(server, 'nginx.conf_engaz')).toBe('new include\n');
+    expect(reloads()).toBe(reloadsBefore);
     const restored = run(server, 'nginx-apply.sh', ['--restore', backup]);
     expect(restored.status, restored.stderr).toBe(0);
     expect(includeOf(server, 'nginx.ssl.conf_engaz')).toBe('old include\n');
@@ -450,6 +468,13 @@ describe('deploy scripts (M1c-2): SSH, backups, other sites and nginx with SERVE
     const other = applySite(server, 'new include\n', { ENGAZ_REMOTE_CONF_DIR: path.join(server.root, 'conf', 'other.test') });
     expect(other.status).toBe(2);
     expect(other.stderr).toContain('ENGAZ_REMOTE_CONF_DIR is not a folder of site.test');
+    // A URL with no host would let every folder through (re-review N8); the web root and the conf folder are two folders (N5).
+    const noHost = applySite(server, 'new include\n', { ENGAZ_PUBLIC_URL: 'https://' });
+    expect(noHost.status).toBe(2);
+    expect(noHost.stderr).toContain('ENGAZ_PUBLIC_URL has no host');
+    const same = applySite(server, 'new include\n', { ENGAZ_REMOTE_WEB_ROOT: server.conf });
+    expect(same.status).toBe(2);
+    expect(same.stderr).toContain('the same folder or one is inside the other');
     expect(server.log()).toEqual([]);
     const empty = applySite(server, 'new include\n');
     expect(empty.status).toBe(2);
@@ -458,6 +483,27 @@ describe('deploy scripts (M1c-2): SSH, backups, other sites and nginx with SERVE
     const first = applySite(server, 'new include\n', {}, ['--first-install']);
     expect(first.status, first.stderr).toBe(0);
     expect(includeOf(server, 'nginx.ssl.conf_engaz')).toBe('new include\n');
+  });
+
+  it('nginx: a backup that fails stops apply and --restore before anything changes: no copy, no nginx -t, no reload', () => {
+    const server = fakeServer();
+    write(path.join(server.conf, 'nginx.ssl.conf_engaz'), 'old include\n');
+    const failed = applySite(server, 'new include\n', { FAKE_TAR_FAIL: '1' });
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain('backup failed: nothing changed');
+    expect(includeOf(server, 'nginx.ssl.conf_engaz')).toBe('old include\n');
+    expect(existsSync(path.join(server.conf, 'nginx.conf_engaz'))).toBe(false);
+    expect(existsSync(path.join(server.root, 'conf.d', 'engaz-upgrade-map.conf'))).toBe(false);
+    expect(server.log().some((line) => line.startsWith('scp ') || line.startsWith('systemctl') || line === 'nginx -t')).toBe(false);
+    const applied = applySite(server, 'new include\n');
+    expect(applied.status, applied.stderr).toBe(0);
+    const backup = /backup: (\S+)\)/.exec(applied.stdout)?.[1] ?? '';
+    const steps = nginxSteps(server);
+    const noRestore = run(server, 'nginx-apply.sh', ['--restore', backup], { FAKE_TAR_FAIL: '1' });
+    expect(noRestore.status).toBe(1);
+    expect(noRestore.stderr).toContain('backup failed: nothing changed');
+    expect(includeOf(server, 'nginx.ssl.conf_engaz')).toBe('new include\n');
+    expect(nginxSteps(server)).toEqual(steps);
   });
 
   it('other sites: a changed status fails with counts only, and the names stay on the server', () => {
@@ -475,7 +521,7 @@ describe('deploy scripts (M1c-2): SSH, backups, other sites and nginx with SERVE
 ```
 
 Run: `pnpm --filter @engaz/ops test`
-Expected: FAIL: الـ 9 الجداد بيقعوا (`No such file or directory` للسكريبتات)، والـ 7 بتوع `make-env.sh` و`master-key.sh` (M1c-1) بيعدّوا.
+Expected: FAIL: الـ 10 الجداد بيقعوا (`No such file or directory` للسكريبتات)، والـ 7 بتوع `make-env.sh` و`master-key.sh` (M1c-1) بيعدّوا.
 
 - [ ] **Step 3: اكتب السكريبتات**
 
@@ -528,9 +574,14 @@ site_host() { printf '%s' "$ENGAZ_PUBLIC_URL" | sed -E 's#^[a-z]+://##; s#[/:].*
 # before any connection. Each folder must have this domain's host as one of its path parts, as the panel's folders for
 # the domain do, so a value copied from another site's SERVER.md row stops here (plan review I2).
 need_site_dir() {
-  local name host
+  local name host conf web swapped=0
   need_env ENGAZ_PUBLIC_URL "$@"
   host=$(site_host)
+  # A URL such as "https://" has no host: the pattern below would then match every path (plan re-review N8).
+  if [ -z "$host" ]; then
+    echo 'ENGAZ_PUBLIC_URL has no host: https://<host> is what deploy.env needs' >&2
+    exit 2
+  fi
   for name in "$@"; do
     case "/${!name}/" in
       */"$host"/*) ;;
@@ -540,10 +591,24 @@ need_site_dir() {
         ;;
     esac
   done
+  # The conf folder and the web root are two folders: the same one, or one inside the other, is a mix-up in deploy.env
+  # (plan re-review N5).
+  conf=${ENGAZ_REMOTE_CONF_DIR:-}
+  web=${ENGAZ_REMOTE_WEB_ROOT:-}
+  if [ -n "$conf" ] && [ -n "$web" ]; then
+    case "${conf%/}/" in "${web%/}/"*) swapped=1 ;; esac
+    case "${web%/}/" in "${conf%/}/"*) swapped=1 ;; esac
+    if [ "$swapped" = 1 ]; then
+      echo 'ENGAZ_REMOTE_CONF_DIR and ENGAZ_REMOTE_WEB_ROOT are the same folder or one is inside the other: check .superpowers/deploy.env against SERVER.md' >&2
+      exit 2
+    fi
+  fi
 }
 
 # backup <label> [--exclude <absolute path>]... <absolute path>...: one tar on the server of the paths that exist (an
-# empty tar if none does), checked and mode 600, before anything changes. Prints the tar's path.
+# empty tar if none does), checked and mode 600, before anything changes. Prints the tar's path. When the remote tar fails
+# it prints nothing on stdout and returns 1: a caller in $(...) must stop on that (`x=$(backup ...) || exit 1`), because
+# bash does not stop a script for a failure inside $(...) (plan re-review N2).
 backup() {
   local label=$1 file paths='' skip='' path
   shift
@@ -553,7 +618,10 @@ backup() {
   done
   file="$BACKUPS/$(stamp)-$label.tgz"
   for path in "$@"; do paths="$paths $(q "${path#/}")"; done
-  remote "set -e; mkdir -p $(q "$BACKUPS"); chmod 700 $(q "$BACKUPS"); keep=''; for p in$paths; do if [ -e \"/\$p\" ]; then keep=\"\$keep \$p\"; fi; done; if [ -n \"\$keep\" ]; then tar czf $(q "$file")$skip -C / \$keep; else tar czf $(q "$file") -T /dev/null; fi; tar tzf $(q "$file") >/dev/null; chmod 600 $(q "$file")" >&2
+  remote "set -e; mkdir -p $(q "$BACKUPS"); chmod 700 $(q "$BACKUPS"); keep=''; for p in$paths; do if [ -e \"/\$p\" ]; then keep=\"\$keep \$p\"; fi; done; if [ -n \"\$keep\" ]; then tar czf $(q "$file")$skip -C / \$keep; else tar czf $(q "$file") -T /dev/null; fi; tar tzf $(q "$file") >/dev/null; chmod 600 $(q "$file")" >&2 || {
+    echo 'backup failed: nothing changed' >&2
+    return 1
+  }
   echo "$file"
 }
 ```
@@ -662,6 +730,13 @@ PLAIN_CONF="$ENGAZ_REMOTE_CONF_DIR/nginx.conf_engaz"
 restore() {
   remote "set -e; tar xzf $(q "$1") -C /; if [ -s $(q "$1.new") ]; then xargs rm -f < $(q "$1.new"); fi"
 }
+# note_new <tgz> <path>...: the paths that do not exist now go in <tgz>.new, for the restore above.
+note_new() {
+  local file=$1 args='' path
+  shift
+  for path in "$@"; do args="$args $(q "$path")"; done
+  remote "for f in$args; do if [ ! -e \"\$f\" ]; then echo \"\$f\"; fi; done > $(q "$file.new")"
+}
 
 if [ "${1:-}" = --restore ]; then
   backup_file=${2:-}
@@ -677,10 +752,21 @@ if [ "${1:-}" = --restore ]; then
     echo 'that backup holds files outside this domain folder and the map: nothing restored' >&2
     exit 2
   fi
-  # What is there now is kept as well, so the restore itself can be undone (plan review m11).
-  echo "before the restore: $(backup nginx-before-restore "$SSL_CONF" "$PLAIN_CONF" "$MAP")"
+  # What is there now is kept as well, so the restore itself can be undone (plan review m11). A backup that fails stops
+  # here, with nothing changed (plan re-review N2).
+  before=$(backup nginx-before-restore "$SSL_CONF" "$PLAIN_CONF" "$MAP") || exit 1
+  echo "before the restore: $before"
+  note_new "$before" "$SSL_CONF" "$PLAIN_CONF" "$MAP"
   restore "$backup_file"
-  remote 'nginx -t'
+  # nginx -t fails on the restored files: what was there before the restore goes back, and nothing reloads (plan
+  # re-review N6; the same rule as a failed apply).
+  if ! remote 'nginx -t'; then
+    echo 'nginx -t failed on the restored files: putting back what was there before the restore, no reload' >&2
+    restore "$before" || echo "that restore failed too: stop and ask the owner (backup: $before)" >&2
+    remote 'nginx -t' || echo 'nginx -t still fails after putting it back: stop and ask the owner' >&2
+    echo 'stop and ask the owner: nothing was reloaded' >&2
+    exit 1
+  fi
   remote 'systemctl reload nginx'
   echo "restored $backup_file"
   exit 0
@@ -703,7 +789,8 @@ if [ "$first" = 0 ] && ! remote "test -f $(q "$SSL_CONF")"; then
 fi
 
 bash "$DIR/hosts.sh" snapshot before-nginx
-backup_file=$(backup nginx "$SSL_CONF" "$PLAIN_CONF" "$MAP")
+# A backup that fails stops here: nothing was copied and nothing was reloaded (plan re-review N2).
+backup_file=$(backup nginx "$SSL_CONF" "$PLAIN_CONF" "$MAP") || exit 1
 reloaded=0
 finished=0
 why='a step failed after the backup'
@@ -725,7 +812,7 @@ put_back() {
 # From here on (plan review m5).
 trap put_back EXIT
 
-remote "for f in $(q "$SSL_CONF") $(q "$PLAIN_CONF") $(q "$MAP"); do if [ ! -e \"\$f\" ]; then echo \"\$f\"; fi; done > $(q "$backup_file.new")"
+note_new "$backup_file" "$SSL_CONF" "$PLAIN_CONF" "$MAP"
 incoming="$BACKUPS/incoming-$(stamp)"
 remote "mkdir -p $(q "$incoming")"
 copy_to "$SITE" "$incoming/site.conf"
@@ -762,7 +849,7 @@ Run:
 pnpm --filter @engaz/ops test && pnpm lint && pnpm typecheck
 for f in infra/server/deploy/*.sh; do bash -n "$f" || echo "SYNTAX $f"; done
 ```
-Expected: ops `16 passed` (7 من M1c-1 + 9)؛ الـ lint والـ typecheck نضاف؛ ومفيش سطر `SYNTAX`.
+Expected: ops `17 passed` (7 من M1c-1 + 10)؛ الـ lint والـ typecheck نضاف؛ ومفيش سطر `SYNTAX`.
 
 - [ ] **Step 5: فحص الريبو public وCommit**
 
@@ -787,13 +874,13 @@ git push -u origin m1c2-deploy-packaging
 - Consumes: `lib.sh` و`fake-server.ts` (Task 1)؛ `infra/server/docker-compose.yaml` و`make-env.sh` و`postgres/restore-drill.sh` و`packages/db/sql/server-roles.sql` (M1c-1 Tasks 3 و14 و15)؛ `infra/server/web.htaccess` و`robots.txt` (اتنقلوا من `infra/staging/` في M1c-1 Task 14).
 - Produces (نفس قواعد البيئة بتاعة Task 1؛ و`publish.sh` بيحتاج كمان `ENGAZ_REMOTE_WEB_ROOT` و`ENGAZ_REMOTE_WEB_OWNER` و`ENGAZ_PUBLIC_URL`):
   - `push-code.sh [--dry-run]`: الـ commit `HEAD` بالظبط (`git archive`) لـ `<app-dir>/repo/`، فمفيش ملف محلي ولا متجاهل في git بيخرج من الجهاز، والسيرفر بيبني نفس الشجرة اللي الـ CI بيبنيها؛ من غير أي `.env` في أي اتجاه (rsync مابيمسحش ملف متستثني)؛ بيرفض شجرة فيها تغييرات مش متسجلة. `--dry-run` بيطبع اللي هيتمسح وعدد اللي هيتبعت، ومابيغيّرش حاجة.
-  - `publish.sh web [--first-publish] <dir>`، `desktop <dir>`، `android <file.apk>`، `restore <tgz>`، `remove desktop|android/<file.apk>`: بيرفض فولدر ويب مش بتاع الدومين قبل أي اتصال. الويب بيتنشر بس في فولدر `.htaccess` بتاعه أوله `# ENGAZ web root` (العلامة)، أو بـ `--first-publish`؛ باك أب الويب من غير `desktop/` و`android/` و`.well-known/`؛ dry run بيعدّ الملفات اللي هتتمسح؛ rsync بـ `-rlt` (مش `-a`)؛ فولدر الويب نفسه بيفضل بصاحبه وجروبه وصلاحياته (بتتقرا وقت التشغيل ومابتتكتبش في الريبو)، واللي جواه بس بيتغيّر صاحبه للـ web owner ما عدا `.well-known/`. الديسكتوب بيرفع `latest.yml` في الآخر. `restore` بياخد بس tgz تحت فولدر الباك أب كل ملفاته جوه فولدر الويب، وبياخد باك أب للي موجود الأول. `remove` بيشيل `desktop/` أو APK واحد بعد باك أب.
+  - `publish.sh web [--first-publish] <dir>`، `desktop <dir>`، `android <file.apk>`، `restore <tgz>`، `remove desktop|android/<file.apk>`: بيرفض فولدر ويب مش بتاع الدومين قبل أي اتصال. **كل النوعات** (الويب، والديسكتوب، وandroid، وrestore، وremove) بتشتغل بس في فولدر `.htaccess` بتاعه أوله `# ENGAZ web root` (العلامة)، والاستثناء الوحيد `web --first-publish`: فـ `desktop` و`android` و`restore` و`remove` بيرفضوا (exit 2) أي فولدر ENGAZ ماكانش نشر فيه الويب، حتى لو فولدر nginx بتاع نفس الدومين اتحط غلط مكان فولدر الويب في `deploy.env` (وده بيعدّي فحص اسم الدومين)؛ وأي باك أب بيفشل بيوقف السكريبت بـ 1 من غير ما حاجة تتغيّر؛ باك أب الويب من غير `desktop/` و`android/` و`.well-known/`؛ dry run بيعدّ الملفات اللي هتتمسح؛ rsync بـ `-rlt` (مش `-a`)؛ فولدر الويب نفسه بيفضل بصاحبه وجروبه وصلاحياته (بتتقرا وقت التشغيل ومابتتكتبش في الريبو)، واللي جواه بس بيتغيّر صاحبه للـ web owner ما عدا `.well-known/`. الديسكتوب بيرفع `latest.yml` في الآخر. `restore` بياخد بس tgz تحت فولدر الباك أب كل ملفاته جوه فولدر الويب، وبياخد باك أب للي موجود الأول (من غير `desktop/` و`android/` لو الـ tgz مافيهوش واحد منهم). `remove` بيشيل `desktop/` أو APK واحد بعد باك أب.
   - `tunnel.sh open <local-port> <server-port>` و`close <pid>`: tunnel لـ Uptime Kuma من غير ControlMaster؛ بيرفض بورت محلي مستخدم، وبيتأكد إن ssh لسه شغال.
   - `volumes-remote.sh save|restore <project> <dir>` (بيشتغل على السيرفر بـ `bash -s`): نسخة باردة من الـ volumes `pg_data` و`pg_storage_data` ورجوعها.
   - `infra/server/stack.sh` (على السيرفر): `docker compose -p "${ENGAZ_PROJECT:-engaz-staging}" -f infra/server/docker-compose.yaml --env-file "$ENGAZ_ENV_FILE" ...`، و`psql '<sql>'` بصاحب الداتابيز، و`roles`.
   - `infra/server/cron/engaz-restore-drill`: سطر cron لتجربة الاسترجاع الشهرية (Task 12 بيركّبه): repo1، وrepo2 كمان من ساعة ما يتعرّف (`PGBACKREST_REPO2_TYPE`)، وبعد ما الاتنين يعدّوا نبضة واحدة بـ `curl -K /opt/engaz-staging/drill-push.curlrc` (ملف 600). الملف ده نفسه مافيهوش توكن.
   - `infra/server/web.htaccess`: أول سطر العلامة `# ENGAZ web root: ...` (Task 3 بيكمّل الملف ويسيب السطر ده أول سطر)؛ و`infra/server/web-files.htaccess` لفولدرات `desktop/` و`android/`: ملف مش موجود = 404، مش `index.html`.
-  - ops: 16 → 25.
+  - ops: 17 → 28.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -900,6 +987,10 @@ describe('deploy scripts (M1c-2): code, web, installers and the drill with SERVE
     const other = run(server, 'publish.sh', ['web', dist], { ENGAZ_REMOTE_WEB_ROOT: path.join(server.root, 'web', 'other.test', 'public') });
     expect(other.status).toBe(2);
     expect(other.stderr).toContain('ENGAZ_REMOTE_WEB_ROOT is not a folder of site.test');
+    // A URL with no host would let every folder through (re-review N8).
+    const noHost = run(server, 'publish.sh', ['web', dist], { ENGAZ_PUBLIC_URL: 'https://', ENGAZ_REMOTE_WEB_ROOT: path.join(server.root, 'web', 'other.test', 'public') });
+    expect(noHost.status).toBe(2);
+    expect(noHost.stderr).toContain('ENGAZ_PUBLIC_URL has no host');
     expect(server.log()).toEqual([]);
     write(path.join(server.web, 'index.html'), 'the panel page');
     const plain = run(server, 'publish.sh', ['web', dist]);
@@ -926,6 +1017,13 @@ describe('deploy scripts (M1c-2): code, web, installers and the drill with SERVE
     expect(readFileSync(path.join(server.web, 'robots.txt'), 'utf8')).toBe(readFileSync(path.join(REPO, 'infra/server/robots.txt'), 'utf8'));
     const log = server.log();
     expect(log.findIndex((line) => line.startsWith('ssh ') && line.includes('tar czf'))).toBeLessThan(log.findIndex((line) => line.startsWith('rsync ')));
+    // rsync -a would copy the owner, group and mode of the export's files: -rlt and nothing of -a, -p, -o, -g (re-review N10).
+    const rsyncs = log.filter((line) => line.startsWith('rsync '));
+    expect(rsyncs).toHaveLength(2);
+    for (const line of rsyncs) {
+      expect(line.startsWith('rsync -rltz '), line).toBe(true);
+      expect(line).not.toMatch(/ -[a-z]*[apog][a-z]*(?= |$)/);
+    }
     const members = execFileSync('tar', ['tzf', backupIn(result.stdout)], { encoding: 'utf8' });
     expect(members).toContain('public/old.js');
     expect(members).not.toMatch(/desktop|android|well-known/);
@@ -942,6 +1040,8 @@ describe('deploy scripts (M1c-2): code, web, installers and the drill with SERVE
 
   it('desktop: the installer, then latest.yml last; android: one APK; both folders answer 404 for a missing file', () => {
     const server = fakeServer();
+    // Task 11 has published the web before any installer: the web root has the ENGAZ .htaccess.
+    write(path.join(server.web, '.htaccess'), engazHtaccess());
     const feed = path.join(server.root, 'feed');
     for (const [file, content] of Object.entries({ 'ENGAZ-Setup-0.1.0.exe': 'exe', 'ENGAZ-Setup-0.1.0.exe.blockmap': 'map', 'latest.yml': 'version: 0.1.0\n' })) write(path.join(feed, file), content);
     const desktop = run(server, 'publish.sh', ['desktop', feed]);
@@ -970,6 +1070,8 @@ describe('deploy scripts (M1c-2): code, web, installers and the drill with SERVE
     expect(readFileSync(path.join(server.web, 'index.html'), 'utf8')).toBe('before');
     const before = /what was there before: (\S+)\)/.exec(restored.stdout)?.[1] ?? '';
     expect(execFileSync('tar', ['xzOf', before, `${server.web.slice(1)}/index.html`], { encoding: 'utf8' })).toBe('new app');
+    // The backup restored here holds no installer folder, so the copy of what was there leaves them out (re-review N10).
+    expect(execFileSync('tar', ['tzf', before], { encoding: 'utf8' })).not.toMatch(/desktop|android/);
     const foreign = path.join(server.root, 'backups', 'engaz', 'foreign.tgz');
     execFileSync('tar', ['czf', foreign, '-C', '/', server.conf.slice(1)]);
     const refused = run(server, 'publish.sh', ['restore', foreign]);
@@ -980,8 +1082,66 @@ describe('deploy scripts (M1c-2): code, web, installers and the drill with SERVE
     expect(removed.status, removed.stderr).toBe(0);
     expect(existsSync(path.join(server.web, 'desktop'))).toBe(false);
     expect(execFileSync('tar', ['tzf', backupIn(removed.stdout)], { encoding: 'utf8' })).toContain('desktop/latest.yml');
+    // A backup that holds desktop/ puts it back, and the next restore of it keeps the folder that is there (but not android/).
+    const desktopBack = run(server, 'publish.sh', ['restore', backupIn(removed.stdout)]);
+    expect(desktopBack.status, desktopBack.stderr).toBe(0);
+    expect(readFileSync(path.join(server.web, 'desktop', 'latest.yml'), 'utf8')).toBe('before');
+    const desktopAgain = run(server, 'publish.sh', ['restore', backupIn(removed.stdout)]);
+    expect(desktopAgain.status, desktopAgain.stderr).toBe(0);
+    const keptFirst = execFileSync('tar', ['tzf', /what was there before: (\S+)\)/.exec(desktopAgain.stdout)?.[1] ?? ''], { encoding: 'utf8' });
+    expect(keptFirst).toContain('desktop/latest.yml');
+    expect(keptFirst).not.toContain('android');
     for (const bad of ['index.html', 'android/../index.apk', 'android']) expect(run(server, 'publish.sh', ['remove', bad]).status, bad).toBe(2);
     expect(existsSync(path.join(server.web, 'index.html'))).toBe(true);
+  });
+
+  it('desktop, android, restore and remove refuse a folder that is not this domain web root: the conf folder in its place changes nothing', () => {
+    const server = fakeServer();
+    write(path.join(server.conf, 'nginx.ssl.conf_engaz'), 'include\n');
+    const feed = path.join(server.root, 'feed');
+    write(path.join(feed, 'latest.yml'), 'version: 0.1.0\n');
+    const apk = path.join(server.root, 'engaz-0.1.0.apk');
+    write(apk, 'apk');
+    const tgz = path.join(server.root, 'backups', 'engaz', 'web.tgz');
+    write(tgz, 'not read: the refusal comes first');
+    // The two folders swapped in deploy.env: both pass the site-name check, only the missing marker tells them apart.
+    const swapped = { ENGAZ_REMOTE_WEB_ROOT: server.conf, ENGAZ_REMOTE_CONF_DIR: server.web };
+    for (const args of [['desktop', feed], ['android', apk], ['restore', tgz], ['remove', 'desktop']]) {
+      const result = run(server, 'publish.sh', args, swapped);
+      expect(result.status, args[0]).toBe(2);
+      expect(result.stderr, args[0]).toContain('the web root has no ENGAZ .htaccess');
+    }
+    expect(readFileSync(path.join(server.conf, 'nginx.ssl.conf_engaz'), 'utf8')).toBe('include\n');
+    for (const dir of ['desktop', 'android']) expect(existsSync(path.join(server.conf, dir)), dir).toBe(false);
+    expect(server.log().some((line) => /chown|tar czf|rm -rf/.test(line) || line.startsWith('rsync') || line.startsWith('scp '))).toBe(false);
+    // The same folder for both (or one inside the other) is refused before any connection.
+    const logged = server.log().length;
+    const same = run(server, 'publish.sh', ['desktop', feed], { ENGAZ_REMOTE_WEB_ROOT: server.conf });
+    expect(same.status).toBe(2);
+    expect(same.stderr).toContain('the same folder or one is inside the other');
+    expect(server.log()).toHaveLength(logged);
+  });
+
+  it('a backup that fails stops every publish, restore and remove: the web root stays exactly as it was', () => {
+    const server = fakeServer();
+    publishedWebRoot(server);
+    const feed = path.join(server.root, 'feed');
+    write(path.join(feed, 'latest.yml'), 'version: 0.2.0\n');
+    const apk = path.join(server.root, 'engaz-0.2.0.apk');
+    write(apk, 'apk');
+    const tgz = path.join(server.root, 'backups', 'engaz', 'web.tgz');
+    write(path.join(server.root, 'backups', 'engaz', '.keep'), '');
+    execFileSync('tar', ['czf', tgz, '-C', '/', server.web.slice(1)]);
+    for (const args of [['web', webExport(server, 'new app')], ['desktop', feed], ['android', apk], ['restore', tgz], ['remove', 'desktop']]) {
+      const result = run(server, 'publish.sh', args, { FAKE_TAR_FAIL: '1' });
+      expect(result.status, args[0]).toBe(1);
+      expect(result.stderr, args[0]).toContain('backup failed: nothing changed');
+    }
+    expect(readFileSync(path.join(server.web, 'index.html'), 'utf8')).toBe('before');
+    expect(existsSync(path.join(server.web, 'old.js'))).toBe(true);
+    expect(readFileSync(path.join(server.web, 'desktop', 'latest.yml'), 'utf8')).toBe('before');
+    expect(existsSync(path.join(server.web, 'android', 'engaz-0.2.0.apk'))).toBe(false);
+    expect(server.log().some((line) => /chown|rm -rf|tar xzf/.test(line) || line.startsWith('rsync') || line.startsWith('scp '))).toBe(false);
   });
 
   it('tunnel: a local port already in use is refused before ssh starts', async () => {
@@ -1035,7 +1195,7 @@ describe('deploy scripts (M1c-2): code, web, installers and the drill with SERVE
 ```
 
 Run: `pnpm --filter @engaz/ops test`
-Expected: FAIL: الـ 9 الجداد بيقعوا (السكريبتات وملف الـ cron مش موجودين)، والـ 16 اللي قبلهم بيعدّوا.
+Expected: FAIL: الـ 11 الجداد بيقعوا (السكريبتات وملف الـ cron مش موجودين)، والـ 17 اللي قبلهم بيعدّوا.
 
 - [ ] **Step 2: اكتب السكريبتات والملفات**
 
@@ -1104,6 +1264,15 @@ ROOT=$(git -C "$DIR" rev-parse --show-toplevel)
 WEB=$ENGAZ_REMOTE_WEB_ROOT
 # The first line of infra/server/web.htaccess. A web root whose .htaccess starts with it is ENGAZ's (plan review I2).
 MARK='# ENGAZ web root'
+# Every kind but the very first web publish needs it: desktop, android, restore and remove all write or delete in the
+# folder, and a folder without the marker is not known to be this domain's web root (plan re-review N5). $1 is the hint.
+need_marker() {
+  if ! remote "head -n 1 $(q "$WEB/.htaccess") 2>/dev/null | grep -q $(q "^$MARK")"; then
+    echo "the web root has no ENGAZ .htaccess (first line: $MARK): is ENGAZ_REMOTE_WEB_ROOT this domain's web root? $1" >&2
+    exit 2
+  fi
+}
+NEEDS_WEB='(only a web root ENGAZ already published the web to takes this: publish the web first)'
 usage() {
   sed -n '3,8p' "$0" >&2
   exit 2
@@ -1131,10 +1300,7 @@ own() {
 case $kind in
   web)
     test -s "$src/index.html" || { echo "no web export in $src (index.html)" >&2; exit 2; }
-    if [ "$first" = 0 ] && ! remote "head -n 1 $(q "$WEB/.htaccess") 2>/dev/null | grep -q $(q "^$MARK")"; then
-      echo "the web root has no ENGAZ .htaccess (first line: $MARK): is ENGAZ_REMOTE_WEB_ROOT this domain's? (--first-publish is for a web root ENGAZ never published to)" >&2
-      exit 2
-    fi
+    if [ "$first" = 0 ]; then need_marker '(--first-publish is for a web root ENGAZ never published to)'; fi
     stage=$(mktemp -d)
     trap 'rm -rf "$stage"' EXIT
     cp -R "$src/." "$stage/"
@@ -1143,7 +1309,7 @@ case $kind in
     remember_root
     # desktop/ and android/ hold the installers (about 100 MB each) and have backups of their own; .well-known/ is the
     # panel's. A restore of this backup therefore never touches the desktop feed (plan review m11).
-    file=$(backup web --exclude "$WEB/desktop" --exclude "$WEB/android" --exclude "$WEB/.well-known" "$WEB")
+    file=$(backup web --exclude "$WEB/desktop" --exclude "$WEB/android" --exclude "$WEB/.well-known" "$WEB") || exit 1
     RULES=(--delete --exclude='/desktop/' --exclude='/android/' --exclude='/.well-known/')
     # -rlt, not -a: the folder and the files already there keep their owner, group and mode.
     plan=$(rsync -rltz --dry-run --itemize-changes "${RULES[@]}" -e "$RSYNC_SSH" "$stage/" "$ENGAZ_SERVER:$WEB/")
@@ -1152,8 +1318,9 @@ case $kind in
     ;;
   desktop)
     test -s "$src/latest.yml" || { echo "no latest.yml in $src" >&2; exit 2; }
+    need_marker "$NEEDS_WEB"
     remember_root
-    file=$(backup desktop "$WEB/desktop")
+    file=$(backup desktop "$WEB/desktop") || exit 1
     remote "mkdir -p $(q "$WEB/desktop")"
     copy_to "$ROOT/infra/server/web-files.htaccess" "$WEB/desktop/.htaccess"
     rsync -rltz --exclude='latest.yml' -e "$RSYNC_SSH" "$src/" "$ENGAZ_SERVER:$WEB/desktop/"
@@ -1165,8 +1332,9 @@ case $kind in
       *) echo 'publish.sh android needs an .apk file' >&2; exit 2 ;;
     esac
     test -s "$src" || { echo "no such file: $src" >&2; exit 2; }
+    need_marker "$NEEDS_WEB"
     remember_root
-    file=$(backup android "$WEB/android")
+    file=$(backup android "$WEB/android") || exit 1
     remote "mkdir -p $(q "$WEB/android")"
     copy_to "$ROOT/infra/server/web-files.htaccess" "$WEB/android/.htaccess"
     rsync -rltz -e "$RSYNC_SSH" "$src" "$ENGAZ_SERVER:$WEB/android/"
@@ -1176,14 +1344,21 @@ case $kind in
       "$BACKUPS"/*.tgz) ;;
       *) echo 'publish.sh restore takes a .tgz this script took, under the backup folder' >&2; exit 2 ;;
     esac
+    need_marker "$NEEDS_WEB"
     # Only a backup of this web root: every file in it is inside the web root.
     if ! remote "tar tzf $(q "$src") | awk -v p=$(q "${WEB#/}/") 'index(\$0, p) != 1 && \$0 != p { bad = 1 } END { exit bad }'"; then
       echo 'that backup holds files outside the web root: nothing restored' >&2
       exit 2
     fi
     remember_root
-    # What is there now is kept as well, so the restore itself can be undone (plan review m11).
-    file=$(backup before-restore --exclude "$WEB/.well-known" "$WEB")
+    # What is there now is kept as well, so the restore itself can be undone (plan review m11). The installer folders
+    # (about 100 MB each) are in that copy only if the backup being restored holds them: a restore of a web backup,
+    # which leaves them out, never touches them (plan re-review N10).
+    skip=()
+    for installer in desktop android; do
+      if ! remote "tar tzf $(q "$src") | grep -q $(q "^${WEB#/}/$installer/")"; then skip+=(--exclude "$WEB/$installer"); fi
+    done
+    file=$(backup before-restore --exclude "$WEB/.well-known" ${skip[@]+"${skip[@]}"} "$WEB") || exit 1
     remote "tar xzf $(q "$src") -C /"
     own
     echo "restored $src (what was there before: $file)"
@@ -1197,7 +1372,8 @@ case $kind in
     case $src in
       *..*) echo 'publish.sh remove: no .. in the path' >&2; exit 2 ;;
     esac
-    file=$(backup "remove-${src%%/*}" "$WEB/$src")
+    need_marker "$NEEDS_WEB"
+    file=$(backup "remove-${src%%/*}" "$WEB/$src") || exit 1
     remote "rm -rf $(q "${WEB:?}/$src")"
     echo "removed $src (backup: $file)"
     exit 0
@@ -1368,7 +1544,7 @@ docker run --rm -v engaz-voltest_pg_data:/v --entrypoint sh "$IMG" -c 'cat /v/PG
 for v in pg_data pg_storage_data; do docker volume rm "engaz-voltest_$v" >/dev/null; done
 rm -rf "$TMP"
 ```
-Expected: ops `25 passed` (16 + 9)؛ الـ lint والـ typecheck نضاف؛ مفيش سطر `SYNTAX`؛ الـ save والـ restore بيطبعوا سطر لكل volume؛ وآخر `docker run` بيطبع `before` ثم `PG_VERSION` بس (من غير `extra`). مفيش volume `engaz-voltest_*` فاضل (`docker volume ls -q --filter name=engaz-voltest` فاضي).
+Expected: ops `28 passed` (17 + 11)؛ الـ lint والـ typecheck نضاف؛ مفيش سطر `SYNTAX`؛ الـ save والـ restore بيطبعوا سطر لكل volume؛ وآخر `docker run` بيطبع `before` ثم `PG_VERSION` بس (من غير `extra`). مفيش volume `engaz-voltest_*` فاضل (`docker volume ls -q --filter name=engaz-voltest` فاضي).
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -1394,7 +1570,7 @@ git push
   - `pnpm --filter @engaz/ops exec tsx src/realip-cli.ts <out>`: بيجيب القايمتين من Cloudflare وقت التشغيل ويكتب الملف (العناوين عمرها ما بتتكتب في الريبو).
   - `engaz-locations.conf` الجديد: `X-Forwarded-For` و`X-Real-IP` = الزائر (مش قيمة جاية من العميل)، و`X-Forwarded-Proto` على `/powersync/` كمان (مراجعة M0)، و`X-Robots-Tag` على `/api/` و`/powersync/`.
   - `web.htaccess`: أول سطر لسه العلامة بتاعة Task 2، وبعده wasm وapk، والـ fallback، و`X-Robots-Tag` و`nosniff`، و`no-cache` لـ `index.html` و`latest.yml`. (`web-files.htaccess` بتاع `desktop/` و`android/` اتعمل في Task 2.)
-  - ops: 25 → 28.
+  - ops: 28 → 31.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -1594,7 +1770,7 @@ docker run --rm --network none -v "$TMP:/check:ro" -v "$TMP/default.conf:/etc/ng
   nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 nginx -t
 rm -rf "$TMP"
 ```
-Expected: ops `28 passed` (ومنهم اختبار Task 2 اللي بيقارن `.htaccess` المنشور بالملف ده، وأول سطره لسه العلامة)؛ الـ lint والـ typecheck نضاف؛ `wrote .../engaz-realip.conf (N ranges)` وN أكبر من 15؛ و`nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` و`test is successful` (صورة nginx الرسمية فيها `http_realip_module` زي nginx السيرفر، واتأكد منه في Task 8).
+Expected: ops `31 passed` (ومنهم اختبار Task 2 اللي بيقارن `.htaccess` المنشور بالملف ده، وأول سطره لسه العلامة)؛ الـ lint والـ typecheck نضاف؛ `wrote .../engaz-realip.conf (N ranges)` وN أكبر من 15؛ و`nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` و`test is successful` (صورة nginx الرسمية فيها `http_realip_module` زي nginx السيرفر، واتأكد منه في Task 8).
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -2648,7 +2824,7 @@ Run:
 pnpm lint
 bash infra/server/smoke.sh local
 ```
-Expected: كل سطور `smoke.sh` بتاعة M1c-1 Tasks 15 و16 (converge `36/36 PASS`، وسطور الويب وC1 والخروج والديسكتوب، و`backup done`، و`PASS restore drill repo1`، و`PASS restore drill repo2` على MinIO المحلي)، ومعاهم 6 سطور `PASS remote <role>: home in Arabic, then English, on localhost:8081`، وفي الآخر `PASS smoke (local)`. مفيش نافذة على الشاشة، ومفيش حاجة شغالة بعدها، ومفيش `owner.local.json` ولا `users.local.json` تحت `$OUT`.
+Expected: كل سطور `smoke.sh` بتاعة M1c-1 Tasks 15 و16 (converge `36/36 PASS`، وسطور الويب وC1 والخروج والديسكتوب، وسطر `backup repo2 type=…` على الشاشة و`backup done` في `$OUT/backup.log` (الـ smoke بيكتب ناتج الباك أب هناك مش على الشاشة)، و`PASS restore drill repo1`، و`PASS restore drill repo2` على MinIO المحلي)، ومعاهم 6 سطور `PASS remote <role>: home in Arabic, then English, on localhost:8081`، وفي الآخر `PASS smoke (local)`. مفيش نافذة على الشاشة، ومفيش حاجة شغالة بعدها، ومفيش `owner.local.json` ولا `users.local.json` تحت `$OUT`.
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -2707,7 +2883,7 @@ set -a; . .superpowers/deploy.env; set +a
 bash -c '. infra/server/deploy/lib.sh && need_site_dir ENGAZ_REMOTE_CONF_DIR ENGAZ_REMOTE_WEB_ROOT && echo "deploy.env ok: the key is readable and both folders are $(site_host) folders"'
 git status --short
 ```
-Expected: `ignored`، و`0` (مفيش مكان فاضي)، و`600`، و`deploy.env ok: the key is readable and both folders are fin.ahmedhelal.dev folders` (من غير أي اتصال بالسيرفر)، و`git status` مابيطلّعش الملف. لو `lib.sh` قال إن فولدر مش بتاع الدومين: القيمة غلط في `deploy.env`، وقف وراجعها مع أحمد. ممنوع أي قيمة من الملف في الشات أو في أي ملف تاني.
+Expected: `ignored`، و`0` (مفيش مكان فاضي)، و`600`، و`deploy.env ok: the key is readable and both folders are fin.ahmedhelal.dev folders` (من غير أي اتصال بالسيرفر)، و`git status` مابيطلّعش الملف. لو `lib.sh` قال إن فولدر مش بتاع الدومين، أو إن `ENGAZ_PUBLIC_URL` مالوش host، أو إن فولدر الإعدادات وفولدر الويب نفس الفولدر أو واحد جوه التاني: القيمة غلط في `deploy.env`، وقف وراجعها مع أحمد. ممنوع أي قيمة من الملف في الشات أو في أي ملف تاني.
 
 - [ ] **Step 2: [نقطة توقف للمالك] فحص السيرفر (قراية بس)**
 
@@ -2717,15 +2893,15 @@ Expected: `ignored`، و`0` (مفيش مكان فاضي)، و`600`، و`deploy.e
 - **التنفيذ:**
   ```bash
   set -a; . .superpowers/deploy.env; set +a
-  R='bash infra/server/deploy/run.sh'
-  $R 'docker compose version --short'
-  $R 'nginx -V 2>&1 | grep -o with-http_realip_module'
-  $R 'free -m | sed -n 2p; df -h / | tail -n 1'
-  $R 'ss -ltn | grep -E ":(3110|8110|5442|3410) " || true'
-  $R "docker ps -a --filter label=com.docker.compose.project=engaz-staging --format '{{.Names}} {{.Status}}'"
-  $R 'docker volume ls -q --filter name=engaz-staging_'
-  $R 'ls -l /opt/engaz-staging/repo/infra/staging/.env'
-  $R 'for port in 465 587; do if timeout 5 bash -c "</dev/tcp/smtp.gmail.com/$port" 2>/dev/null; then echo "smtp-$port open"; else echo "smtp-$port closed"; fi; done'
+  R() { bash infra/server/deploy/run.sh "$@"; }
+  R 'docker compose version --short'
+  R 'nginx -V 2>&1 | grep -o with-http_realip_module'
+  R 'free -m | sed -n 2p; df -h / | tail -n 1'
+  R 'ss -ltn | grep -E ":(3110|8110|5442|3410) " || true'
+  R "docker ps -a --filter label=com.docker.compose.project=engaz-staging --format '{{.Names}} {{.Status}}'"
+  R 'docker volume ls -q --filter name=engaz-staging_'
+  R 'ls -l /opt/engaz-staging/repo/infra/staging/.env'
+  R 'for port in 465 587; do if timeout 5 bash -c "</dev/tcp/smtp.gmail.com/$port" 2>/dev/null; then echo "smtp-$port open"; else echo "smtp-$port closed"; fi; done'
   bash infra/server/deploy/hosts.sh snapshot m1c-start
   ```
 - **التحقق:** نسخة compose `2.24.0` أو أحدث (الملف بيستخدم `env_file: required`)؛ `with-http_realip_module`؛ عمود `available` في `free` أكبر من 2500 (حدود الـ stack الجديد مجموعها حوالي 3.7GB كحد أقصى، والاستخدام العادي أقل من 1.5GB) والمساحة الفاضية أكبر من 20G؛ البورتات `3110` و`8110` و`5442` بس (بتوع M0) و`3410` فاضي؛ الكونتينرات الأربعة `engaz-staging-api-1` و`engaz-staging-powersync-1` و`engaz-staging-pg-db-1` و`engaz-staging-pg-storage-1` شغالة؛ الـ volumes `engaz-staging_pg_data` و`engaz-staging_pg_storage_data`؛ الـ `.env` موجود؛ سطر SMTP واحد على الأقل `open` (سجّل أنهي بورت في التقرير: Task 12 بيستخدمه)؛ و`N other sites recorded (m1c-start)` وN أكبر من 0. لو أي حاجة من دول مختلفة: **وقف واسأل** (مثلاً compose أقدم محتاج تحديث على السيرفر، وده تغيير لوحده بموافقة).
@@ -2752,14 +2928,14 @@ Expected: `ignored`، و`0` (مفيش مكان فاضي)، و`600`، و`deploy.e
 - **التنفيذ:**
   ```bash
   set -a; . .superpowers/deploy.env; set +a
-  R='bash infra/server/deploy/run.sh'
-  B='bash infra/server/deploy/backup.sh'
-  $B staging-app /opt/engaz-staging
-  $B nginx-engaz "$ENGAZ_REMOTE_CONF_DIR" /etc/nginx/conf.d/engaz-upgrade-map.conf
-  $B web-root "$ENGAZ_REMOTE_WEB_ROOT"
+  R() { bash infra/server/deploy/run.sh "$@"; }
+  B() { bash infra/server/deploy/backup.sh "$@"; }
+  B staging-app /opt/engaz-staging
+  B nginx-engaz "$ENGAZ_REMOTE_CONF_DIR" /etc/nginx/conf.d/engaz-upgrade-map.conf
+  B web-root "$ENGAZ_REMOTE_WEB_ROOT"
   DUMP="$ENGAZ_REMOTE_BACKUP_DIR/engaz/$(date -u +%Y%m%dT%H%M%SZ)-staging-m0.sql.gz"
-  $R "set -o pipefail; docker exec engaz-staging-pg-db-1 sh -c 'pg_dumpall -U \"\$POSTGRES_USER\"' | gzip > '$DUMP' && chmod 600 '$DUMP' && gunzip -t '$DUMP' && zcat '$DUMP' | grep -c '^CREATE TABLE'"
-  $R "ls -l '$ENGAZ_REMOTE_BACKUP_DIR/engaz' | tail -n 6"
+  R "set -o pipefail; docker exec engaz-staging-pg-db-1 sh -c 'pg_dumpall -U \"\$POSTGRES_USER\"' | gzip > '$DUMP' && chmod 600 '$DUMP' && gunzip -t '$DUMP' && zcat '$DUMP' | grep -c '^CREATE TABLE'"
+  R "ls -l '$ENGAZ_REMOTE_BACKUP_DIR/engaz' | tail -n 6"
   ```
 - **التحقق:** كل `backup.sh` بيطبع مسار ملف؛ الـ dump بيعدّي `gunzip -t` وعدد `CREATE TABLE` أكبر من 0؛ الملفات كلها `-rw-------`. سجّل الـ 4 مسارات في تقرير الـ task.
 - **الرجوع:** مفيش حاجة اتغيّرت؛ الباك أبات بتفضل (هي الرجوع لـ Tasks 9 و10 و11، و30 يوم بعدها التنضيف الشهري في الـ Runbook).
@@ -2777,7 +2953,7 @@ Expected: `ignored`، و`0` (مفيش مكان فاضي)، و`600`، و`deploy.e
 قبل كل خطوة في الـ task ده:
 ```bash
 set -a; . .superpowers/deploy.env; set +a
-R='bash infra/server/deploy/run.sh'
+R() { bash infra/server/deploy/run.sh "$@"; }
 S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
 ```
 
@@ -2788,13 +2964,17 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 > **قف هنا واسأل أحمد قبل ما تنفّذ.** بيتغيّر الكود في `/opt/engaz-staging/repo` على السيرفر (الـ commit بالظبط)؛ الكونتينرات اللي شغالة (M0) مابتتلمسش.
 
 - **قبل (الباك أب):** `*-staging-app.tgz` من Task 8. وكمان: `git status --porcelain` فاضي و`git rev-parse HEAD` = `git rev-parse origin/m1c2-deploy-packaging`، وسجّل الوقت (`date -u`) في التقرير (Step 4 بيقارن بيه).
-- **التنفيذ:**
+- **التنفيذ (أ: الـ dry run، قراية بس):**
   ```bash
   bash infra/server/deploy/push-code.sh --dry-run
+  ```
+  **اقرا الناتج كله قبل الأمر اللي بعده، وسجّل سطور `*deleting` في التقرير.** الـ dry run بيطبع سطور `*deleting` لحاجات M0 اللي مش في الـ commit بس (ملفات `infra/staging/` ما عدا `.env`، وملفات كانت متجاهلة في git ورفعها rsync بتاع M0 زي `apps/app/public/@powersync/` و`apps/app/.expo/`)، وبعدها `dry run: N files to send, M to delete; nothing changed`. لو فيه `.env` أو أي حاجة تانية في سطور الـ delete: **وقف واسأل أحمد**، ومتشغّلش الرفع.
+- **التنفيذ (ب: الرفع، بعد قراية الـ dry run بس):**
+  ```bash
   bash infra/server/deploy/push-code.sh
   ```
-- **التحقق:** الـ dry run بيطبع سطور `*deleting` لحاجات M0 اللي مش في الـ commit بس (ملفات `infra/staging/` ما عدا `.env`، وملفات كانت متجاهلة في git ورفعها rsync بتاع M0 زي `apps/app/public/@powersync/` و`apps/app/.expo/`)، وبعدها `dry run: N files to send, M to delete; nothing changed`؛ لو فيه `.env` أو أي حاجة تانية في سطور الـ delete: وقف واسأل قبل الأمر التاني. بعدين `pushed <REL> to /opt/engaz-staging/repo/` (سجّل `REL`، الـ 12 حرف، في التقرير)؛ و`$R 'ls /opt/engaz-staging/repo/infra/server/docker-compose.yaml; ls -A /opt/engaz-staging/repo/infra/staging'` بيطبع ملف الـ compose الجديد و`.env` بس في `infra/staging` (الـ `.env` القديم اتحمى)؛ و`curl -fsS https://fin.ahmedhelal.dev/api/health` لسه `{"ok":true}` (M0 شغال).
-- **الرجوع:** `$R "tar xzf '<staging-app.tgz من Task 8>' -C /"` بيرجّع ملفات M0 (الملفات الجديدة بتفضل من غير ما حاجة تستخدمها).
+- **التحقق:** `pushed <REL> to /opt/engaz-staging/repo/` (سجّل `REL`، الـ 12 حرف، في التقرير)؛ و`R 'ls /opt/engaz-staging/repo/infra/server/docker-compose.yaml; ls -A /opt/engaz-staging/repo/infra/staging'` بيطبع ملف الـ compose الجديد و`.env` بس في `infra/staging` (الـ `.env` القديم اتحمى)؛ و`curl -fsS https://fin.ahmedhelal.dev/api/health` لسه `{"ok":true}` (M0 شغال).
+- **الرجوع:** `R "tar xzf '<staging-app.tgz من Task 8>' -C /"` بيرجّع ملفات M0 (الملفات الجديدة بتفضل من غير ما حاجة تستخدمها).
 
 - [ ] **Step 2: [نقطة توقف للمالك] الأسرار الجديدة (تغيير المفتاح الرئيسي وسر الـ JWT، قرار C17)**
 
@@ -2804,20 +2984,20 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 - **التنفيذ:**
   ```bash
   REL=$(git rev-parse --short=12 HEAD)
-  $R "cd /opt/engaz-staging && chmod 600 repo/infra/staging/.env && bash repo/infra/server/make-env.sh upgrade repo/infra/staging/.env /opt/engaz-staging/server.env --backup-dir '$ENGAZ_REMOTE_BACKUP_DIR/engaz/pgbackrest' --rotate-master-key --rotate-jwt && install -d -o 999 -g 999 -m 0700 '$ENGAZ_REMOTE_BACKUP_DIR/engaz/pgbackrest'"
-  printf '%s\n' "$REL" | $R 'set -e; umask 077; IFS= read -r rel; f=/opt/engaz-staging/server.env; grep -v "^ENGAZ_RELEASE=" "$f" > "$f.new" || true; printf "ENGAZ_RELEASE=%s\n" "$rel" >> "$f.new"; mv "$f.new" "$f"'
+  R "cd /opt/engaz-staging && chmod 600 repo/infra/staging/.env && bash repo/infra/server/make-env.sh upgrade repo/infra/staging/.env /opt/engaz-staging/server.env --backup-dir '$ENGAZ_REMOTE_BACKUP_DIR/engaz/pgbackrest' --rotate-master-key --rotate-jwt && install -d -o 999 -g 999 -m 0700 '$ENGAZ_REMOTE_BACKUP_DIR/engaz/pgbackrest'"
+  printf '%s\n' "${REL:?}" | R 'set -e; umask 077; IFS= read -r rel; [ -n "$rel" ] || { echo "empty release: nothing changed" >&2; exit 2; }; f=/opt/engaz-staging/server.env; grep -v "^ENGAZ_RELEASE=" "$f" > "$f.new" || true; printf "ENGAZ_RELEASE=%s\n" "$rel" >> "$f.new"; mv "$f.new" "$f"'
   ```
-  (`REL` لازم يساوي اللي `push-code.sh` طبعه في Step 1. نفس الأمر التاني بيحدّث `ENGAZ_RELEASE` بعد أي push تاني.)
+  (`REL` لازم يساوي اللي `push-code.sh` طبعه في Step 1. الأمر التاني بيرفض قيمة فاضية (`${REL:?}` عندنا، و`[ -n "$rel" ]` على السيرفر) فمابيكتبش `ENGAZ_RELEASE=` فاضي أبداً، وبيحدّث `ENGAZ_RELEASE` بعد أي push تاني.)
 - **التحقق:**
   ```bash
-  $R "stat -c '%a %u:%g %n' /opt/engaz-staging/server.env /opt/engaz-staging/server.env.pgbackrest '$ENGAZ_REMOTE_BACKUP_DIR/engaz/pgbackrest'"
-  $R "grep -c generate-me /opt/engaz-staging/server.env; grep -c '^PGBACKREST_REPO1_CIPHER_PASS=' /opt/engaz-staging/server.env.pgbackrest; grep -c '^ENGAZ_RELEASE=' /opt/engaz-staging/server.env"
-  $R "$S config -q && echo compose-ok"
-  $R "cd /opt/engaz-staging/repo && bash infra/server/master-key.sh ids /opt/engaz-staging/server.env"
-  $R "old=/opt/engaz-staging/repo/infra/staging/.env new=/opt/engaz-staging/server.env; v() { grep \"^\$1=\" \"\$2\" | tail -n 1 | cut -d= -f2-; }; [ \"\$(v SYNC_FILE_KEY_HEX \$new)\" != \"\$(v SYNC_FILE_KEY_HEX \$old)\" ] && [ \"\$(v SYNC_FILE_KEY_PREVIOUS_HEX \$new)\" = \"\$(v SYNC_FILE_KEY_HEX \$old)\" ] && echo 'master key rotated, the M0 key is the only previous one'; [ \"\$(v PS_JWT_SECRET_B64URL \$new)\" != \"\$(v PS_JWT_SECRET_B64URL \$old)\" ] && echo 'JWT secret rotated'; for k in PG_PASSWORD PG_STORAGE_PASSWORD; do [ \"\$(v \$k \$new)\" = \"\$(v \$k \$old)\" ] && echo \"\$k kept\"; done"
+  R "stat -c '%a %u:%g %n' /opt/engaz-staging/server.env /opt/engaz-staging/server.env.pgbackrest '$ENGAZ_REMOTE_BACKUP_DIR/engaz/pgbackrest'"
+  R "grep -c generate-me /opt/engaz-staging/server.env; grep -c '^PGBACKREST_REPO1_CIPHER_PASS=' /opt/engaz-staging/server.env.pgbackrest; grep -c '^ENGAZ_RELEASE=' /opt/engaz-staging/server.env"
+  R "$S config -q && echo compose-ok"
+  R "cd /opt/engaz-staging/repo && bash infra/server/master-key.sh ids /opt/engaz-staging/server.env"
+  R "old=/opt/engaz-staging/repo/infra/staging/.env new=/opt/engaz-staging/server.env; v() { grep \"^\$1=\" \"\$2\" | tail -n 1 | cut -d= -f2-; }; [ \"\$(v SYNC_FILE_KEY_HEX \$new)\" != \"\$(v SYNC_FILE_KEY_HEX \$old)\" ] && [ \"\$(v SYNC_FILE_KEY_PREVIOUS_HEX \$new)\" = \"\$(v SYNC_FILE_KEY_HEX \$old)\" ] && echo 'master key rotated, the M0 key is the only previous one'; [ \"\$(v PS_JWT_SECRET_B64URL \$new)\" != \"\$(v PS_JWT_SECRET_B64URL \$old)\" ] && echo 'JWT secret rotated'; for k in PG_PASSWORD PG_STORAGE_PASSWORD; do [ \"\$(v \$k \$new)\" = \"\$(v \$k \$old)\" ] && echo \"\$k kept\"; done"
   ```
   المتوقع: `make-env.sh` بيطبع أسامي المفاتيح بس (من غير قيم) وسطر `SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX`؛ `600` للملفين و`700 999:999` لفولدر repo1؛ `0` ثم `1` ثم `1`؛ `compose-ok` (الملف فيه كل مفتاح الـ compose بيطلبه)؛ سطر `current <id>` وسطر `previous <id>` واحد (الـ ids مش أسرار: سجّلهم في التقرير، والـ previous هو مفتاح M0 اللي Step 5 بيشيله)؛ و`master key rotated, the M0 key is the only previous one` و`JWT secret rotated` و`PG_PASSWORD kept` و`PG_STORAGE_PASSWORD kept`. مفيش قيمة سر اتطبعت.
-- **الرجوع:** `$R 'rm -f /opt/engaz-staging/server.env /opt/engaz-staging/server.env.pgbackrest'` (لسه محدش بيستخدمهم).
+- **الرجوع:** `R 'rm -f /opt/engaz-staging/server.env /opt/engaz-staging/server.env.pgbackrest'` (لسه محدش بيستخدمهم).
 
 - [ ] **Step 3: [نقطة توقف للمالك] بناء الصور على السيرفر (من غير توقف)**
 
@@ -2825,14 +3005,14 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 - **قبل (الباك أب):**
   ```bash
-  REL=$($R "grep '^ENGAZ_RELEASE=' /opt/engaz-staging/server.env | cut -d= -f2")
-  $R "docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}' | grep -E '^engaz' || true"
+  REL=$(R "grep '^ENGAZ_RELEASE=' /opt/engaz-staging/server.env | cut -d= -f2")
+  R "docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}' | grep -E '^engaz' || true"
   bash infra/server/deploy/hosts.sh snapshot t9s3
   ```
   (سجّل قايمة الصور.)
-- **التنفيذ:** `$R "$S build"`
-- **التحقق:** `$R "docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -E '^engaz-(api|postgres)'"` بيطلّع `engaz-api:<REL>` أصغر من 300MB و`engaz-postgres:18`؛ و`bash infra/server/deploy/hosts.sh compare t9s3` بيطلّع `N/N other sites unchanged (t9s3)`.
-- **الرجوع:** `$R "docker image rm engaz-api:${REL:?} engaz-postgres:18"`.
+- **التنفيذ:** `R "$S build"`
+- **التحقق:** `R "docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -E '^engaz-(api|postgres)'"` بيطلّع `engaz-api:<REL>` أصغر من 300MB و`engaz-postgres:18`؛ و`bash infra/server/deploy/hosts.sh compare t9s3` بيطلّع `N/N other sites unchanged (t9s3)`.
+- **الرجوع:** `R "docker image rm engaz-api:${REL:?} engaz-postgres:18"`.
 
 - [ ] **Step 4: [نقطة توقف للمالك] التبديل: M0 يقف، نسخة باردة، الـ migrations، الأدوار، الـ stack الجديد، أول باك أب**
 
@@ -2840,47 +3020,47 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 - **قبل (الباك أب):** PowerSync بتاع M0 ماقامش تاني من Step 1، وبعدين نسخة باردة من الـ volumes بعد ما M0 يقف:
   ```bash
-  $R "docker inspect -f '{{.State.StartedAt}}' engaz-staging-powersync-1"
+  R "docker inspect -f '{{.State.StartedAt}}' engaz-staging-powersync-1"
   bash infra/server/deploy/hosts.sh snapshot t9s4
   VOL="$ENGAZ_REMOTE_BACKUP_DIR/engaz/$(date -u +%Y%m%dT%H%M%SZ)-volumes-m0"
-  $R 'docker stop engaz-staging-api-1 engaz-staging-powersync-1 engaz-staging-pg-db-1 engaz-staging-pg-storage-1'
-  $R "bash -s -- save engaz-staging '$VOL'" < infra/server/deploy/volumes-remote.sh
-  $R "ls -l '$VOL' && tar tzf '$VOL/pg_data.tgz' | grep -c PG_VERSION"
+  R 'docker stop engaz-staging-api-1 engaz-staging-powersync-1 engaz-staging-pg-db-1 engaz-staging-pg-storage-1'
+  R "bash -s -- save engaz-staging '$VOL'" < infra/server/deploy/volumes-remote.sh
+  R "ls -l '$VOL' && tar tzf '$VOL/pg_data.tgz' | grep -c PG_VERSION"
   ```
   المتوقع: وقت قيام PowerSync قبل وقت Step 1 اللي في التقرير (لو بعده: اكتبه في التقرير؛ التبديل ده بيوقفه ويقوّم الجديد على كل حال)؛ `N other sites recorded (t9s4)`؛ `save engaz-staging_pg_data` و`save engaz-staging_pg_storage_data`، وملفين مش فاضيين، وعدد `PG_VERSION` أكبر من 0. سجّل `$VOL` في التقرير.
 - **التنفيذ:**
   ```bash
-  $R "$S up -d --wait pg-db pg-storage"
-  $R "$S run --rm -T migrate"
-  $R "$S roles"
-  $R "$S up -d --wait --remove-orphans powersync api backup"
-  $R "$S exec -T backup engaz-backup-loop --now"
+  R "$S up -d --wait pg-db pg-storage"
+  R "$S run --rm -T migrate"
+  R "$S roles"
+  R "$S up -d --wait --remove-orphans powersync api backup"
+  R "$S exec -T backup engaz-backup-loop --now"
   ```
 - **التحقق:**
   ```bash
   curl -fsS https://fin.ahmedhelal.dev/api/health; echo
   curl -fsS https://fin.ahmedhelal.dev/api/ready; echo
   curl -fsS -o /dev/null -w '%{http_code}\n' https://fin.ahmedhelal.dev/powersync/probes/liveness
-  $R "$S ps --format '{{.Service}} {{.Status}}'"
-  $R "$S psql \"select rolname, rolcanlogin, rolbypassrls, rolreplication from pg_roles where rolname in ('engaz_api', 'engaz_app', 'engaz_powersync') order by 1\""
-  $R "$S psql \"select count(*) from pg_tables where schemaname = 'public' and tableowner in ('engaz_api', 'engaz_powersync', 'engaz_app')\""
-  $R "$S psql \"select has_table_privilege('engaz_powersync', 'user_credentials', 'select'), has_table_privilege('engaz_powersync', 'refresh_sessions', 'select'), has_table_privilege('engaz_powersync', 'payment_vouchers', 'select')\""
-  $R "$S psql \"select usename, count(*) from pg_stat_activity where usename in ('engaz_api', 'engaz_powersync') group by 1 order by 1\""
-  $R "$S psql 'select count(*) from drizzle.__drizzle_migrations'"
+  R "$S ps --format '{{.Service}} {{.Status}}'"
+  R "$S psql \"select rolname, rolcanlogin, rolbypassrls, rolreplication from pg_roles where rolname in ('engaz_api', 'engaz_app', 'engaz_powersync') order by 1\""
+  R "$S psql \"select count(*) from pg_tables where schemaname = 'public' and tableowner in ('engaz_api', 'engaz_powersync', 'engaz_app')\""
+  R "$S psql \"select has_table_privilege('engaz_powersync', 'user_credentials', 'select'), has_table_privilege('engaz_powersync', 'refresh_sessions', 'select'), has_table_privilege('engaz_powersync', 'payment_vouchers', 'select')\""
+  R "$S psql \"select usename, count(*) from pg_stat_activity where usename in ('engaz_api', 'engaz_powersync') group by 1 order by 1\""
+  R "$S psql 'select count(*) from drizzle.__drizzle_migrations'"
   node -p "require('./packages/db/migrations/meta/_journal.json').entries.length"
-  $R "$S exec -T backup pgbackrest --stanza=engaz info"
-  $R "$S psql \"select slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) from pg_replication_slots order by 1\""
+  R "$S exec -T backup pgbackrest --stanza=engaz info"
+  R "$S psql \"select slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) from pg_replication_slots order by 1\""
   bash infra/server/deploy/hosts.sh compare t9s4
   ```
   المتوقع: `migrate` بيخلص بـ exit 0، و`roles applied: engaz_api, engaz_powersync`، و`backup repo1 type=diff` (أو `type=full` يوم جمعة بتوقيت القاهرة؛ pgBackRest بيحوّل أول backup لـ full لوحده) و`backup done`؛ ثم `{"ok":true}` مرتين و`200`؛ والخدمات `api` و`pg-db` و`pg-storage` و`powersync` `Up ... (healthy)` و`backup` `Up`؛ والأدوار بالظبط `engaz_api|t|f|f` و`engaz_app|f|f|f` و`engaz_powersync|t|t|t` (ومفيش صف لصاحب الداتابيز: الاستعلام بيسمّي الأدوار التلاتة)؛ و`0` جداول ملك الأدوار دي؛ و`f|f|t` (PowerSync بيقرا جداول الـ publication بس، ومابيقراش الباسوردات ولا جلسات الـ refresh، M1c-1 Task 3)؛ واتصالات من `engaz_api` و`engaz_powersync` الاتنين (يعني الخدمات شغالة بالأدوار الجديدة مش بصاحب الداتابيز)؛ وعدد الـ migrations على السيرفر = الرقم اللي `node` طبعه من الـ journal؛ و`pgbackrest info` فيه `status: ok` وسطر `full backup:` واحد وتحته `repo1:`؛ وكل replication slot `active` = `t` (لو فيه slot `f` بعد 10 دقايق من التبديل، زي slot قديم من M0: بيحجز WAL على الديسك المشترك للأبد ومفيش monitor للديسك؛ وقف واسأل، ومسحه بـ `select pg_drop_replication_slot('<slot>')` تغيير لوحده بموافقة أحمد)؛ و`N/N other sites unchanged (t9s4)`.
 - **الرجوع (لو أي حاجة فوق فشلت ما عدا الـ slot):** لو `hosts.sh compare` بس اللي فشل: وقف واسأل الأول (شكل نقطة التوقف: أحمد بيشوف الفرق؛ لو ممكن يكون من الذاكرة، الرجوع). الرجوع:
   ```bash
   VOL='<VOL من التقرير>'
-  $R "$S down"
-  $R "docker volume rm engaz-staging_pg_spool"
-  $R "mv '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz/pgbackrest' '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz/$(date -u +%Y%m%dT%H%M%SZ)-pgbackrest-failed' && install -d -o 999 -g 999 -m 0700 '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz/pgbackrest'"
-  $R "bash -s -- restore engaz-staging '${VOL:?}'" < infra/server/deploy/volumes-remote.sh
-  $R "tar xzf '<staging-app.tgz من Task 8>' -C / && cd /opt/engaz-staging/repo && docker compose -p engaz-staging -f infra/staging/docker-compose.yaml --env-file infra/staging/.env up -d --wait"
+  R "$S down"
+  R "docker volume rm engaz-staging_pg_spool"
+  R "mv '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz/pgbackrest' '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz/$(date -u +%Y%m%dT%H%M%SZ)-pgbackrest-failed' && install -d -o 999 -g 999 -m 0700 '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz/pgbackrest'"
+  R "bash -s -- restore engaz-staging '${VOL:?}'" < infra/server/deploy/volumes-remote.sh
+  R "tar xzf '<staging-app.tgz من Task 8>' -C / && cd /opt/engaz-staging/repo && docker compose -p engaz-staging -f infra/staging/docker-compose.yaml --env-file infra/staging/.env up -d --wait"
   curl -fsS https://fin.ahmedhelal.dev/api/health; echo
   bash infra/server/deploy/hosts.sh compare t9s4
   ```
@@ -2899,18 +3079,18 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
   (سجّل مسار الباك أب.)
 - **التنفيذ:**
   ```bash
-  $R "cd /opt/engaz-staging/repo && bash infra/server/master-key.sh drop /opt/engaz-staging/server.env '${OLD_ID:?}' --project engaz-staging"
-  $R "$S up -d --wait api"
+  R "cd /opt/engaz-staging/repo && bash infra/server/master-key.sh drop /opt/engaz-staging/server.env '${OLD_ID:?}' --project engaz-staging"
+  R "$S up -d --wait api"
   ```
 - **التحقق:**
   ```bash
-  $R "cd /opt/engaz-staging/repo && bash infra/server/master-key.sh ids /opt/engaz-staging/server.env"
-  $R "grep -cx 'SYNC_FILE_KEY_PREVIOUS_HEX=' /opt/engaz-staging/server.env; stat -c '%a' /opt/engaz-staging/server.env"
+  R "cd /opt/engaz-staging/repo && bash infra/server/master-key.sh ids /opt/engaz-staging/server.env"
+  R "grep -cx 'SYNC_FILE_KEY_PREVIOUS_HEX=' /opt/engaz-staging/server.env; stat -c '%a' /opt/engaz-staging/server.env"
   curl -fsS https://fin.ahmedhelal.dev/api/ready; echo
   bash infra/server/deploy/hosts.sh compare t9s5
   ```
   المتوقع: الـ drop بيطبع `no device needs master key <OLD_ID>` وبعدها `master key <OLD_ID> left SYNC_FILE_KEY_PREVIOUS_HEX`؛ `ids` بيطبع سطر `current <id>` بس (من غير `previous`)؛ `1` و`600`؛ `{"ok":true}`؛ و`N/N other sites unchanged (t9s5)`. لو الـ drop رفض (جهاز لسه محتاج المفتاح): مفيش حاجة اتغيّرت، وقف واسأل.
-- **الرجوع:** `$R "tar xzf '<server-env-t9s5 backup>' -C /"` ثم `$R "$S up -d --wait api"` (المفتاح القديم بيرجع للقايمة).
+- **الرجوع:** `R "tar xzf '<server-env-t9s5 backup>' -C /"` ثم `R "$S up -d --wait api"` (المفتاح القديم بيرجع للقايمة).
 
 ---
 
@@ -2939,12 +3119,12 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 - **التحقق:**
   ```bash
   set -a; . .superpowers/deploy.env; set +a
-  R='bash infra/server/deploy/run.sh'
+  R() { bash infra/server/deploy/run.sh "$@"; }
   S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
   MY_IP=$(curl -fsS https://fin.ahmedhelal.dev/cdn-cgi/trace | sed -n 's/^ip=//p')
   MARK="realip-$(date +%s)"
   curl -fsS -o /dev/null "https://fin.ahmedhelal.dev/api/health?$MARK"
-  $R "$S logs --since 2m api" | grep "$MARK" | grep -c "\"remoteAddress\":\"$MY_IP\""
+  R "$S logs --since 2m api" | grep "$MARK" | grep -c "\"remoteAddress\":\"$MY_IP\""
   curl -sI https://fin.ahmedhelal.dev/api/health | grep -i '^x-robots-tag'
   curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://fin.ahmedhelal.dev/
   ```
@@ -2964,7 +3144,7 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 قبل كل خطوة:
 ```bash
 set -a; . .superpowers/deploy.env; set +a
-R='bash infra/server/deploy/run.sh'
+R() { bash infra/server/deploy/run.sh "$@"; }
 S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
 ```
 
@@ -2975,8 +3155,8 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 - **قبل (الباك أب):** `publish.sh` بياخده بنفسه (المسار في آخر سطر)، وكمان `*-web-root.tgz` من Task 8. وقبلها:
   ```bash
   bash infra/server/deploy/hosts.sh snapshot t11s1
-  $R "cat '$ENGAZ_REMOTE_WEB_ROOT/.htaccess'"
-  $R "stat -c '%U:%G %a' '$ENGAZ_REMOTE_WEB_ROOT' > /opt/engaz-staging/web-root.state && echo state-saved"
+  R "cat '$ENGAZ_REMOTE_WEB_ROOT/.htaccess'"
+  R "stat -c '%U:%G %a' '$ENGAZ_REMOTE_WEB_ROOT' > /opt/engaz-staging/web-root.state && echo state-saved"
   ```
   المتوقع: `N other sites recorded (t11s1)`؛ الـ `.htaccess` هو بتاع M0 بالظبط، سطرين: `AddType application/wasm .wasm` و`FallbackResource /index.html` (يعني ده فولدر الويب اللي M0 نشر فيه؛ أي محتوى تاني: وقف واسأل، وماتستعملش `--first-publish`)؛ و`state-saved` (صاحب الفولدر وجروبه وصلاحياته في ملف على السيرفر، مابيتطبعوش هنا).
 - **التنفيذ:**
@@ -2989,36 +3169,36 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
   curl -fsS "$ENGAZ_PUBLIC_URL/" | grep -c '<div id="root"'
   curl -sI "$ENGAZ_PUBLIC_URL/" | grep -iE '^(cache-control|x-robots-tag|x-content-type-options):'
   curl -s -o /dev/null -w '%{http_code}\n' "$ENGAZ_PUBLIC_URL/vouchers"
-  $R "[ \"\$(stat -c '%U:%G %a' '$ENGAZ_REMOTE_WEB_ROOT')\" = \"\$(cat /opt/engaz-staging/web-root.state)\" ] && echo 'web root owner, group and mode unchanged'; head -n 1 '$ENGAZ_REMOTE_WEB_ROOT/.htaccess' | cut -c1-16"
+  R "[ \"\$(stat -c '%U:%G %a' '$ENGAZ_REMOTE_WEB_ROOT')\" = \"\$(cat /opt/engaz-staging/web-root.state)\" ] && echo 'web root owner, group and mode unchanged'; head -n 1 '$ENGAZ_REMOTE_WEB_ROOT/.htaccess' | cut -c1-16"
   bash infra/server/deploy/hosts.sh compare t11s1
   ```
   المتوقع: `dry run: N old files go` (البندلز القديمة بتاعة M0) و`published web (backup: ...)` (سجّل المسار)؛ `1`؛ `cache-control: no-cache` و`x-robots-tag: noindex, nofollow` و`x-content-type-options: nosniff`؛ `200` للمسار الداخلي (الـ fallback)؛ `web root owner, group and mode unchanged` و`# ENGAZ web root` (النشر الجاي مش محتاج `--first-publish`)؛ والمواقع التانية زي ما هي.
-- **الرجوع:** `bash infra/server/deploy/publish.sh restore '<مسار الباك أب من آخر سطر>'` (بياخد باك أب للي موجود الأول، وبيرجّع صاحب الفولدر وجروبه وصلاحياته) ثم `bash infra/server/deploy/hosts.sh compare t11s1`.
+- **الرجوع:** `bash infra/server/deploy/publish.sh restore '<مسار الباك أب من آخر سطر>'` (بياخد باك أب للي موجود الأول، وبيرجّع صاحب الفولدر وجروبه وصلاحياته) ثم `bash infra/server/deploy/hosts.sh compare t11s1`. `restore` (زي `desktop` و`android` و`remove`) بيرفض أي فولدر مافيهوش علامة ENGAZ في `.htaccess`: لو رفض هنا بـ `the web root has no ENGAZ .htaccess`، يبقى الرفع وقف قبل ما العلامة تتكتب وفولدر الويب لسه زي M0 (ملفات جديدة ناقصة بس): وقف واسأل أحمد، مفيش أمر رجوع تاني.
 
 - [ ] **Step 2: [نقطة توقف للمالك] شركة الفحص (قرار C19)**
 
 > **قف هنا واسأل أحمد قبل ما تنفّذ.** بتتعمل شركة جديدة على staging ("شركة الفحص") بصاحبها و5 مستخدمين ومشروع وخزنة، عن طريق أداة أول شركة والـ admin API. الباسوردات بتتكتب في ملفين محليين بس.
 
-- **قبل (الباك أب):** `$R "$S psql 'select count(*) from companies'"` (المتوقع `0`؛ سجّل العدد). الباك أب اليومي بتاع pgBackRest شغال من Task 9.
+- **قبل (الباك أب):** `R "$S psql 'select count(*) from companies'"` (المتوقع `0`؛ سجّل العدد). الباك أب اليومي بتاع pgBackRest شغال من Task 9.
 - **التنفيذ:**
   ```bash
   mkdir -p e2e/out && chmod 700 e2e/out
-  (umask 077; $R "$S run --rm -T -e ENGAZ_COMPANY_NAME='شركة الفحص' -e ENGAZ_OWNER_EMAIL=owner@engaz.test -e ENGAZ_OWNER_NAME='صاحب شركة الفحص' api node dist/bootstrap-company.mjs" > e2e/out/staging-owner.local.json)
+  (umask 077; R "$S run --rm -T -e ENGAZ_COMPANY_NAME='شركة الفحص' -e ENGAZ_OWNER_EMAIL=owner@engaz.test -e ENGAZ_OWNER_NAME='صاحب شركة الفحص' api node dist/bootstrap-company.mjs" > e2e/out/staging-owner.local.json)
   (umask 077; ENGAZ_API_URL="$ENGAZ_PUBLIC_URL" ENGAZ_ADMIN_EMAIL=owner@engaz.test ENGAZ_ADMIN_PASSWORD="$(node -p "require('./e2e/out/staging-owner.local.json').password")" \
     pnpm --filter @engaz/admin exec tsx src/cli.ts apply "$PWD/e2e/staging-check-plan.json" > e2e/out/staging-users.local.json)
   node -e "const o = require('./e2e/out/staging-owner.local.json'); const u = require('./e2e/out/staging-users.local.json').users; console.log(o.email, u.length, u.map((x) => x.role).join(' '))"
   node -p "require('./e2e/out/staging-owner.local.json').companyId"
   ```
-- **التحقق:** سطر `owner@engaz.test 5 accountant treasurer storekeeper engineer auditor`، ثم الـ `companyId` (مش سر: سجّله في التقرير كـ `CID`)؛ `stat -f '%Lp' e2e/out/staging-*.local.json` بيطبع `600` مرتين (على ماك)؛ ومفيش باسورد ظهر في التيرمينال (الرسالتين على stderr كلام بس)؛ و`$R "$S psql \"select count(*) from companies\""` زاد واحد. بعدها أحمد بياخد نسخة من الملفين في مدير الباسوردات بتاعه بنفسه (من غير ما الـ agent يطبعهم): لو الملفين ضاعوا (`git clean -X` أو clone جديد) الإيميلات دي مابتتعملش تاني.
+- **التحقق:** سطر `owner@engaz.test 5 accountant treasurer storekeeper engineer auditor`، ثم الـ `companyId` (مش سر: سجّله في التقرير كـ `CID`)؛ `stat -f '%Lp' e2e/out/staging-*.local.json` بيطبع `600` مرتين (على ماك)؛ ومفيش باسورد ظهر في التيرمينال (الرسالتين على stderr كلام بس)؛ و`R "$S psql \"select count(*) from companies\""` زاد واحد. بعدها أحمد بياخد نسخة من الملفين في مدير الباسوردات بتاعه بنفسه (من غير ما الـ agent يطبعهم): لو الملفين ضاعوا (`git clean -X` أو clone جديد) الإيميلات دي مابتتعملش تاني.
 - **الرجوع (لو أي أمر وقف في النص، أو شركة الفحص لازم تتشال):** مفيش API لمسح شركة، و`apply` اللي وقف في النص بيسيب مستخدمين باسورداتهم ماظهرتش. لشركة مافيهاش مستندات، تنضيف بدور صاحب الداتابيز في transaction واحدة بالـ id بتاعها (سجّل الخطأ في التقرير الأول):
   ```bash
   CID=$(node -p "const id = require('./e2e/out/staging-owner.local.json').companyId; if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error('not a company id'); id")
-  $R "$S psql \"select (select count(*) from payment_vouchers where company_id = '$CID') + (select count(*) from journal_entries where company_id = '$CID') + (select count(*) from sync_quarantine where company_id = '$CID')\""
+  R "$S psql \"select (select count(*) from payment_vouchers where company_id = '$CID') + (select count(*) from journal_entries where company_id = '$CID') + (select count(*) from sync_quarantine where company_id = '$CID')\""
   ```
   المتوقع `0` (لو أكتر: وقف واسأل، الشركة فيها شغل). بعدين:
   ```bash
-  $R "$S psql \"begin; alter table audit_log disable trigger audit_log_append_only; delete from audit_log where company_id = '$CID'; alter table audit_log enable trigger audit_log_append_only; delete from refresh_sessions where company_id = '$CID'; delete from user_credentials where company_id = '$CID'; delete from user_projects where company_id = '$CID'; delete from cash_boxes where company_id = '$CID'; delete from warehouses where company_id = '$CID'; delete from devices where company_id = '$CID'; delete from periods where company_id = '$CID'; delete from projects where company_id = '$CID'; delete from users where company_id = '$CID'; delete from companies where id = '$CID'; commit;\""
-  $R "$S psql 'select count(*) from companies'"
+  R "$S psql \"begin; alter table audit_log disable trigger audit_log_append_only; delete from audit_log where company_id = '$CID'; alter table audit_log enable trigger audit_log_append_only; delete from refresh_sessions where company_id = '$CID'; delete from user_credentials where company_id = '$CID'; delete from user_projects where company_id = '$CID'; delete from cash_boxes where company_id = '$CID'; delete from warehouses where company_id = '$CID'; delete from devices where company_id = '$CID'; delete from periods where company_id = '$CID'; delete from projects where company_id = '$CID'; delete from users where company_id = '$CID'; delete from companies where id = '$CID'; commit;\""
+  R "$S psql 'select count(*) from companies'"
   rm -f e2e/out/staging-owner.local.json e2e/out/staging-users.local.json
   ```
   المتوقع: `COMMIT` والعدد رجع زي ما كان في "قبل". أي خطأ في النص (مثلاً جدول جديد مربوط بالمستخدمين) بيوقف الـ transaction كلها ومفيش حاجة بتتمسح: وقف واسأل. (الـ trigger بتاع `audit_log` بيتقفل جوه الـ transaction بس، ولو حاجة فشلت بيرجع زي ما كان.)
@@ -3030,9 +3210,9 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 - **قبل (الباك أب):** `bash infra/server/deploy/hosts.sh snapshot t11s3`. مفيش حاجة شغالة بتتغيّر.
 - **التنفيذ:**
   ```bash
-  $R "$S exec -T backup engaz-backup-loop --now"
-  $R "cd /opt/engaz-staging/repo && bash infra/server/postgres/restore-drill.sh engaz-staging 1"
-  $R "docker ps -aq --filter name=engaz-staging-restore-drill; docker volume ls -q --filter name=engaz-staging-restore-drill"
+  R "$S exec -T backup engaz-backup-loop --now"
+  R "cd /opt/engaz-staging/repo && bash infra/server/postgres/restore-drill.sh engaz-staging 1"
+  R "docker ps -aq --filter name=engaz-staging-restore-drill; docker volume ls -q --filter name=engaz-staging-restore-drill"
   bash infra/server/deploy/hosts.sh compare t11s3
   ```
 - **التحقق:** `backup done`؛ سطور الجداول (`companies live=1 restored=1` وباقي الجداول restored ≤ live)، وفي الآخر `PASS restore drill repo1`؛ الأمر التالت مابيطلّعش حاجة (الكونتينر والـ volume المؤقتين اتمسحوا)؛ و`N/N other sites unchanged (t11s3)`. سجّل الناتج في التقرير: ده دليل تجربة الاسترجاع بتاع M1c (شرط التسليم 3).
@@ -3060,7 +3240,7 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 قبل كل خطوة:
 ```bash
 set -a; . .superpowers/deploy.env; set +a
-R='bash infra/server/deploy/run.sh'
+R() { bash infra/server/deploy/run.sh "$@"; }
 S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
 ```
 
@@ -3068,10 +3248,10 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 > **قف هنا واسأل أحمد قبل ما تنفّذ.** كونتينر جديد على السيرفر (256MB حد أقصى) على `127.0.0.1:3410`.
 
-- **قبل (الباك أب):** `$R "$S ps --format '{{.Service}}'"` (سجّله)، والبورت `3410` كان فاضي في Task 8؛ و`bash infra/server/deploy/hosts.sh snapshot t12s1`.
-- **التنفيذ:** `$R "$S --profile monitoring up -d --wait uptime-kuma"`
-- **التحقق:** `$R "$S --profile monitoring ps --format '{{.Service}} {{.Status}}' uptime-kuma"` بيطلّع `uptime-kuma Up`؛ `$R 'ss -ltn | grep ":3410 "'` بيطلّع `127.0.0.1:3410` بس؛ و`bash infra/server/deploy/hosts.sh compare t12s1`.
-- **الرجوع:** `$R "$S --profile monitoring rm -sf uptime-kuma"` (والـ volume `engaz-staging_kuma_data` يتمسح بـ `docker volume rm` لو اتلغى خالص).
+- **قبل (الباك أب):** `R "$S ps --format '{{.Service}}'"` (سجّله)، والبورت `3410` كان فاضي في Task 8؛ و`bash infra/server/deploy/hosts.sh snapshot t12s1`.
+- **التنفيذ:** `R "$S --profile monitoring up -d --wait uptime-kuma"`
+- **التحقق:** `R "$S --profile monitoring ps --format '{{.Service}} {{.Status}}' uptime-kuma"` بيطلّع `uptime-kuma Up`؛ `R 'ss -ltn | grep ":3410 "'` بيطلّع `127.0.0.1:3410` بس؛ و`bash infra/server/deploy/hosts.sh compare t12s1`.
+- **الرجوع:** `R "$S --profile monitoring rm -sf uptime-kuma"` (والـ volume `engaz-staging_kuma_data` يتمسح بـ `docker volume rm` لو اتلغى خالص).
 
 - [ ] **Step 2: [نقطة توقف للمالك] أحمد بيجهّز حساب التنبيهات وKuma بنفسه (المتصفح بتاعه)**
 
@@ -3117,32 +3297,32 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 - **التنفيذ:**
   ```bash
   . .superpowers/kuma.env
-  printf 'http://uptime-kuma:3001/api/push/%s\n' "$KUMA_BACKUP_TOKEN" | $R 'set -e; umask 077; IFS= read -r url; f=/opt/engaz-staging/server.env; grep -v "^ENGAZ_BACKUP_PUSH_URL=" "$f" > "$f.new"; printf "ENGAZ_BACKUP_PUSH_URL=%s\n" "$url" >> "$f.new"; mv "$f.new" "$f"'
-  $R "$S up -d --wait backup"
-  $R "$S exec -T backup engaz-backup-loop --now"
+  printf 'http://uptime-kuma:3001/api/push/%s\n' "$KUMA_BACKUP_TOKEN" | R 'set -e; umask 077; IFS= read -r url; f=/opt/engaz-staging/server.env; grep -v "^ENGAZ_BACKUP_PUSH_URL=" "$f" > "$f.new"; printf "ENGAZ_BACKUP_PUSH_URL=%s\n" "$url" >> "$f.new"; mv "$f.new" "$f"'
+  R "$S up -d --wait backup"
+  R "$S exec -T backup engaz-backup-loop --now"
   ```
   (التوكن بيعدّي على stdin بتاع SSH، وبيتكتب في الملف بـ `read` و`printf`، وهما أوامر جوه الـ shell: مش على سطر أمر، فمابيظهرش في `ps` لأي حساب تاني على السيرفر المشترك.)
-- **التحقق:** `$R "grep -c '^ENGAZ_BACKUP_PUSH_URL=http://uptime-kuma:3001/api/push/' /opt/engaz-staging/server.env; stat -c '%a' /opt/engaz-staging/server.env"` بيطلّع `1` و`600`؛ الباك أب بيطبع `backup done` ومن غير `the monitor did not take the heartbeat`؛ "Backup" بقى أخضر عند أحمد؛ و`bash infra/server/deploy/hosts.sh compare t12s3`.
-- **الرجوع:** `$R "tar xzf '<server-env backup>' -C /"` ثم `$R "$S up -d --wait backup"`.
+- **التحقق:** `R "grep -c '^ENGAZ_BACKUP_PUSH_URL=http://uptime-kuma:3001/api/push/' /opt/engaz-staging/server.env; stat -c '%a' /opt/engaz-staging/server.env"` بيطلّع `1` و`600`؛ الباك أب بيطبع `backup done` ومن غير `the monitor did not take the heartbeat`؛ "Backup" بقى أخضر عند أحمد؛ و`bash infra/server/deploy/hosts.sh compare t12s3`.
+- **الرجوع:** `R "tar xzf '<server-env backup>' -C /"` ثم `R "$S up -d --wait backup"`.
 
 - [ ] **Step 4: [نقطة توقف للمالك] تجربة الاسترجاع كل شهر (cron)**
 
 > **قف هنا واسأل أحمد قبل ما تنفّذ.** ملف جديد `/etc/cron.d/engaz-restore-drill` (ملف لوحده؛ الـ crontab بتاع المستخدم والمواقع التانية مابيتلمسوش، ومافيهوش أي توكن) وملف `/opt/engaz-staging/drill-push.curlrc` (600، فيه رابط النبضة بالتوكن).
 
-- **قبل (الباك أب):** `$R 'ls -l /etc/cron.d/engaz-restore-drill /opt/engaz-staging/drill-push.curlrc 2>/dev/null || echo absent'` (المتوقع `absent`)، و`bash infra/server/deploy/backup.sh cron-d /etc/cron.d`، و`bash infra/server/deploy/hosts.sh snapshot t12s4`.
+- **قبل (الباك أب):** `R 'ls -l /etc/cron.d/engaz-restore-drill /opt/engaz-staging/drill-push.curlrc 2>/dev/null || echo absent'` (المتوقع `absent`)، و`bash infra/server/deploy/backup.sh cron-d /etc/cron.d`، و`bash infra/server/deploy/hosts.sh snapshot t12s4`.
 - **التنفيذ:**
   ```bash
   . .superpowers/kuma.env
-  printf 'url = "http://127.0.0.1:3410/api/push/%s?status=up&msg=drill-ok"\n' "$KUMA_DRILL_TOKEN" | $R 'set -e; umask 077; IFS= read -r line; printf "%s\n" "$line" > /opt/engaz-staging/drill-push.curlrc'
-  $R 'sed "s#@USER@#$(id -un)#" > /etc/cron.d/engaz-restore-drill && chmod 644 /etc/cron.d/engaz-restore-drill' < infra/server/cron/engaz-restore-drill
-  $R "cd /opt/engaz-staging/repo && bash infra/server/postgres/restore-drill.sh engaz-staging 1"
-  $R 'curl -fsS -m 10 -K /opt/engaz-staging/drill-push.curlrc > /dev/null && echo "drill heartbeat sent"'
+  printf 'url = "http://127.0.0.1:3410/api/push/%s?status=up&msg=drill-ok"\n' "$KUMA_DRILL_TOKEN" | R 'set -e; umask 077; IFS= read -r line; printf "%s\n" "$line" > /opt/engaz-staging/drill-push.curlrc'
+  R 'sed "s#@USER@#$(id -un)#" > /etc/cron.d/engaz-restore-drill && chmod 644 /etc/cron.d/engaz-restore-drill' < infra/server/cron/engaz-restore-drill
+  R "cd /opt/engaz-staging/repo && bash infra/server/postgres/restore-drill.sh engaz-staging 1"
+  R 'curl -fsS -m 10 -K /opt/engaz-staging/drill-push.curlrc > /dev/null && echo "drill heartbeat sent"'
   ```
-- **التحقق:** `$R "grep -c '@USER@' /etc/cron.d/engaz-restore-drill; grep -c 'drill-push.curlrc' /etc/cron.d/engaz-restore-drill; grep -c 'api/push' /etc/cron.d/engaz-restore-drill; stat -c '%a' /etc/cron.d/engaz-restore-drill /opt/engaz-staging/drill-push.curlrc"` بيطلّع `0` ثم `1` ثم `0` (مفيش توكن في الملف اللي كل الناس تقراه) ثم `644` و`600`؛ `PASS restore drill repo1` و`drill heartbeat sent`؛ "Restore drill" أخضر عند أحمد؛ و`bash infra/server/deploy/hosts.sh compare t12s4`. أول تشغيل أوتوماتيك: يوم 1 في الشهر الجاي الساعة 03:05 بتوقيت السيرفر؛ من بعد Task 13 بيجرّب repo2 كمان لوحده. بعدها اقفل الـ tunnel:
+- **التحقق:** `R "grep -c '@USER@' /etc/cron.d/engaz-restore-drill; grep -c 'drill-push.curlrc' /etc/cron.d/engaz-restore-drill; grep -c 'api/push' /etc/cron.d/engaz-restore-drill; stat -c '%a' /etc/cron.d/engaz-restore-drill /opt/engaz-staging/drill-push.curlrc"` بيطلّع `0` ثم `2` (اسم الملف في سطر الكومنت وفي سطر الـ job، من غير توكن) ثم `0` (مفيش توكن في الملف اللي كل الناس تقراه) ثم `644` و`600`؛ `PASS restore drill repo1` و`drill heartbeat sent`؛ "Restore drill" أخضر عند أحمد؛ و`bash infra/server/deploy/hosts.sh compare t12s4`. أول تشغيل أوتوماتيك: يوم 1 في الشهر الجاي الساعة 03:05 بتوقيت السيرفر؛ من بعد Task 13 بيجرّب repo2 كمان لوحده. بعدها اقفل الـ tunnel:
   ```bash
   bash infra/server/deploy/tunnel.sh close "$(cat .superpowers/kuma-tunnel.pid)" && rm -f .superpowers/kuma-tunnel.pid
   ```
-- **الرجوع:** `$R 'rm -f /etc/cron.d/engaz-restore-drill /opt/engaz-staging/drill-push.curlrc'`، واقفل الـ tunnel بنفس الأمر.
+- **الرجوع:** `R 'rm -f /etc/cron.d/engaz-restore-drill /opt/engaz-staging/drill-push.curlrc'`، واقفل الـ tunnel بنفس الأمر.
 
 ---
 
@@ -3159,7 +3339,7 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 قبل كل خطوة على السيرفر:
 ```bash
 set -a; . .superpowers/deploy.env; set +a
-R='bash infra/server/deploy/run.sh'
+R() { bash infra/server/deploy/run.sh "$@"; }
 S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
 ```
 
@@ -3210,14 +3390,14 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
     printf 'PGBACKREST_REPO2_S3_ENDPOINT=%s\nPGBACKREST_REPO2_S3_BUCKET=%s\nPGBACKREST_REPO2_S3_KEY=%s\nPGBACKREST_REPO2_S3_KEY_SECRET=%s\n' "$R2_ENDPOINT" "$R2_BUCKET" "$R2_KEY" "$R2_SECRET"
     printf 'PGBACKREST_REPO2_CIPHER_TYPE=aes-256-cbc\nPGBACKREST_REPO2_CIPHER_PASS=%s\nPGBACKREST_REPO2_BUNDLE=y\n' "$R2_CIPHER_PASS"
     printf 'PGBACKREST_REPO2_RETENTION_FULL_TYPE=time\nPGBACKREST_REPO2_RETENTION_FULL=365\nPGBACKREST_REPO2_RETENTION_ARCHIVE_TYPE=full\nPGBACKREST_REPO2_RETENTION_ARCHIVE=3\n'
-  } | $R 'umask 077; cat >> /opt/engaz-staging/server.env.pgbackrest'
-  $R "$S up -d --wait --force-recreate pg-db backup"
-  $R "$S exec -T backup engaz-backup-loop --now"
-  $R "cd /opt/engaz-staging/repo && bash infra/server/postgres/restore-drill.sh engaz-staging 2"
+  } | R 'umask 077; cat >> /opt/engaz-staging/server.env.pgbackrest'
+  R "$S up -d --wait --force-recreate pg-db backup"
+  R "$S exec -T backup engaz-backup-loop --now"
+  R "cd /opt/engaz-staging/repo && bash infra/server/postgres/restore-drill.sh engaz-staging 2"
   ```
   (أسرار R2 وكلمة سر التشفير بتعدّي على stdin بتاع SSH بس: `printf` جوه الـ shell، و`cat` على السيرفر بيقرا من stdin؛ مفيش ولا قيمة على سطر أمر.)
-- **التحقق:** سطور `backup repo1 type=diff` (أو `type=full` يوم جمعة) و`backup repo2 type=diff` (أو `type=full`؛ الـ loop بيكتب نوعه هو، وpgBackRest بيحوّل أول backup على repo2 لـ full لوحده) و`backup done`؛ `PASS restore drill repo2`؛ `$R "$S exec -T backup pgbackrest --stanza=engaz info"` بيطلّع `status: ok`، وrepo1 وrepo2 الاتنين فيهم backups، وفيه `full backup:` تحته سطر `repo2:` (أول full على repo2)؛ `$R "stat -c '%a' /opt/engaz-staging/server.env.pgbackrest"` بيطلّع `600`؛ `curl -fsS https://fin.ahmedhelal.dev/api/ready` و`curl -fsS -o /dev/null -w '%{http_code}\n' https://fin.ahmedhelal.dev/powersync/probes/liveness` (`{"ok":true}` و`200`؛ لو لأ: `$R "$S restart api powersync"`)؛ و`bash infra/server/deploy/hosts.sh compare t13s2`. أحمد بيشوف ملفات متشفّرة في الـ bucket.
-- **الرجوع:** `$R "tar xzf '<pgbackrest-env backup>' -C /"` ثم `$R "$S up -d --wait --force-recreate pg-db backup"`.
+- **التحقق:** سطور `backup repo1 type=diff` (أو `type=full` يوم جمعة) و`backup repo2 type=diff` (أو `type=full`؛ الـ loop بيكتب نوعه هو، وpgBackRest بيحوّل أول backup على repo2 لـ full لوحده) و`backup done`؛ `PASS restore drill repo2`؛ `R "$S exec -T backup pgbackrest --stanza=engaz info"` بيطلّع `status: ok`، وrepo1 وrepo2 الاتنين فيهم backups، وفيه `full backup:` تحته سطر `repo2:` (أول full على repo2)؛ `R "stat -c '%a' /opt/engaz-staging/server.env.pgbackrest"` بيطلّع `600`؛ `curl -fsS https://fin.ahmedhelal.dev/api/ready` و`curl -fsS -o /dev/null -w '%{http_code}\n' https://fin.ahmedhelal.dev/powersync/probes/liveness` (`{"ok":true}` و`200`؛ لو لأ: `R "$S restart api powersync"`)؛ و`bash infra/server/deploy/hosts.sh compare t13s2`. أحمد بيشوف ملفات متشفّرة في الـ bucket.
+- **الرجوع:** `R "tar xzf '<pgbackrest-env backup>' -C /"` ثم `R "$S up -d --wait --force-recreate pg-db backup"`.
 
 ---
 
@@ -3571,7 +3751,7 @@ git push
 قبل كل خطوة على السيرفر:
 ```bash
 set -a; . .superpowers/deploy.env; set +a
-R='bash infra/server/deploy/run.sh'
+R() { bash infra/server/deploy/run.sh "$@"; }
 S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
 ```
 
@@ -3579,13 +3759,13 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 > **قف هنا واسأل أحمد قبل ما تنفّذ.** أحمد بيكتب اسم الشركة وصاحبها و`tools/admin/demo-plan.local.json` (من `tools/admin/demo-plan.example.json`، بإيميلات الناس الحقيقية)، وبيشغّل الأمرين بنفسه، فالباسوردات بتظهر قدامه هو بس (الـ agent مابيشوفهاش).
 
-- **قبل (الباك أب):** `$R "$S exec -T backup engaz-backup-loop --now"` (باك أب قبل البيانات الجديدة) و`$R "$S psql 'select count(*) from companies'"`.
+- **قبل (الباك أب):** `R "$S exec -T backup engaz-backup-loop --now"` (باك أب قبل البيانات الجديدة) و`R "$S psql 'select count(*) from companies'"`.
 - **التنفيذ (أحمد في التيرمينال بتاعه):**
   ```bash
   set -a; . .superpowers/deploy.env; set +a
-  R='bash infra/server/deploy/run.sh'
+  R() { bash infra/server/deploy/run.sh "$@"; }
   S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
-  $R "$S run --rm -T -e ENGAZ_COMPANY_NAME='<اسم الشركة>' -e ENGAZ_OWNER_EMAIL='<إيميل صاحبها>' -e ENGAZ_OWNER_NAME='<اسمه>' api node dist/bootstrap-company.mjs"
+  R "$S run --rm -T -e ENGAZ_COMPANY_NAME='<اسم الشركة>' -e ENGAZ_OWNER_EMAIL='<إيميل صاحبها>' -e ENGAZ_OWNER_NAME='<اسمه>' api node dist/bootstrap-company.mjs"
   read -rs ENGAZ_ADMIN_PASSWORD && export ENGAZ_ADMIN_PASSWORD
   ENGAZ_API_URL="$ENGAZ_PUBLIC_URL" ENGAZ_ADMIN_EMAIL='<إيميل صاحبها>' pnpm --filter @engaz/admin exec tsx src/cli.ts apply "$PWD/tools/admin/demo-plan.local.json"
   unset ENGAZ_ADMIN_PASSWORD
@@ -3604,16 +3784,16 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 > **قف هنا واسأل أحمد قبل ما تنفّذ.** بعد ما أحمد يأكد إن الديمو شغال بس: صور API بتاعة M0 بتتشال (حوالي 1.3GB لكل واحدة)، والـ `.env` القديم بيتنقل لفولدر الباك أب. بعدها الرجوع لـ M0 محتاج بناء من `*-staging-app.tgz`.
 
-- **قبل (الباك أب):** `$R "docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep -E '^engaz-staging-api' || true"` (سجّله)؛ و`bash infra/server/deploy/hosts.sh snapshot t17s3`. `*-staging-app.tgz` و`*-volumes-m0/` من Tasks 8 و9 بيفضلوا 30 يوم (السطر في `SERVER.md`، والتنضيف الشهري في الـ Runbook).
+- **قبل (الباك أب):** `R "docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep -E '^engaz-staging-api' || true"` (سجّله)؛ و`bash infra/server/deploy/hosts.sh snapshot t17s3`. `*-staging-app.tgz` و`*-volumes-m0/` من Tasks 8 و9 بيفضلوا 30 يوم (السطر في `SERVER.md`، والتنضيف الشهري في الـ Runbook).
 - **التنفيذ:**
   ```bash
-  $R "docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '^engaz-staging-api:' | xargs -r docker image rm"
+  R "docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '^engaz-staging-api:' | xargs -r docker image rm"
   OLD_ENV="$ENGAZ_REMOTE_BACKUP_DIR/engaz/$(date -u +%Y%m%dT%H%M%SZ)-m0-staging.env"
-  $R "mv /opt/engaz-staging/repo/infra/staging/.env '${OLD_ENV:?}' && chmod 600 '${OLD_ENV:?}' && rmdir /opt/engaz-staging/repo/infra/staging"
+  R "mv /opt/engaz-staging/repo/infra/staging/.env '${OLD_ENV:?}' && chmod 600 '${OLD_ENV:?}' && rmdir /opt/engaz-staging/repo/infra/staging"
   ```
   (سجّل `OLD_ENV` في التقرير.)
-- **التحقق:** `$R "docker image ls --format '{{.Repository}}' | grep -c '^engaz-staging-api' || true"` بيطلّع `0`؛ `curl -fsS https://fin.ahmedhelal.dev/api/ready` بيطلّع `{"ok":true}`؛ و`bash infra/server/deploy/hosts.sh compare t17s3`.
-- **الرجوع:** `OLD_ENV='<من التقرير>'; $R "mkdir -p /opt/engaz-staging/repo/infra/staging && mv '${OLD_ENV:?}' /opt/engaz-staging/repo/infra/staging/.env"`؛ والصور بتتبني تاني من `*-staging-app.tgz` لو احتجناها (مش متوقع).
+- **التحقق:** `R "docker image ls --format '{{.Repository}}' | grep -c '^engaz-staging-api' || true"` بيطلّع `0`؛ `curl -fsS https://fin.ahmedhelal.dev/api/ready` بيطلّع `{"ok":true}`؛ و`bash infra/server/deploy/hosts.sh compare t17s3`.
+- **الرجوع:** `OLD_ENV='<من التقرير>'; R "mkdir -p /opt/engaz-staging/repo/infra/staging && mv '${OLD_ENV:?}' /opt/engaz-staging/repo/infra/staging/.env"`؛ والصور بتتبني تاني من `*-staging-app.tgz` لو احتجناها (مش متوقع).
 
 - [ ] **Step 4: فحوصات التسليم والدمج**
 
@@ -3627,7 +3807,7 @@ git grep -hoE '([0-9]{1,3}\.){3}[0-9]{1,3}' -- docs .github infra e2e tools apps
 REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 gh run list --repo "$REPO" --workflow ci.yml --branch m1c2-deploy-packaging --limit 1 --json conclusion --jq '.[0].conclusion'
 ```
-Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و866 اختبار (domain 117، i18n 87، ui 15، db 23، sync 12، api 283، data 119، desktop 53، app 125، admin 4، ops 28)؛ فحص الكلمات فاضي، والـ IPs `0.0.0.0` و`10.0.2.2` و`127.0.0.1` بس؛ وآخر CI `success`. بعدين superpowers:finishing-a-development-branch، والدمج في `master` قرار أحمد (زي M0 وM1a وM1b).
+Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و869 اختبار (domain 117، i18n 87، ui 15، db 23، sync 12، api 283، data 119، desktop 53، app 125، admin 4، ops 31)؛ فحص الكلمات فاضي، والـ IPs `0.0.0.0` و`10.0.2.2` و`127.0.0.1` بس؛ وآخر CI `success`. بعدين superpowers:finishing-a-development-branch، والدمج في `master` قرار أحمد (زي M0 وM1a وM1b).
 
 ---
 
@@ -3635,7 +3815,7 @@ Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و866 �
 
 شرط M1c: "الـ CI أخضر، والـ staging شغال بباك أب وعليه M1a [وM1b]، وملف تسطيب Electron وEAS Build جاهزين"، وهدف أحمد بعد M1c: ديمو على السيرفر (ويب + ملف تسطيب ديسكتوب + Android + iPhone عن طريق TestFlight).
 
-1. **الاختبارات والـ CI:** `pnpm test` أخضر بـ 866 اختبار، والـ lint والـ typecheck نضاف، وآخر CI على الفرع وعلى `master` بعد الدمج `success`.
+1. **الاختبارات والـ CI:** `pnpm test` أخضر بـ 869 اختبار، والـ lint والـ typecheck نضاف، وآخر CI على الفرع وعلى `master` بعد الدمج `success`.
 2. **staging عليه M1a وM1b وM1c:** الأدوار الستة لشركة الفحص بتدخل وتشوف رئيسيتها بالعربي والإنجليزي على `https://fin.ahmedhelal.dev` (Task 11)؛ `engaz_api` و`engaz_powersync` شغالين ومابيملكوش ولا جدول، و`engaz_api` تحت RLS، و`engaz_powersync` بيقرا جداول الـ publication بس؛ المفتاح الرئيسي وسر الـ JWT اتغيّروا ومفتاح M0 اتشال بالخطوة المتفحّصة (C17)؛ الـ API بيشوف عنوان الزائر الحقيقي.
 3. **الباك أب:** pgBackRest يومي + WAL على repo1 (وrepo2 على R2 لو أحمد ماأجّلش، C8، وكلمة سر تشفيره في مدير الباسوردات بتاع أحمد، D1)؛ دليل تجربة الاسترجاع بتاع M1c هو `PASS restore drill repo1` في Task 11 Step 3، من باك أب فيه شركة الفحص (و`PASS restore drill repo2` في Task 13)؛ التجربة الشهرية في cron (repo1، وrepo2 من ساعة ما يتعرّف)؛ نبضة الباك أب والتجربة في Uptime Kuma؛ وتنبيهات الإيميل شغالة (رسالة الـ Test وصلت إيميل أحمد الأساسي)، أو، لو مزود الاستضافة لسه مافتحش SMTP، الطلب اتبعت والتنبيهات مستنياه (D4).
 4. **المواقع التانية:** `N/N other sites unchanged` بعد كل تغيير على السيرفر، قصاد snapshot الخطوة نفسها، وكل تعديل nginx عدّى `nginx -t` قبل الـ reload.
@@ -3686,33 +3866,44 @@ Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و866 �
 `infra/server/RUNBOOK.md` (M1c-1) فيه `make-env.sh upgrade` من غير ما قيمة تضيع، وتغيير المفتاح الرئيسي وشيل القديم بـ `master-key.sh`. الأربع إجراءات دي بتكمّله على staging، وكل واحد نقطة توقف للمالك بنفس الشكل. قبل أي واحد:
 ```bash
 set -a; . .superpowers/deploy.env; set +a
-R='bash infra/server/deploy/run.sh'
+R() { bash infra/server/deploy/run.sh "$@"; }
 S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh"
 ```
 
 **1. الإصدار الجاي على staging.**
 - **قبل (الباك أب):**
   ```bash
-  PREV=$($R "grep '^ENGAZ_RELEASE=' /opt/engaz-staging/server.env | cut -d= -f2")
+  PREV=$(R "grep '^ENGAZ_RELEASE=' /opt/engaz-staging/server.env | cut -d= -f2")
+  echo "PREV=${PREV:?}"
   bash infra/server/deploy/backup.sh server-env /opt/engaz-staging/server.env
-  $R "$S exec -T backup engaz-backup-loop --now"
+  R "$S exec -T backup engaz-backup-loop --now"
   bash infra/server/deploy/hosts.sh snapshot "rel-$(git rev-parse --short=12 HEAD)"
   ```
   (سجّل `PREV` ومسار الباك أب؛ الـ backup قبل الـ migrations.)
-- **التنفيذ:**
+- **التنفيذ (أ: الـ dry run، قراية بس):**
+  ```bash
+  bash infra/server/deploy/push-code.sh --dry-run
+  ```
+  اقرا سطور `*deleting` وسجّلها في التقرير قبل الأمر اللي بعده (زي Task 9 Step 1): لو فيه `.env` أو أي حاجة مش متوقعة، وقف واسأل ومتشغّلش الرفع.
+- **التنفيذ (ب: الرفع والباقي، بعد قراية الـ dry run):**
   ```bash
   REL=$(git rev-parse --short=12 HEAD)
-  bash infra/server/deploy/push-code.sh --dry-run
   bash infra/server/deploy/push-code.sh
-  printf '%s\n' "$REL" | $R 'set -e; umask 077; IFS= read -r rel; f=/opt/engaz-staging/server.env; grep -v "^ENGAZ_RELEASE=" "$f" > "$f.new" || true; printf "ENGAZ_RELEASE=%s\n" "$rel" >> "$f.new"; mv "$f.new" "$f"'
-  $R "$S build"
-  $R "$S run --rm -T migrate"
-  $R "$S roles"
-  $R "$S up -d --wait api powersync"
+  printf '%s\n' "${REL:?}" | R 'set -e; umask 077; IFS= read -r rel; [ -n "$rel" ] || { echo "empty release: nothing changed" >&2; exit 2; }; f=/opt/engaz-staging/server.env; grep -v "^ENGAZ_RELEASE=" "$f" > "$f.new" || true; printf "ENGAZ_RELEASE=%s\n" "$rel" >> "$f.new"; mv "$f.new" "$f"'
+  R "$S build"
+  R "$S run --rm -T migrate"
+  R "$S roles"
+  R "$S up -d --wait api powersync"
   ```
-  لو الإصدار غيّر `infra/server/postgres/`: كمان `$R "$S up -d --wait pg-db backup"` (ثواني من غير داتابيز). لو التطبيق اتغيّر: نشر الويب (Task 11 Step 1 من غير `--first-publish`). ومع كل إصدار: نطاقات Cloudflare من جديد (Task 10 Step 1 بقايمة جديدة).
+  لو الإصدار غيّر `infra/server/postgres/`: كمان `R "$S up -d --wait pg-db backup"` (ثواني من غير داتابيز). لو التطبيق اتغيّر: نشر الويب (Task 11 Step 1 من غير `--first-publish`). ومع كل إصدار: نطاقات Cloudflare من جديد (Task 10 Step 1 بقايمة جديدة).
 - **التحقق:** `/api/health` و`/api/ready` و`/powersync/probes/liveness`؛ صفوف الأدوار والصلاحيات زي Task 9 Step 4؛ عدد الـ migrations = الـ journal؛ و`hosts.sh compare "rel-$REL"`.
-- **الرجوع:** `printf '%s\n' "$PREV" | $R '<نفس أمر ENGAZ_RELEASE اللي فوق>'` ثم `$R "$S up -d --wait api powersync"` (صورة `engaz-api:<PREV>` لسه على السيرفر). لو migration اتشغّلت والكود القديم مايشتغلش عليها: وقف واسأل (الرجوع بالـ backup اللي اتاخد قبل، بـ pgBackRest، قرار لوحده).
+- **الرجوع:** (`PREV` من التقرير؛ shell جديد مابيعرفوش، و`${PREV:?}` بيوقف الأمر لو فاضي: `ENGAZ_RELEASE=` فاضي كان هيخلّي Compose يبني `engaz-api:local` من الكود الجديد اللي لسه مرفوع، يعني "الرجوع" يشغّل الجديد):
+  ```bash
+  PREV='<PREV من التقرير>'
+  printf '%s\n' "${PREV:?}" | R 'set -e; umask 077; IFS= read -r rel; [ -n "$rel" ] || { echo "empty release: nothing changed" >&2; exit 2; }; f=/opt/engaz-staging/server.env; grep -v "^ENGAZ_RELEASE=" "$f" > "$f.new" || true; printf "ENGAZ_RELEASE=%s\n" "$rel" >> "$f.new"; mv "$f.new" "$f"'
+  R "$S up -d --wait api powersync"
+  ```
+  (صورة `engaz-api:<PREV>` لسه على السيرفر.) لو migration اتشغّلت والكود القديم مايشتغلش عليها: وقف واسأل (الرجوع بالـ backup اللي اتاخد قبل، بـ pgBackRest، قرار لوحده).
 
 **2. إشعار الإيميل لما مزود الاستضافة يفتح SMTP (قرار D4).**
 - **قبل (الباك أب):** فحص Task 8 Step 2 لبورتات SMTP تاني (قراية بس): لازم `open` لواحد منهم.
@@ -3723,10 +3914,10 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 **3. تنضيف فولدر الباك أب كل شهر (الاحتفاظ 30 يوم).**
 - **قبل (الباك أب):** القايمة بس، وأحمد بيوافق عليها:
   ```bash
-  $R "find '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz' -mindepth 1 -maxdepth 1 -mtime +30 ! -name pgbackrest -printf '%TY-%Tm-%Td %f\n' | sort"
+  R "find '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz' -mindepth 1 -maxdepth 1 -mtime +30 ! -name pgbackrest -printf '%TY-%Tm-%Td %f\n' | sort"
   ```
-- **التنفيذ:** `$R "find '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz' -mindepth 1 -maxdepth 1 -mtime +30 ! -name pgbackrest -exec rm -rf {} +"`
-- **التحقق:** نفس أمر القايمة مابيطلّعش حاجة؛ و`$R "$S exec -T backup pgbackrest --stanza=engaz info"` لسه `status: ok` (repo1 مابيتلمسش: pgBackRest بيمسح القديم بتاعه بالـ retention).
+- **التنفيذ:** `R "find '${ENGAZ_REMOTE_BACKUP_DIR:?}/engaz' -mindepth 1 -maxdepth 1 -mtime +30 ! -name pgbackrest -exec rm -rf {} +"`
+- **التحقق:** نفس أمر القايمة مابيطلّعش حاجة؛ و`R "$S exec -T backup pgbackrest --stanza=engaz info"` لسه `status: ok` (repo1 مابيتلمسش: pgBackRest بيمسح القديم بتاعه بالـ retention).
 - **الرجوع:** مفيش (عشان كده أحمد بيوافق على القايمة الأول).
 
 **4. نطاقات Cloudflare.** Task 10 Step 1 بالظبط (قايمة جديدة وقت التشغيل، و`nginx-apply.sh` بالباك أب والـ snapshot والرجوع الأوتوماتيك)، مع كل إصدار أو لما Cloudflare تعلن تغيير.
@@ -3754,6 +3945,6 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 **3. اتساق الأسماء:** `ENGAZ_SERVER`/`ENGAZ_SSH_KEY`/`ENGAZ_REMOTE_*`/`ENGAZ_PUBLIC_URL` نفس الأسامي في `lib.sh` و`deploy.env` و`fake-server.ts`. `need_site_dir` بيستخدمه `nginx-apply.sh` (`ENGAZ_REMOTE_CONF_DIR`) و`publish.sh` (`ENGAZ_REMOTE_WEB_ROOT`)، وTask 8 Step 1 بيشغّله على `deploy.env` قبل أي اتصال. علامة `# ENGAZ web root` هي أول سطر في `web.htaccess` (Tasks 2 و3) و`MARK` في `publish.sh`. `stack.sh` بياخد `ENGAZ_ENV_FILE` و`ENGAZ_PROJECT` (الافتراضي `engaz-staging` = اسم المشروع في `docker-compose.yaml` بتاع M1c-1)، و`psql`/`roles`/`config` هما اللي Tasks 9 و11 و17 والـ Runbook بيستخدموهم. `make-env.sh upgrade ... --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` هما أسامي M1c-1 Task 14. `ENGAZ_BACKUP_PUSH_URL` هو اللي `backup-loop.sh` بيقراه، و`PGBACKREST_REPO2_*` هو اللي `repos()` فيه وسطر الـ cron بيدوّروا عليه و`restore-drill.sh` بيمرّره. `drill-push.curlrc` هو اللي سطر الـ cron وTask 12 Step 4 بيستخدموه. `builderConfig().extraResources` (`web`، `endpoints.json`) هما اللي `main.ts` بيقراهم من `process.resourcesPath`، و`extraMetadata.productName` (`ENGAZ`) هو اللي `installed.mjs` بيتأكد منه في `app.getPath('userData')`، و`publish` (`/desktop/`) هو اللي `publish.sh desktop` بينشر فيه و`NsisUpdater` بيقراه من `app-update.yml`. `desktop.updateReady`/`updateRestart`/`updateLater` في القاموسين و`updates.ts`. `RELEASE_ID` (`com.engaz.erp`) هو `appId` في `release-home.yaml` و`RELEASE_ID` في `release.sh` و`appId` في `builderConfig`. `MAESTRO_PASSWORD` بين `release.sh` و`release-home.yaml`. إيميلات `staging-check-plan.json` هي إيميلات `ROLES`، وملفات `e2e/out/staging-*.local.json` هي اللي `remote-roles.mjs` و`release.sh` وTasks 14 و16 بيقروها، و`companyId` منها هو `CID` في تنضيف Task 11.
 
-**4. أعداد الاختبارات:** البداية أعداد M1c-1 (831: domain 117، i18n 87، ui 15، db 23، sync 12، api 283، data 119، desktop 43، app 121، admin 4، ops 7). ops 7 → 16 (Task 1) → 25 (Task 2) → 28 (Task 3). desktop 43 → 48 (Task 4) → 53 (Task 5). app 121 → 125 (Task 6). الباقي زي M1c-1. الإجمالي 831 → 866.
+**4. أعداد الاختبارات:** البداية أعداد M1c-1 (831: domain 117، i18n 87، ui 15، db 23، sync 12، api 283، data 119، desktop 43، app 121، admin 4، ops 7). ops 7 → 17 (Task 1) → 28 (Task 2) → 31 (Task 3). desktop 43 → 48 (Task 4) → 53 (Task 5). app 121 → 125 (Task 6). الباقي زي M1c-1. الإجمالي 831 → 869.
 
 **5. حجم الخطة:** 17 task: 7 في الريبو من غير أي وصول برا (ما عدا تشغيل workflow واحد في آخر Task 4 كنقطة توقف)، و10 فيهم نقط التوقف. أدوات النشر اتقسمت على Task 1 (SSH وباك أب ومواقع وnginx) وTask 2 (كود وويب وملفات وtunnel وvolumes وcron) عشان كل implementer وreviewer ياخد حتة معقولة. أوامر السيرفر كلها بتعدّي على سكريبتات مختبَرة في Tasks 1 و2، فالرجوع وفحص المواقع التانية وفولدرات الدومين مش معتمدين على ذاكرة اللي بينفّذ.
