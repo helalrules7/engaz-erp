@@ -153,9 +153,10 @@ export function adminUserRoutes(app: FastifyInstance, deps: { db: Db; cfg: ApiCo
       const disabledAt = body.disabled === undefined ? target.disabledAt : body.disabled ? (target.disabledAt ?? new Date()) : null;
       await tx.update(users).set({ role, syncScope: syncScopeFor(role), approvalLimit, disabledAt }).where(eq(users.id, id));
       if (disabling) {
-        // Review R1: an admin action, not theft. A later refresh with one of these tokens that was never rotated gets a
-        // quiet invalid_refresh (no reuse alarm, the device signs in again with its password); a rotated one that comes
-        // back is still theft (A3) and raises the alarm (sessions.ts refresh).
+        // Review R1: an admin action, not theft. While the user stays disabled, a refresh with any of these tokens answers
+        // user_disabled. Once the owner enables them again, a token that was never rotated gets a quiet invalid_refresh (no
+        // reuse alarm; the device signs in again with its password and goes on as the same device), while a rotated one
+        // that comes back is still theft (A3) and raises the alarm (sessions.ts refresh).
         await tx
           .update(refreshSessions)
           .set({ revokedAt: new Date(), revokedReason: 'admin_disable' })

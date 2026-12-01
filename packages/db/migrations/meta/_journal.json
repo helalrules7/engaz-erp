@@ -78,6 +78,13 @@
       "when": 1796088682705,
       "tag": "0010_role_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796092712424,
+      "tag": "0011_refresh_prune",
+      "breakpoints": true
     }
   ]
 }
