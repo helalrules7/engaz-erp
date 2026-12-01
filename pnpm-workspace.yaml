@@ -2,6 +2,8 @@ packages:
   - "apps/*"
   - "packages/*"
   - "tools/*"
+# pnpm 12 reads its settings here. The old .npmrc line (node-linker=hoisted) was ignored, so the repo always ran isolated.
+nodeLinker: isolated
 allowBuilds:
   argon2: true
   better-sqlite3: true
