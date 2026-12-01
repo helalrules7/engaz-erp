@@ -115,13 +115,20 @@ grep -E 'device\(s\) still need master key' "$OUT/master-key-busy.log"
 compose --profile tools run --rm -T migrate node dist/master-keys.mjs devices-on 0000000000000000 | grep -Fx 'no device needs master key 0000000000000000'
 compose --profile tools run --rm -T migrate node dist/master-keys.mjs end-sessions 0000000000000000 | grep -F 'ended the sessions of 0 web or desktop device(s)'
 
-# 4. The web and desktop checks against this stack: a web build that talks to it, served on :8081 (CORS allows it).
+# 4. The web and desktop checks against this stack: a web build that talks to it, served on :8081 (CORS allows it). The build
+# goes to its own folder, so the app's dist/ (a developer's own export) is never written over.
 EXPO_PUBLIC_API_URL="http://localhost:$ENGAZ_API_PORT" EXPO_PUBLIC_POWERSYNC_URL="http://localhost:$ENGAZ_POWERSYNC_PORT" \
-  pnpm --filter @engaz/app export:web >"$OUT/export-web.log" 2>&1 || { tail -n 40 "$OUT/export-web.log"; exit 1; }
-pnpm --filter @engaz/desktop build >"$OUT/desktop-build.log" 2>&1
-node e2e/serve-web.mjs apps/app/dist 8081 >"$OUT/serve-web.log" 2>&1 &
+  pnpm --filter @engaz/app export:web --output-dir "$OUT/web" >"$OUT/export-web.log" 2>&1 || { tail -n 40 "$OUT/export-web.log"; exit 1; }
+pnpm --filter @engaz/desktop build >"$OUT/desktop-build.log" 2>&1 || { tail -n 40 "$OUT/desktop-build.log"; exit 1; }
+node e2e/serve-web.mjs "$OUT/web" 8081 >"$OUT/serve-web.log" 2>&1 &
 WEB_PID=$!
-export E2E_WEB_URL=http://localhost:8081 E2E_API_URL="http://localhost:$ENGAZ_API_PORT" E2E_COMPOSE_PROJECT="$PROJECT" E2E_OUT="$OUT/e2e"
+web_up() { [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:8081/)" = 200 ]; }
+for _ in $(seq 1 30); do
+  if web_up; then break; fi
+  sleep 1
+done
+web_up || { cat "$OUT/serve-web.log"; echo 'FAIL smoke: the web build was not served on 127.0.0.1:8081'; exit 1; }
+export E2E_WEB_URL=http://localhost:8081 E2E_API_URL="http://localhost:$ENGAZ_API_PORT" E2E_COMPOSE_PROJECT="$PROJECT" E2E_OUT="$OUT/e2e" ENGAZ_WEB_DIR="$OUT/web"
 export ENGAZ_CONNECT_ORIGINS="http://localhost:$ENGAZ_API_PORT http://localhost:$ENGAZ_POWERSYNC_PORT ws://localhost:$ENGAZ_POWERSYNC_PORT"
 node e2e/web/six-roles.mjs
 node e2e/web/c1-paused-sync.mjs

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { check } from '../lib/check.mjs';
 import { OUT, password, PIN, WEB_URL } from '../lib/env.mjs';
+import { fillSecret } from '../lib/secret.mjs';
 import { apiJson, isLogin, readLogin, sql } from '../lib/stack.mjs';
 
 const USER = 'accountant@engaz.test';
@@ -23,7 +24,7 @@ try {
 
   await page.goto(WEB_URL);
   await page.getByLabel('الإيميل أو الموبايل', { exact: true }).fill(USER, { timeout: 180_000 });
-  await page.getByLabel('الباسورد', { exact: true }).fill(PASSWORD);
+  await fillSecret(page.getByLabel('الباسورد', { exact: true }), PASSWORD);
   const login = page.waitForResponse(isLogin);
   await page.getByRole('button', { name: 'دخول', exact: true }).click();
   const device = await readLogin(login);
@@ -59,8 +60,16 @@ try {
   check(dialogs.length === 2 && dialogs[0].startsWith('فيه شغل ماترفعش') && dialogs[1].startsWith('اتصدّر ملف فيه'), 'sign-out asked to export first, then for an explicit yes after the export');
   check(sql(`select count(*) from payment_vouchers where doc_number = '${number}'`) === '0', 'the wipe sent nothing: the voucher lives only in the exported file');
 
+  // The wipe is real: after a reload the app asks for the email and password (a fresh device), it does not open with the PIN.
+  await page.reload();
+  await page.getByLabel('الإيميل أو الموبايل', { exact: true }).waitFor({ timeout: 120_000 });
+  check(
+    (await page.getByLabel('الباسورد', { exact: true }).count()) === 1 && (await page.getByLabel('PIN', { exact: true }).count()) === 0 && (await page.getByRole('button', { name: 'فتح', exact: true }).count()) === 0,
+    'after the wipe and a reload the email and password screen shows, not the PIN unlock',
+  );
+
   const result = await apiJson('POST', '/api/sync/import-file', owner.accessToken, { file: readFileSync(saved, 'utf8') });
-  check(result.applied >= 1, `the owner imported the exported file: ${JSON.stringify(result)}`);
+  check(result.applied >= 1 && result.quarantined === 0, `the owner imported the exported file: ${JSON.stringify(result)}`);
   const row = sql(`select status || ' ' || (device_id = '${device.deviceId}') from payment_vouchers where doc_number = '${number}'`);
   check(row === 'posted true', `${number} reached the server as posted, from the accountant's device`);
   check(sql(`select count(*) from payment_vouchers where device_id = '${device.deviceId}'`) === '1', 'the double click posted one voucher, not two (T12-m6)');

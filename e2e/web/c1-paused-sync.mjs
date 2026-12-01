@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { check } from '../lib/check.mjs';
 import { OUT, password, PIN, WEB_URL } from '../lib/env.mjs';
-import { apiJson, docker, isLogin, readLogin, sql, SYNC_CONTAINER, waitHealthy } from '../lib/stack.mjs';
+import { fillSecret } from '../lib/secret.mjs';
+import { apiJson, docker, isLogin, readLogin, sql, syncContainer, waitHealthy } from '../lib/stack.mjs';
 
 const USER = 'accountant@engaz.test';
 const PASSWORD = password();
@@ -46,22 +47,31 @@ async function postVoucher(page, amount, previous) {
   throw new Error('FAIL: the voucher did not post');
 }
 
+// Console errors this run expects: the stopped sync service, the cut upload route and the refresh the server rejects.
+// Anything else, and any uncaught page error, fails the check.
+const EXPECTED_CONSOLE_ERRORS = [
+  { why: 'PowerSync cannot reach the stopped sync service', matches: (error) => /powersync/i.test(error.text) || /\/sync\/stream/.test(error.url) },
+  { why: 'the cut upload route', matches: (error) => error.text.includes('ERR_FAILED') && error.url.endsWith('/api/sync/upload') },
+  { why: 'the rejected refresh (401)', matches: (error) => error.text.includes('401') && error.url.endsWith('/api/auth/refresh') },
+];
+
 const browser = await chromium.launch({ headless: true });
-const errors = [];
+const pageErrors = [];
+const consoleErrors = [];
 let owner = null;
 let disabledUser = null;
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
   const page = await context.newPage();
-  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  page.on('pageerror', (error) => pageErrors.push(error.message.slice(0, 200)));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`console: ${message.text().slice(0, 160)}`);
+    if (message.type() === 'error') consoleErrors.push({ text: message.text().slice(0, 200), url: message.location().url ?? '' });
   });
 
   // 1. A new web device for the accountant, synced.
   await page.goto(WEB_URL);
   await page.getByLabel('الإيميل أو الموبايل', { exact: true }).fill(USER, { timeout: 180_000 });
-  await page.getByLabel('الباسورد', { exact: true }).fill(PASSWORD);
+  await fillSecret(page.getByLabel('الباسورد', { exact: true }), PASSWORD);
   const firstLogin = page.waitForResponse(isLogin);
   await page.getByRole('button', { name: 'دخول', exact: true }).click();
   const first = await readLogin(firstLogin);
@@ -80,11 +90,10 @@ try {
   await page.getByRole('button', { name: 'سندات الصرف', exact: true }).click();
   await page.getByRole('heading', { name: 'سندات الصرف', exact: true }).waitFor({ timeout: 30_000 });
   await page.getByRole('button', { name: boxName, exact: true }).waitFor({ timeout: 90_000 });
-  check(true, `cash box "${boxName}" synced to the device`);
 
   // 3. Out of reach: the sync service stops and the page's upload route is cut; a voucher posted now waits in the queue.
   await page.route('**/api/sync/upload', (route) => route.abort());
-  docker('stop', SYNC_CONTAINER);
+  docker('stop', syncContainer());
   await waitLamp(page, (label) => label !== '' && label !== SYNCED, 90_000);
   const firstVoucher = await postVoucher(page, '1234.50', null);
   check(/^PV-[A-Z0-9]+-\d{4}-\d{6}$/.test(firstVoucher), `voucher ${firstVoucher} posted on the device while it cannot reach the server`);
@@ -96,8 +105,8 @@ try {
   await apiJson('PATCH', `/api/admin/users/${first.userId}`, owner.accessToken, { disabled: false });
   disabledUser = null;
   check(sql(`select count(*) from refresh_sessions where device_id = '${first.deviceId}' and revoked_at is null`) === '0', 'disabled and enabled again: the device has no live refresh session');
-  docker('start', SYNC_CONTAINER);
-  await waitHealthy(SYNC_CONTAINER, 120_000);
+  docker('start', syncContainer());
+  await waitHealthy(syncContainer(), 120_000);
 
   // 5. Next start: the PIN opens local work, the refresh gets a quiet invalid_refresh, and sync pauses.
   await page.reload();
@@ -124,7 +133,7 @@ try {
   await page.getByRole('button', { name: 'سندات الصرف', exact: true }).first().click();
   await page.getByRole('heading', { name: 'سندات الصرف', exact: true }).waitFor({ timeout: 30_000 });
   const secondVoucher = await postVoucher(page, '250.00', firstVoucher);
-  check(secondVoucher !== firstVoucher, `local work goes on while paused: voucher ${secondVoucher} posted behind the banner`);
+  check(/^PV-[A-Z0-9]+-\d{4}-\d{6}$/.test(secondVoucher) && sql(`select count(*) from payment_vouchers where doc_number = '${secondVoucher}'`) === '0', `local work goes on while paused: voucher ${secondVoucher} posted behind the banner and is not on the server`);
   await page.waitForTimeout(4000);
   check((await lampLabel(page)) === PAUSED, 'the lamp stays paused while both vouchers wait');
 
@@ -158,12 +167,13 @@ try {
   await page.getByRole('button', { name: 'الرئيسية', exact: true }).first().waitFor({ timeout: 30_000 });
 
   // 9. Password login from the banner: the same device, the banner goes, the queue uploads, the lamp says synced.
+  check(sql(`select count(*) from payment_vouchers where doc_number in ('${firstVoucher}', '${secondVoucher}')`) === '0', 'both vouchers are still absent on the server until the password login (the upload route is still cut)');
   await page.unroute('**/api/sync/upload');
   await loginButton.click();
   await page.getByLabel('الباسورد', { exact: true }).waitFor({ timeout: 30_000 });
   check(await page.getByText(EXPIRED, { exact: true }).isVisible(), 'the password screen repeats why sync waits');
   await page.getByLabel('الإيميل أو الموبايل', { exact: true }).fill(USER);
-  await page.getByLabel('الباسورد', { exact: true }).fill(PASSWORD);
+  await fillSecret(page.getByLabel('الباسورد', { exact: true }), PASSWORD);
   const secondLogin = page.waitForResponse(isLogin);
   await page.getByRole('button', { name: 'دخول', exact: true }).click();
   const second = await readLogin(secondLogin);
@@ -187,9 +197,13 @@ try {
   check(sql(`select count(*) from devices where user_id = '${first.userId}' and created_at > (select created_at from devices where id = '${first.deviceId}')`) === '0', 'no device was registered for the accountant after this one');
   await page.screenshot({ path: join(SHOTS, 'c1-desktop-after-login.png') });
   await context.close();
+  const unexpected = consoleErrors.filter((error) => !EXPECTED_CONSOLE_ERRORS.some((expected) => expected.matches(error)));
+  const lines = [...new Set([...pageErrors.map((message) => `pageerror: ${message}`), ...unexpected.map((error) => `console: ${error.text} (${error.url})`)])];
+  check(lines.length === 0, `no page error and no unexpected console error${lines.length ? `:\n${lines.join('\n')}` : ''}`);
+  console.log(`INFO expected console errors seen: ${consoleErrors.length - unexpected.length}`);
 } finally {
   try {
-    docker('start', SYNC_CONTAINER);
+    docker('start', syncContainer());
   } catch {
     console.log('WARN could not start the sync container');
   }
@@ -198,4 +212,3 @@ try {
   if (owner) await apiJson('POST', '/api/auth/logout', null, { refreshToken: owner.refreshToken, deviceId: owner.device.id }).catch(() => undefined);
   await browser.close();
 }
-console.log(errors.length === 0 ? 'PASS no page errors' : `INFO console/page errors (${errors.length}, the stopped sync service and the cut route are expected):\n${[...new Set(errors)].join('\n')}`);

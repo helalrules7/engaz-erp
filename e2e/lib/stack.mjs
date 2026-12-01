@@ -1,15 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { API_URL, COMPOSE_PROJECT } from './env.mjs';
+import { API_URL, composeProject } from './env.mjs';
 
-export const PG_CONTAINER = `${COMPOSE_PROJECT}-pg-db-1`;
-export const SYNC_CONTAINER = `${COMPOSE_PROJECT}-powersync-1`;
+export const pgContainer = () => `${composeProject()}-pg-db-1`;
+export const syncContainer = () => `${composeProject()}-powersync-1`;
 
 /** Read-only SQL through the stack's own psql (PG_USER and PG_DB from the sourced .env; nothing is printed). */
 export function sql(query) {
   const user = process.env.PG_USER;
   const db = process.env.PG_DB;
   if (!user || !db) throw new Error('PG_USER and PG_DB are required (source the stack .env)');
-  return execFileSync('docker', ['exec', PG_CONTAINER, 'psql', '-U', user, '-d', db, '-tAc', query], { encoding: 'utf8' }).trim();
+  return execFileSync('docker', ['exec', pgContainer(), 'psql', '-U', user, '-d', db, '-tAc', query], { encoding: 'utf8' }).trim();
 }
 
 export function docker(...args) {

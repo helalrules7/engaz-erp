@@ -41,7 +41,14 @@ async function handle(request, response) {
 for (const host of ['127.0.0.1', '::1']) {
   http
     .createServer((request, response) => void handle(request, response))
-    .on('error', (error) => console.warn(`not listening on ${host}: ${error.message}`))
+    .on('error', (error) => {
+      // A busy port means another server would be tested instead of this export: stop. A missing IPv6 loopback is fine.
+      if (error.code === 'EADDRINUSE') {
+        console.error(`port ${port} is already in use on ${host}`);
+        process.exit(1);
+      }
+      console.warn(`not listening on ${host}: ${error.message}`);
+    })
     .listen(Number(port), host);
 }
 console.log(`serving ${base} on http://localhost:${port}`);

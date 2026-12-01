@@ -1,9 +1,10 @@
 // M1b delivery criterion 2 on the web, now in the repo (M1b final review, recommendation 1): every role signs in and
 // sees its home in Arabic (RTL), then in English (LTR), at desktop width, and the engineer also at phone width. Then two
 // files for the Android import check: a real export of a web device, and a file that is not a sync file.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { checkSyncFile } from '../lib/check.mjs';
 import { OUT, password, WEB_URL } from '../lib/env.mjs';
 import { checkRole, ROLES, signIn } from '../lib/roles.mjs';
 
@@ -28,7 +29,9 @@ try {
   await page.getByRole('button', { name: 'ملفات المزامنة', exact: true }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'تصدير ملف مزامنة', exact: true }).click();
-  await (await download).saveAs(join(OUT, 'import-ok.ezsync'));
+  const exportPath = join(OUT, 'import-ok.ezsync');
+  await (await download).saveAs(exportPath);
+  checkSyncFile(readFileSync(exportPath, 'utf8'), 'web export: import-ok.ezsync is a non-empty sync file with a valid v2 header');
   writeFileSync(join(OUT, 'import-bad.ezsync'), 'not a sync file\n');
   console.log('PASS web export: two files for the Android import check');
   await context.close();

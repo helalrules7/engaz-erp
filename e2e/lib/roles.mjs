@@ -1,4 +1,5 @@
 import { PIN } from './env.mjs';
+import { fillSecret } from './secret.mjs';
 
 export const ROLES = [
   { email: 'owner@engaz.test', role: 'owner', ar: 'نظرة عامة', en: 'Overview' },
@@ -12,7 +13,7 @@ export const ROLES = [
 /** Sign in, set the PIN, pass the owner's A10 screen if it shows, and wait for the role's home. Labels are exact (M1b review C2). */
 export async function signIn(page, { email, role }, password) {
   await page.getByLabel('الإيميل أو الموبايل', { exact: true }).fill(email, { timeout: 180_000 });
-  await page.getByLabel('الباسورد', { exact: true }).fill(password);
+  await fillSecret(page.getByLabel('الباسورد', { exact: true }), password);
   await page.getByRole('button', { name: 'دخول', exact: true }).click();
   await page.getByLabel('PIN', { exact: true }).fill(PIN);
   await page.getByRole('button', { name: 'حفظ الـ PIN', exact: true }).click();
