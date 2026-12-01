@@ -31,7 +31,7 @@
 - **ممنوع أي نافذة على شاشة أحمد:** Playwright headless (Chromium)، وElectron مستخبي (`ENGAZ_DESKTOP_HIDDEN=1`، والـ seams دي بتشتغل بس لو التطبيق مش متسطب، T20-m3)، وAndroid على الـ emulator الـ headless `engaz-test` بس، على بورت صريح فاضي (`ENGAZ_EMULATOR_PORT`، الافتراضي `5556`، يعني `emulator-5556`). فيه emulator لمشروع تاني ممكن يكون شغال على `emulator-5554`: ممنوع أي أمر عليه، وكل أمر `adb` لازم فيه `-s "$ENGAZ_ANDROID_SERIAL"`. ممنوع موبايل أحمد. ممنوع iOS simulator (بيفتح نافذة). ممنوع Wine على macOS (ممكن يفتح نوافذ): ملف التسطيب بيتبني على runner ويندوز في CI (M1c-2).
 - **CI على ريبو public:** الـ workflows بتشتغل على `push` و`workflow_dispatch` بس، من غير `pull_request` ولا `pull_request_target`، ومن غير أي secret، و`permissions: contents: read`. fork PRs مابتشغلش أي workflow (قرار C6).
 - **الأدوار في Postgres:** `engaz_app` دور group (NOLOGIN NOBYPASSRLS، مابيملكش حاجة). الـ API على السيرفر بيدخل بـ `engaz_api` (LOGIN، عضو في `engaz_app`، مابيملكش حاجة، NOBYPASSRLS). PowerSync بيدخل بـ `engaz_powersync` (LOGIN REPLICATION BYPASSRLS، وSELECT على جداول الـ publication بس: ولا `user_credentials` ولا `refresh_sessions`). الـ migrations والـ seed بس بصاحب الداتابيز. dev وTestcontainers بيفضلوا بالـ superuser.
-- **الـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، قرار D-T3، Task 19):** سر للـ API بس. في الـ compose بيروح لخدمتين بس، `api` و`migrate` (الدخول، وأدوات السيرفر اللي بتعمل hash)، وعمره ما بيتدّى لـ PowerSync ولا Postgres ولا الباك أب ولا أي خدمة تانية، ولا بيدخل `<env>.pgbackrest`. عمره ما بيتطبع: لا في log، ولا في رسالة خطأ، ولا في ناتج سكريبت، ولا على سطر أمر؛ والفحوصات بتشوفه بالاسم بس. `REPLICATION` بتاع `engaz_powersync` بيسمح بـ `BASE_BACKUP` (نسخة كاملة من الـ cluster)، فباسورد PowerSync حساس زي باسورد صاحب الداتابيز، والـ pepper هو اللي بيخلّي hashes الباسوردات في أي نسخة مابتتكسرش offline.
+- **الـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، قرار D-T3، Task 19):** سر للـ API بس. في الـ compose بيروح لخدمة واحدة بس، `api` (الدخول، و`bootstrap-company.mjs` و`set-password.mjs` بيشتغلوا فيها)، وعمره ما بيتدّى لـ `migrate` ولا PowerSync ولا Postgres ولا الباك أب ولا أي خدمة تانية، ولا بيدخل `<env>.pgbackrest`. عمره ما بيتطبع: لا في log، ولا في رسالة خطأ، ولا في ناتج سكريبت، ولا على سطر أمر؛ اسمه id من 16 hex (`make-env.sh pepper-id`، زي أسامي المفتاح الرئيسي)، والفحوصات بتشوفه بالاسم أو بالـ id بس. `make-env.sh` عمره ما بيعمل pepper جديد من غير قصد، وpepper غلط بيبان (`500 server_misconfigured` من غير قفل حساب). `REPLICATION` بتاع `engaz_powersync` بيسمح بـ `BASE_BACKUP` (نسخة كاملة من الـ cluster)، فباسورد PowerSync حساس زي باسورد صاحب الداتابيز، والـ pepper هو اللي بيخلّي كل hash اتعمل بيه (على السيرفر: كل الـ hashes) مابيتكسرش offline في أي نسخة.
 - **نصوص الواجهة:** كل نص ظاهر بيعدّي على `t()` من `@engaz/i18n`، والقاموس العربي (العامية المصرية) هو الأصل والإنجليزي بنفس المفاتيح. ده كمان لرسايل الـ dialog في Electron (Task 12، بالعربي وبعدين الإنجليزي). RTL بالـ logical properties، والألوان من `useTheme()` بس.
 - اختبارات الـ API والـ DB على Postgres حقيقي (Testcontainers). الـ vitest بتاع التطبيق للملفات الصافية بس (من غير react-native).
 - قرارات مش هنرجعلها: الـ offline كامل، Expo Universal واحد، PowerSync (قرار M0)، الشكل الهجين الكهرماني، العربي أساسي، السيرفر الحالي ورا nginx بتاع لوحة التحكم وCloudflare، والسيرفر مشترك مع مواقع تانية.
@@ -46,7 +46,7 @@
 | `packages/db/src/schema.ts`، `src/tenant.ts`، `migrations/0009..0010`، `sql/server-roles.sql`، `test/roles.test.ts`، `test/migrations.test.ts` | تثبيت `engaz_app`، وأدوار السيرفر، و`withAppRole` بينضّف الشركة، وقيد `approval_limit`، واختبارات T4 | 3 |
 | `apps/api/src/app.ts`، `config.ts`، `errors.ts`، `devices.ts`، `routes/admin-devices.ts`، `routes/device-health.ts` | CORS بقايمة، وأكواد خطأ عامة، و`__proto__`، وlogs من غير بيانات، و`/api/ready`، و`isSilent` | 4 |
 | `packages/db/migrations/0011`، `apps/api/src/maintenance.ts`، `src/server.ts`، `routes/admin-users.ts` (تعليق) | تنضيف `refresh_sessions` كل ساعة، من غير صفوف الجهاز الملغي ولا آخر توكن مع الجهاز | 5 |
-| `packages/db/src/schema.ts`، `migrations/0012`، `apps/api/src/config.ts`، `master-keys.ts`، `devices.ts`، `auth/sessions.ts`، `routes/auth.ts`، `routes/sync-import.ts`، `scripts/master-keys.ts`، `packages/data/src/api-client.ts`، `session.ts`، `apps/app/src/state/escrow.ts`، `src/db/key*.ts`، `AppProvider.tsx` | تغيير المفتاح الرئيسي: قايمة المفاتيح القديمة للاستيراد وللـ escrow، والـ refresh بيدي مفتاح الملف الحالي، وكل جهاز متسجّل عليه مفاتيحه، وإعادة تغليف نسخة الـ escrow، وفحص الأجهزة اللي لسه محتاجة مفتاح قديم | 6 |
+| `packages/db/src/schema.ts`، `migrations/0012..0013`، `apps/api/src/config.ts`، `master-keys.ts`، `devices.ts`، `auth/sessions.ts`، `routes/auth.ts`، `routes/sync-import.ts`، `scripts/master-keys.ts`، `packages/data/src/api-client.ts`، `session.ts`، `apps/app/src/state/escrow.ts`، `src/db/key*.ts`، `AppProvider.tsx` | تغيير المفتاح الرئيسي: قايمة المفاتيح القديمة للاستيراد وللـ escrow، والـ refresh بيدي مفتاح الملف الحالي، وكل جهاز متسجّل عليه المفاتيح اللي أثبت إنه خزّنها (التوكن اللي بيقدّمه في الـ refresh)، وإعادة تغليف نسخة الـ escrow، وفحص الأجهزة اللي لسه محتاجة مفتاح قديم | 6 |
 | `packages/domain/src/quarantine.ts`، `apps/api/src/ingest/*`، `routes/sync-import.ts` | ملف من جهاز السيرفر مابقاش يعرفه بيتحجز `device_unknown` | 7 |
 | `apps/api/scripts/bootstrap-company.ts`، `tools/admin/*` | أول شركة وصاحبها على سيرفر، ومستخدمين ومشروعات وخزائن الديمو من الـ admin API | 8 |
 | `packages/i18n/src/translate.ts`، `packages/ui/src/tokens.ts`، `color.ts`، `apps/app/src/state/sync-block.ts`، `stale/StaleGate.tsx`، `shell/SyncBlockBanner.tsx`، `theme/AppTheme.tsx`، `sync-files/errors.ts` وأماكن استعماله، `app/vouchers.tsx`، `packages/data/src/device.ts`، `vouchers.ts` | باقي ملاحظات M1b: `t()` مابيقعش، والتباين، والحجب حسب نوعه (والمستخدم المتوقف بيفضل معاه الدخول بالباسورد، D3)، والتنبيه مع الحجب، ونص الجهاز اللي ماتسجلش، وسبب فشل ملف المزامنة مابيضيعش (T13-m1)، وقاعدة الفترة المقفولة في مكان واحد (T15-m5) | 9 |
@@ -59,7 +59,7 @@
 | `e2e/*` (ويب وديسكتوب) | فحوصات التسليم في الريبو: الأدوار الستة، وC1، والخروج بشغل معلّق، والـ keychain اللي وقع على الديسكتوب | 16 |
 | `e2e/android/*`، `apps/app/app/vouchers.tsx` (testIDs) | Android على emulator صريح: الأدوار الستة، والاستيراد، وC1، والداتابيز القديمة | 17 |
 | `.github/workflows/ci.yml` | الـ CI | 18 |
-| `packages/db/src/schema.ts`، `migrations/0013`، `apps/api/src/auth/passwords.ts`، `config.ts`، `auth/sessions.ts`، `routes/admin-users.ts`، `scripts/{bootstrap-company,set-password,seed-dev}.ts`، `scripts/bundle.mjs`، `infra/server/{make-env.sh,.env.example,docker-compose.yaml,smoke.sh,RUNBOOK.md}`، `infra/dev/.env.example`، `tools/ops/test/{make-env,compose}.test.ts` | pepper للباسوردات (D-T3): عمود `pepper_id`، وhash بالـ `secret` بتاع argon2، وترقية الـ hashes القديمة في الدخول، و`set-password`، والسر للـ `api` و`migrate` بس | 19 |
+| `packages/db/src/schema.ts`، `migrations/0014`، `apps/api/src/auth/passwords.ts`، `config.ts`، `auth/sessions.ts`، `routes/auth.ts`، `routes/admin-users.ts`، `scripts/{bootstrap-company,set-password,seed-dev}.ts`، `scripts/bundle.mjs`، `infra/server/{make-env.sh,.env.example,docker-compose.yaml,smoke.sh,RUNBOOK.md}`، `infra/dev/.env.example`، `tools/ops/test/{make-env,compose}.test.ts` | pepper للباسوردات (D-T3): عمود `pepper_key_id` (id مشتق من الـ pepper، والـ trigger بيرفض hash من غير id)، وhash بالـ `secret` بتاع argon2، وpepper غلط بيرد `server_misconfigured` من غير قفل، وترقية الـ hashes القديمة في الدخول، و`set-password`، و`make-env.sh pepper-id` و`--new-pepper` (مفيش pepper جديد من غير قصد)، والسر للـ `api` بس | 19 |
 
 ## قرارات المالك (أكّدها أحمد في 2026-11-30)
 
@@ -82,7 +82,7 @@
 | C13 | keychain الـ iOS | **`WHEN_UNLOCKED_THIS_DEVICE_ONLY`**: المفتاح مابيخرجش في باك أب iCloud ولا لجهاز تاني | `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` لو احتجنا مزامنة في الخلفية والموبايل مقفول (مش موجودة) | 11 |
 | C14 | `android.allowBackup` | **`false`، كقفل تاني.** اللي فعلاً مخلّي الداتابيز برا باك أب السحابة وبرا النقل من موبايل لموبايل هي قواعد `dataExtractionRules`/`fullBackupContent` اللي plugin الـ `expo-secure-store` بيحطها (الافتراضي `configureAndroidBackup`: الـ shared prefs بس من غير SecureStore)، **فلازم تفضل** (مفيش `configureAndroidBackup: false`)، وإلا الداتابيز تدخل في النقل لموبايل تاني؛ `allowBackup: false` لوحده مابيمنعش النقل ده على API 31+ (مراجعة الخطة m17) | الاستبعاد الجزئي بقواعد backup بإيدينا بيتنسى مع كل ملف جديد | 11 |
 | C15 | تتبع الأخطاء (المخطط 11) | **يتأجل لـ M2** | محتاج قرار يا إما نستخدم الأداة الموجودة على السيرفر (التفاصيل في `SERVER.md`) يا إما واحدة جديدة، وSDK في التطبيق والسيرفر | — |
-| D-T3 | باسورد PowerSync بيفتح `BASE_BACKUP` (مراجعة Task 3، 2026-12-01) | **pepper للباسوردات: سر في الـ API بس (`PASSWORD_PEPPER_HEX`، الـ `secret` بتاع argon2)، فنسخة من الداتابيز أو من باك أب مابتتكسرش offline. أحمد عنده نسخة منه في مدير الباسوردات (بأمر بيشغّله هو، والـ agent عمره ما بيطبعه). لو ضاع: كل مستخدم محتاج باسورد جديد (`set-password`). الـ hashes القديمة بتترقّى في أول دخول صح، و`pepper_id` لكل صف عشان تدوير بعدين يبقى ممكن (بخطة مكتوبة بس). باسورد PowerSync بيفضل حساس زي باسورد صاحب الداتابيز** | `REPLICATION` لازم لـ PowerSync، وبيسمح بـ `BASE_BACKUP` على نفس الاتصال (نسخة كاملة من الـ cluster ومعاها الـ hashes)، وPostgres العادي مالوش طريقة يرفضه. شيل `test_decoding` (Task 15) بيقفل طريق واحد بس، والـ pepper هو اللي بيخلّي الـ hashes في أي نسخة مابتتكسرش | 19، M1c-2 Task 9 |
+| D-T3 | باسورد PowerSync بيفتح `BASE_BACKUP` (مراجعة Task 3، 2026-12-01) | **pepper للباسوردات: سر في الـ API بس (`PASSWORD_PEPPER_HEX`، الـ `secret` بتاع argon2، لخدمة `api` بس)، فكل hash اتعمل بيه (على السيرفر: كلهم) مابيتكسرش offline لو اتاخدت نسخة من الداتابيز أو من باك أب. أحمد عنده نسخة منه في مدير الباسوردات، باسم فيه الـ id بتاعه (بأمر بيشغّله هو، والـ agent عمره ما بيطبعه). لو ضاع: كل مستخدم محتاج باسورد جديد (`set-password`)، بس الأول كل نسخة لسه موجودة بتتقارن بالـ id، ومفيش نسخة بتتمسح قبل ما الـ id يثبت إنها غلط. الـ hashes القديمة بتترقّى في أول دخول صح، و`pepper_key_id` لكل صف (id مشتق من الـ pepper، زي `masterKeyId`) عشان pepper غلط يبان (`500 server_misconfigured` من غير قفل) وتدوير بعدين يبقى ممكن (بخطة مكتوبة بس). باسورد PowerSync بيفضل حساس زي باسورد صاحب الداتابيز** | `REPLICATION` لازم لـ PowerSync، وبيسمح بـ `BASE_BACKUP` على نفس الاتصال (نسخة كاملة من الـ cluster ومعاها الـ hashes)، وPostgres العادي مالوش طريقة يرفضه. شيل `test_decoding` (Task 15) بيقفل طريق واحد بس، والـ pepper هو اللي بيخلّي الـ hashes في أي نسخة مابتتكسرش | 19، M1c-2 Task 9 |
 
 ---
 ### Task 1: الأدوات: `nodeLinker` صريح و`engines` وتبعيات القالب و`noUncheckedIndexedAccess`
@@ -1532,7 +1532,7 @@ git push
 
 **Files:**
 - Modify: `packages/db/src/schema.ts`
-- Create (مولّد): `packages/db/migrations/0012_device_key_ids.sql` و`meta/0012_snapshot.json` وسطر الـ journal
+- Create (مولّد): `packages/db/migrations/0012_device_key_ids.sql` و`meta/0012_snapshot.json`، و`0013_session_key_ids.sql` و`meta/0013_snapshot.json` (fix round 1، commit `daf63ea`)، وسطرين في الـ journal
 - Modify: `apps/api/src/config.ts`، `apps/api/src/devices.ts`، `apps/api/src/auth/sessions.ts`، `apps/api/src/routes/auth.ts`، `apps/api/src/routes/sync-import.ts`، `apps/api/test/helpers.ts`، `apps/api/test/config.test.ts`
 - Create: `apps/api/src/master-keys.ts`، `apps/api/scripts/master-keys.ts`، `apps/api/test/key-rotation.test.ts`، `apps/api/test/master-keys.test.ts`
 - Modify: `packages/data/src/api-client.ts`، `packages/data/src/session.ts`، `packages/data/test/auth.test.ts`
@@ -1540,27 +1540,33 @@ git push
 - Modify: `apps/app/src/db/key.ts`، `apps/app/src/db/key.web.ts`، `apps/app/src/db/key.native.ts`، `apps/app/src/state/AppProvider.tsx`
 
 **Interfaces:**
-- Consumes: `deriveDeviceSyncKey`، `deriveDeviceEscrowKey` (`@engaz/sync`)؛ `touchDevice` (`apps/api/src/devices.ts`)؛ `KeyVault.unlockWithEscrow`.
+- Consumes: `deriveDeviceSyncKey`، `deriveDeviceEscrowKey` (`@engaz/sync`)؛ `touchDevice` و`registerDevice` (`apps/api/src/devices.ts`)؛ `KeyVault.unlockWithEscrow`؛ `completeLogin` و`applyRefresh` (`@engaz/data`: كل واحد بيخزّن التوكن ومفاتيح نفس الرد في transaction واحدة).
 - Produces (قرار D1، مراجعة الخطة I2: التغيير كان شغال بس طول ما المفتاح القديم موجود، ومحدش كان يعرف إمتى يتشال):
   - `ApiConfig.previousSyncFileKeysHex: string[]` من `SYNC_FILE_KEY_PREVIOUS_HEX`: مفاتيح مفصولة بفاصلة، الأحدث الأول؛ فاضي = `[]`؛ كل واحد 64 hex، من غير تكرار، ومفيش واحد زي `SYNC_FILE_KEY_HEX`. تغيير تاني للمفتاح مابيشيلش مفتاح التغيير الأولاني.
   - `masterKeyId(hex: string): string` في `apps/api/src/master-keys.ts`: أول 16 hex من SHA-256 على `engaz-master-key-id-v1:` + المفتاح بحروف صغيرة. ده اسم المفتاح عند المشغّل، مش المفتاح، و`infra/server/master-key.sh` (Task 14) بيحسب نفس الـ id بـ openssl (اختبارين بيثبّتوا نفس القيمة `19179fcec722c4db`).
-  - عمودين جداد في `devices` (migration `0012`): `file_key_id` و`escrow_key_id`. `touchDevice(tx, deviceId, keys?)` بيكتبهم مع `last_seen_at` في كل بداية جلسة: الدخول بالباسورد بيكتب الاتنين (السيرفر سلّم مفتاح الملف ومفتاح الـ escrow)، والـ refresh بيكتب `file_key_id` بس.
+  - عمودين جداد في `devices` (migration `0012`): `file_key_id` و`escrow_key_id`، وعمودين بنفس الأسامي في `refresh_sessions` (migration `0013`، fix round 1). الأعمدة دي بتسجّل اللي الجهاز **أثبت** إنه خزّنه، مش اللي رد اتبعت بيه (الرد ممكن يضيع في السكة)؛ القرار اتسجل كـ "D1 as built" في `.superpowers/sdd/m1c-decisions.md`:
+    - `startSession(tx, cfg, profile, deviceId, now, escrow)` بيكتب على صف الجلسة الجديد id المفتاح الرئيسي اللي ورا المفاتيح اللي الرد ده بيسلّمها (`file_key_id` دايماً، و`escrow_key_id` لدخول بالباسورد بس)، ومابيلمسش صف الجهاز.
+    - `refresh`، بعد كل فحوصات الرفض والـ reuse (وفي الـ retry كمان)، بيعمل `touchDevice(tx, deviceId, { fileKeyId, escrowKeyId })` بالـ ids بتاعة الجلسة اللي الجهاز قدّم توكنها: التطبيق بيخزّن التوكن ومفاتيح نفس الرد في transaction واحدة، فتقديم التوكن إثبات إنه خزّن المفاتيح. الجهاز بيطلع من مفتاح قديم في الـ refresh اللي بعد الرد اللي سلّمه المفتاح الجديد، مش في الرد نفسه. تسجيل الخروج مش إثبات.
+    - `touchDevice(tx, deviceId, keys?: { fileKeyId: string | null; escrowKeyId: string | null })`: بيكتب `last_seen_at` دايماً، وكل id مش فاضي بس (id فاضي، زي `escrow_key_id` بتاع جلسة refresh أو جلسة من قبل M1c، بيسيب اللي على الجهاز زي ما هو). الدخول بيناديه من غير `keys`، مرة واحدة بعد `startSession`.
+    - `registerDevice(tx, { companyId, userId, kind, keyId })`: الجهاز الجديد بيبدأ بالـ id التنين على مفتاح الدخول اللي سجّله (`masterKeyId(cfg.syncFileKeyHex)`)، لأنه عمره ما خد مفتاح أقدم؛ فأول دخول رده ضاع مابيسيبش صف من غير id، كان هيتعد لكل مفتاح ويمنع أي `drop`.
   - `EscrowKeys { dbKeyEscrowHex: string; dbKeyEscrowPreviousHex?: string[] }` في `apps/api/src/auth/sessions.ts`: ردود الدخول (200، و`403 device_revoked` من غير مسح، و`403 user_disabled`) فيها `dbKeyEscrowPreviousHex` (واحد لكل مفتاح قديم، بنفس الترتيب) بس طول ما القايمة مش فاضية.
   - رد `POST /api/auth/refresh` بقى فيه `syncFileKeyHex` (مفتاح ملف المزامنة الحالي بتاع الجهاز)، ومفيهوش أي مفتاح escrow أبداً (A5 زي ما هو).
   - الاستيراد بيفك الملف بالمفتاح الحالي، وبعدين بكل مفتاح قديم بالترتيب.
-  - `devicesNeedingKey(db, keyId): Promise<DeviceOnKey[]>` وCLI `node dist/master-keys.mjs devices-on <key-id>` في `apps/api/scripts/master-keys.ts` (Task 14 بيضيفه للـ bundle، وبيشتغل في خدمة `migrate` بصاحب الداتابيز): الأجهزة اللي لسه ممكن تجيب ملف أو نسخة escrow مقفولة بالمفتاح ده (النشطة، واللي اتلغت من غير مسح لأن ملفاتها لسه بتتقبل وتتحجز، A6، واللي عملت تسجيل خروج من أقل من 30 يوم بمفتاح ملف على المفتاح ده، لأن التصدير اللي بيسبق الخروج ممكن يكون لسه ماوصلش للمحاسب، مراجعة ثانية N4)، وexit 1 لو فيه جهاز، والسطر `no device needs master key <id>` بالظبط لو مفيش (الـ `drop` بيطلبه، N3).
-  - `endSessionsOnKey(db, keyId): Promise<DeviceOnKey[]>` وCLI `node dist/master-keys.mjs end-sessions <key-id>` (قرار D-R1، مراجعة ثانية N1): بيلغي جلسات الـ refresh (بنفس السبب الهادي `admin_disable` بتاع إيقاف المستخدم، `sessions.ts` سطر `refresh`: توكن ماتدوّرش بالسبب ده بيرد `invalid_refresh` من غير مسح ولا إنذار سرقة، و`token-manager.ts` بيحوّله لـ `signed_out` فالتطبيق بيوقّف المزامنة بس: `handleFailure` مابيمسحش غير `device_revoked` مع `wipe`) للأجهزة **النشطة من نوع web وdesktop** اللي نسخة الـ escrow بتاعتها لسه على المفتاح ده (أو من غير id متسجل). مابيلغيش الجهاز نفسه ومابيمسحش، ومابيلمسش موبايل (بيتنقل بالـ refresh). كل جهاز بيظهر له التنبيه الموجود مرة واحدة، ودخول واحد بالباسورد بيكمّل بنفس الجهاز والشغل المحلي، وبيغلّف نسخة الـ escrow بالمفتاح الحالي (`escrow_key_id` بيتحدّث). أمر آمن يتعاد: بيجيب الأجهزة اللي لسه على المفتاح بس. Task 14 بيلفّه في `master-key.sh end-sessions`.
+  - `devicesNeedingKey(db, keyId): Promise<DeviceOnKey[]>` وCLI `node dist/master-keys.mjs devices-on <key-id>` في `apps/api/scripts/master-keys.ts` (Task 14 بيضيفه للـ bundle، وبيشتغل في خدمة `migrate` بصاحب الداتابيز): الأجهزة اللي لسه ممكن تجيب ملف أو نسخة escrow مقفولة بالمفتاح ده (النشطة، واللي اتلغت من غير مسح لأن ملفاتها لسه بتتقبل وتتحجز، A6، واللي عملت تسجيل خروج من أقل من 30 يوم بمفتاح ملف على المفتاح ده، لأن التصدير اللي بيسبق الخروج ممكن يكون لسه ماوصلش للمحاسب، مراجعة ثانية N4)، وexit 1 لو فيه جهاز، والسطر `no device needs master key <id>` بالظبط لو مفيش (الـ `drop` بيطلبه، N3). بيشتغل في transaction بـ `SET LOCAL row_security = off` (fix round 1): بصاحب الداتابيز أو superuser مابيغيّرش حاجة، وأي دور تاني (عضو في `engaz_app` زي `engaz_api`) كان هيشوف صفر صفوف ويقرا "نضيف"، فـ Postgres بيرفض استعلامه (`42501`) بدل كده.
+  - `endSessionsOnKey(db, keyId): Promise<DeviceOnKey[]>` وCLI `node dist/master-keys.mjs end-sessions <key-id>` (قرار D-R1، مراجعة ثانية N1): بيلغي جلسات الـ refresh (بنفس السبب الهادي `admin_disable` بتاع إيقاف المستخدم، `sessions.ts` سطر `refresh`: توكن ماتدوّرش بالسبب ده بيرد `invalid_refresh` من غير مسح ولا إنذار سرقة، و`token-manager.ts` بيحوّله لـ `signed_out` فالتطبيق بيوقّف المزامنة بس: `handleFailure` مابيمسحش غير `device_revoked` مع `wipe`) للأجهزة **النشطة من نوع web وdesktop** اللي نسخة الـ escrow بتاعتها لسه على المفتاح ده (أو من غير id متسجل). مابيلغيش الجهاز نفسه ومابيمسحش، ومابيلمسش موبايل (بيتنقل بالـ refresh). كل جهاز بيظهر له التنبيه الموجود مرة واحدة، ودخول واحد بالباسورد بيكمّل بنفس الجهاز والشغل المحلي، وبيغلّف نسخة الـ escrow بالمفتاح الحالي؛ و`escrow_key_id` على الجهاز بيتحدّث في أول refresh بعد الدخول ده (الجهاز بيقدّم توكن الدخول، fix round 1). أمر آمن يتعاد: بيجيب الأجهزة اللي لسه على المفتاح بس، وبيعدّي جهاز أحدث جلسة ليه جلسة دخول بالباسورد شغالة (مش ملغية ومش منتهية) على مفتاح رئيسي غير ده: دخل خلاص وبس لسه ماعملش refresh، فمابيشوفش التنبيه مرتين (أحدث جلسة بس، فجلسة دخول قديمة متسابة من مفتاح أقدم مابتمنعش الأمر بعد تغيير تاني). ونفس `row_security = off` اللي فوق. Task 14 بيلفّه في `master-key.sh end-sessions`.
   - `LoginResponse.dbKeyEscrowPreviousHex?: string[]` و`RefreshResponse.syncFileKeyHex?: string` في `@engaz/data`، و`applyRefresh` بيحفظ مفتاح الملف في `local_device`: التصدير بعد أول refresh بيتقفل بمفتاح المفتاح الرئيسي الحالي.
   - `EscrowKeys { current: string; previous: string[] }`، و`escrowKeysFrom(body)`، و`openEscrowCopy(keys, unlock)` في `apps/app/src/state/escrow.ts`.
-  - `KeyVault.rewrapEscrow(key, { keyHex, deviceId }): void` (الويب بيكتب نسخة escrow؛ native مالوش حاجة؛ الديسكتوب من Task 13). بعد كل دخول بالباسورد نسخة الـ escrow بتفتح بمفتاح الدخول ده: بتتغلّف تاني لو كانت بتفتح بمفتاح قديم بس، على أي vault؛ ولو الجهاز مالوش نسخة بتتكتب بس لو مفيش PIN setup هيكتبها (`!pinUnlocksKey`: الديسكتوب؛ native مابتعملش حاجة)، فالمتصفح مابيكتبش نسخة قبل الـ PIN زي M1b، ودخول اتقفل قبل الـ PIN مابيسيبش profile فيه نسخة escrow لوحدها (`shouldWriteEscrowAfterLogin`، مراجعة ثانية N7). ده اللي بيخلّي `escrow_key_id` على السيرفر صادق: الـ `setupPin` على المتصفح بيكتب نسخته بمفتاح نفس الدخول.
+  - `KeyVault.rewrapEscrow(key, { keyHex, deviceId }): void` (الويب بيكتب نسخة escrow؛ native مالوش حاجة؛ الديسكتوب من Task 13). بعد كل دخول بالباسورد نسخة الـ escrow بتفتح بمفتاح الدخول ده: بتتغلّف تاني لو كانت بتفتح بمفتاح قديم بس، على أي vault؛ ولو الجهاز مالوش نسخة بتتكتب بس لو مفيش PIN setup هيكتبها (`!pinUnlocksKey`: الديسكتوب؛ native مابتعملش حاجة)، فالمتصفح مابيكتبش نسخة قبل الـ PIN زي M1b، ودخول اتقفل قبل الـ PIN مابيسيبش profile فيه نسخة escrow لوحدها (`shouldWriteEscrowAfterLogin`، مراجعة ثانية N7). `AppProvider` بيعمل ده **قبل** `completeLogin` (fix round 1): السيرفر بيحرّك `escrow_key_id` بس لما الجهاز يقدّم توكن الدخول اللي `completeLogin` بيخزّنه، فتوكن متخزّن معناه إن النسخة اتغلّفت خلاص. ده آمن لأن كل مفتاح escrow السيرفر بيدّيه مشتق لـ `response.device.id`، فنسخة مابتفتحش غير بمفاتيح جهازها. ده اللي بيخلّي `escrow_key_id` على السيرفر صادق: الـ `setupPin` على المتصفح بيكتب نسخته بمفتاح نفس الدخول.
   - شيل مفتاح قديم خطوة متفحوصة بترفض طول ما فيه جهاز محتاجه (`master-key.sh drop` و`RUNBOOK.md`، Task 14). على staging (قرار C17، M1c-2 Task 9): `make-env.sh upgrade ... --rotate-master-key --rotate-jwt` بيحط مفتاح M0 في القايمة، وبعدها خطوة `master-key.sh drop` المتفحوصة بتشيله وبتعدّي على طول، لأن migration `0004` مسحت كل أجهزة M0؛ فخطوات الـ runbook بتتجرب مرة على staging.
   - جهاز web أو desktop نشط ما بيلاقيش في التطبيق طريق لدخول بالباسورد طول ما جلسته شغالة (الـ refresh بيمدّها، A3)، فمن غير `end-sessions` الـ `drop` كان هيرفض للأبد (مراجعة ثانية N1، قرار D-R1). فخطوة 3أ في الـ runbook بتشغّل `master-key.sh end-sessions`، والـ `drop` يفضل ممنوع لحد ما الفحص يبقى نضيف.
-  - api: 274 → 285. data: 117 → 118. app: 89 → 93.
+  - api: 274 → 293 (11 في الخطة الأولانية، و8 من fix round 1: 7 في `master-keys.test.ts` و1 في `key-rotation.test.ts`). data: 117 → 118. app: 89 → 93.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
 
 `apps/api/test/key-rotation.test.ts`:
 ```ts
+import { eq } from 'drizzle-orm';
+import { devices, users } from '@engaz/db';
 import { newId } from '@engaz/domain';
 import { deriveDeviceEscrowKey, deriveDeviceSyncKey, encryptSyncFile } from '@engaz/sync';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -1614,6 +1620,24 @@ describe('master key rotation (M1a re-review R-M6, D1)', () => {
     expect(response.json()).toEqual({ error: 'invalid_sync_file' });
   });
 
+  it('gives the previous escrow keys in both refusals that carry an escrow key: a device revoked without wipe, a disabled user', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const revoked = await loginAs(env.app, company, 'accountant', 'web');
+    const disabled = await loginAs(env.app, company, 'treasurer', 'web');
+    await env.db.update(devices).set({ revokedAt: new Date(), revokedReason: 'admin' }).where(eq(devices.id, revoked.deviceId));
+    await env.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, company.users.treasurer));
+    const loginAgain = (email: string, deviceId: string) =>
+      env.app.inject({ method: 'POST', url: '/api/auth/login', payload: { identifier: email, password: TEST_PASSWORD, device: { kind: 'web', deviceId } } });
+    const escrowFor = (deviceId: string) => ({
+      dbKeyEscrowHex: deriveDeviceEscrowKey(testConfig.syncFileKeyHex, company.companyId, deviceId),
+      dbKeyEscrowPreviousHex: [NEWER, OLDER].map((master) => deriveDeviceEscrowKey(master, company.companyId, deviceId)),
+    });
+    const refusedRevoked = await loginAgain(company.emails.accountant, revoked.deviceId);
+    expect([refusedRevoked.statusCode, refusedRevoked.json()]).toEqual([403, { error: 'device_revoked', wipe: false, ...escrowFor(revoked.deviceId) }]);
+    const refusedDisabled = await loginAgain(company.emails.treasurer, disabled.deviceId);
+    expect([refusedDisabled.statusCode, refusedDisabled.json()]).toEqual([403, { error: 'user_disabled', ...escrowFor(disabled.deviceId) }]);
+  });
+
   it('hands out the current sync-file key at every refresh, and never an escrow key (D1, A5)', async () => {
     const keeper = await loginAs(env.app, await seedTestCompany(env.db, newId()), 'storekeeper');
     const refreshed = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: keeper.refreshToken, deviceId: keeper.deviceId } });
@@ -1626,9 +1650,9 @@ describe('master key rotation (M1a re-review R-M6, D1)', () => {
 
 `apps/api/test/master-keys.test.ts`:
 ```ts
-import { and, eq } from 'drizzle-orm';
-import { auditLog, devices, refreshSessions } from '@engaz/db';
-import { newId } from '@engaz/domain';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { auditLog, createDb, devices, refreshSessions } from '@engaz/db';
+import { newId, type DeviceKind } from '@engaz/domain';
 import { deriveDeviceSyncKey } from '@engaz/sync';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -1640,6 +1664,8 @@ import { loginAs, seedTestCompany, startTestEnv, TEST_PASSWORD, testConfig, type
 /** Before the rotation the master is testConfig's; after it NEW is the master and OLD the previous one. */
 const OLD = testConfig.syncFileKeyHex;
 const NEW = '55'.repeat(32);
+/** A dummy password for a login role in engaz_app, as the API's engaz_api is on a server. */
+const MEMBER_PASSWORD = 'master-keys-member-test-password-0123';
 let env: TestEnv;
 let rotated: FastifyInstance;
 
@@ -1663,18 +1689,43 @@ async function keyIdsOf(deviceId: string): Promise<{ file: string | null; escrow
 const refreshOn = (app: FastifyInstance, session: TestSession) =>
   app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: session.refreshToken, deviceId: session.deviceId } });
 
+/** The device holding the token an answer carried. Presenting it is what proves the answer arrived (fix round 1). */
+const holding = (session: TestSession, answer: { json(): unknown }): TestSession => ({
+  ...session,
+  refreshToken: (answer.json() as { refreshToken: string }).refreshToken,
+});
+
+const passwordLogin = (app: FastifyInstance, email: string, kind: DeviceKind, deviceId?: string) =>
+  app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    payload: { identifier: email, password: TEST_PASSWORD, device: { kind, ...(deviceId === undefined ? {} : { deviceId }) } },
+  });
+
+/** What devicesNeedingKey lists for the old key in one company, as "<code> <state>", sorted. */
+async function listedOnOld(companyId: string): Promise<string[]> {
+  return (await devicesNeedingKey(env.db, masterKeyId(OLD)))
+    .filter((row) => row.companyId === companyId)
+    .map((row) => `${row.code} ${row.state}`)
+    .sort();
+}
+
 describe('which devices still need an old master key (D1, review I2)', () => {
   it('names a key by the id master-key.sh computes, whatever its letter case', () => {
     expect(masterKeyId('ab'.repeat(32))).toBe('19179fcec722c4db');
     expect(masterKeyId('AB'.repeat(32))).toBe('19179fcec722c4db');
   });
 
-  it('records the master of the keys each answer hands out: both at a password login, the file key at a refresh', async () => {
+  it('records the keys of an answer once the device presents its token: a new device starts on its login master, a refresh file key counts from the next refresh (fix round 1)', async () => {
     const company = await seedTestCompany(env.db, newId());
     const web = await loginAs(env.app, company, 'accountant', 'web');
+    // A device its first login registers starts on that login's master: it never held an older key.
     expect(await keyIdsOf(web.deviceId)).toEqual({ file: masterKeyId(OLD), escrow: masterKeyId(OLD) });
     const refreshed = await refreshOn(rotated, web);
     expect((refreshed.json() as { syncFileKeyHex: string }).syncFileKeyHex).toBe(deriveDeviceSyncKey(NEW, company.companyId, web.deviceId));
+    // That answer may be lost on its way: the row records its file key only when the device presents its token.
+    expect(await keyIdsOf(web.deviceId)).toEqual({ file: masterKeyId(OLD), escrow: masterKeyId(OLD) });
+    expect((await refreshOn(rotated, holding(web, refreshed))).statusCode).toBe(200);
     expect(await keyIdsOf(web.deviceId)).toEqual({ file: masterKeyId(NEW), escrow: masterKeyId(OLD) });
   });
 
@@ -1693,8 +1744,14 @@ describe('which devices still need an old master key (D1, review I2)', () => {
       const revoked = await env.app.inject({ method: 'POST', url: `/api/admin/devices/${device.deviceId}/revoke`, headers: { authorization: `Bearer ${owner.token}` }, payload: { wipe } });
       expect(revoked.statusCode).toBe(200);
     }
-    // After the rotation the accountant's web device and the storekeeper's phone refresh; the treasurer's phone is away.
-    for (const session of [web, moved]) expect((await refreshOn(rotated, session)).statusCode).toBe(200);
+    // After the rotation the accountant's web device and the storekeeper's phone refresh, and each presents that
+    // answer's token at its next refresh (fix round 1: only then does its row take the new file key); the treasurer's
+    // phone is away.
+    for (const session of [web, moved]) {
+      const refreshed = await refreshOn(rotated, session);
+      expect(refreshed.statusCode).toBe(200);
+      expect((await refreshOn(rotated, holding(session, refreshed))).statusCode).toBe(200);
+    }
     const listed = async (): Promise<string[]> =>
       (await devicesNeedingKey(env.db, masterKeyId(OLD)))
         .filter((row) => row.companyId === company.companyId)
@@ -1703,14 +1760,48 @@ describe('which devices still need an old master key (D1, review I2)', () => {
     // The web devices' escrow copies, the phone that never refreshed, and the device revoked without wipe (its files
     // are still taken, A6). Not the phone that refreshed (it keeps no escrow copy), not the device revoked with wipe.
     expect(await listed()).toEqual([owner.code, web.code, away.code, kept.code].sort());
-    // A password login moves a web device's escrow copy too (the app wraps it again, Step 5).
-    const login = await rotated.inject({
-      method: 'POST',
-      url: '/api/auth/login',
-      payload: { identifier: company.emails.accountant, password: TEST_PASSWORD, device: { kind: 'web', deviceId: web.deviceId } },
-    });
+    // A password login moves a web device's escrow copy too (the app wraps it again before it stores the token, Step 5),
+    // from the refresh that presents that login's token.
+    const login = await passwordLogin(rotated, company.emails.accountant, 'web', web.deviceId);
     expect(login.statusCode).toBe(200);
+    expect((await refreshOn(rotated, holding(web, login))).statusCode).toBe(200);
     expect(await listed()).toEqual([owner.code, away.code, kept.code].sort());
+  });
+
+  it('keeps listing a web device after a password login on the new master until it presents that login token, and a first login that never finished blocks no drop (fix round 1)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const web = await loginAs(env.app, company, 'accountant', 'web');
+    const login = await passwordLogin(rotated, company.emails.accountant, 'web', web.deviceId);
+    expect(login.statusCode).toBe(200);
+    // The answer may never have arrived (the client gave up after 15 s while the argon2 gate queued, or the tab closed
+    // before the copy was wrapped again): the device may still hold its escrow copy under the old key.
+    expect(await listedOnOld(company.companyId)).toEqual([`${web.code} active`]);
+    // It presents that login's token: it stored the answer, and the app wrapped the copy again before that.
+    expect((await refreshOn(rotated, holding(web, login))).statusCode).toBe(200);
+    expect(await keyIdsOf(web.deviceId)).toEqual({ file: masterKeyId(NEW), escrow: masterKeyId(NEW) });
+    expect(await listedOnOld(company.companyId)).toEqual([]);
+    // A first login on the new master whose answer never arrived leaves its device row on that master, never one with
+    // no key recorded, which would count for every key.
+    const abandoned = await passwordLogin(rotated, company.emails.treasurer, 'web');
+    expect(abandoned.statusCode).toBe(200);
+    expect(await keyIdsOf((abandoned.json() as { device: { id: string } }).device.id)).toEqual({ file: masterKeyId(NEW), escrow: masterKeyId(NEW) });
+    expect(await listedOnOld(company.companyId)).toEqual([]);
+  });
+
+  it('keeps listing a phone whose refresh answer on the new master it never used, across a retry, until it presents a token from the new master (fix round 1)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const phone = await loginAs(env.app, company, 'storekeeper');
+    // The first refresh after the rotation: its answer is lost, so the phone may still seal its exports with the old key.
+    expect((await refreshOn(rotated, phone)).statusCode).toBe(200);
+    expect(await listedOnOld(company.companyId)).toEqual([`${phone.code} active`]);
+    // It sends the token it holds again within the grace window (review I4): that token's answer arrived, the lost one not.
+    const retried = await refreshOn(rotated, phone);
+    expect(retried.statusCode).toBe(200);
+    expect(await listedOnOld(company.companyId)).toEqual([`${phone.code} active`]);
+    // Its next refresh presents the retried answer's token: the phone stored that answer and its file key.
+    expect((await refreshOn(rotated, holding(phone, retried))).statusCode).toBe(200);
+    expect(await keyIdsOf(phone.deviceId)).toEqual({ file: masterKeyId(NEW), escrow: masterKeyId(OLD) });
+    expect(await listedOnOld(company.companyId)).toEqual([]);
   });
 
   it('keeps a device that signed out online on the list for 30 days when its last file key is the old one (review N4)', async () => {
@@ -1721,9 +1812,11 @@ describe('which devices still need an old master key (D1, review I2)', () => {
       rotated.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken: session.refreshToken, deviceId: session.deviceId } });
     // After the rotation, before its next refresh: the export that comes before the sign-out is sealed with the old key.
     expect((await logout(early)).statusCode).toBe(204);
-    // This one refreshed first (it holds the new file key), and only then signed out.
+    // This one refreshed first and presented that answer's token at its next refresh (it holds the new file key, fix
+    // round 1), and only then signed out.
     const refreshed = await refreshOn(rotated, late);
-    expect((await logout({ refreshToken: (refreshed.json() as { refreshToken: string }).refreshToken, deviceId: late.deviceId })).statusCode).toBe(204);
+    const proven = await refreshOn(rotated, holding(late, refreshed));
+    expect((await logout(holding(late, proven))).statusCode).toBe(204);
     const listed = async (): Promise<string[]> =>
       (await devicesNeedingKey(env.db, masterKeyId(OLD)))
         .filter((row) => row.companyId === company.companyId)
@@ -1732,6 +1825,27 @@ describe('which devices still need an old master key (D1, review I2)', () => {
     // 31 days after the sign-out nobody is waiting for that file any more.
     await env.db.update(devices).set({ revokedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(devices.id, early.deviceId));
     expect(await listed()).toEqual([]);
+  });
+
+  it('counts a phone with no key recorded (a row from before M1c) for every key, active or signed out within 30 days', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const active = await loginAs(env.app, company, 'storekeeper');
+    const gone = await loginAs(env.app, company, 'treasurer');
+    expect((await rotated.inject({ method: 'POST', url: '/api/auth/logout', payload: { refreshToken: gone.refreshToken, deviceId: gone.deviceId } })).statusCode).toBe(204);
+    // Nobody knows which master their sync files are sealed with.
+    await env.db
+      .update(devices)
+      .set({ fileKeyId: null, escrowKeyId: null })
+      .where(inArray(devices.id, [active.deviceId, gone.deviceId]));
+    expect(await listedOnOld(company.companyId)).toEqual([`${active.code} active`, `${gone.code} signed_out`].sort());
+  });
+
+  it('counts a web device whose escrow copy has no key recorded (a row from before M1c) for every key, though its file key is on the new master', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const web = await loginAs(env.app, company, 'accountant', 'web');
+    // It moved onto the new file key by refresh; its escrow copy is still wrapped as M1b wrapped it.
+    await env.db.update(devices).set({ fileKeyId: masterKeyId(NEW), escrowKeyId: null }).where(eq(devices.id, web.deviceId));
+    expect(await listedOnOld(company.companyId)).toEqual([`${web.code} active`]);
   });
 });
 
@@ -1746,13 +1860,11 @@ describe('moving web and desktop devices off an old master key (D-R1, review N1)
     const phone = await loginAs(env.app, company, 'storekeeper');
     const moved = await loginAs(env.app, company, 'engineer', 'web');
     const gone = await loginAs(env.app, company, 'auditor', 'web');
-    // The engineer's web device already did its password login after the rotation; the auditor's was revoked by the owner.
-    const again = await rotated.inject({
-      method: 'POST',
-      url: '/api/auth/login',
-      payload: { identifier: company.emails.engineer, password: TEST_PASSWORD, device: { kind: 'web', deviceId: moved.deviceId } },
-    });
+    // The engineer's web device already did its password login after the rotation and presented that login's token at
+    // its next refresh (fix round 1); the auditor's was revoked by the owner.
+    const again = await passwordLogin(rotated, company.emails.engineer, 'web', moved.deviceId);
     expect(again.statusCode).toBe(200);
+    expect((await refreshOn(rotated, holding(moved, again))).statusCode).toBe(200);
     await env.db.update(devices).set({ revokedAt: new Date(), revokedReason: 'admin' }).where(eq(devices.id, gone.deviceId));
     const ended = (await endSessionsOnKey(env.db, masterKeyId(OLD))).filter((row) => row.companyId === company.companyId);
     expect(ended.map((row) => `${row.code} ${row.kind}`).sort()).toEqual([`${web.code} web`, `${desktop.code} desktop`].sort());
@@ -1761,9 +1873,10 @@ describe('moving web and desktop devices off an old master key (D-R1, review N1)
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.every((row) => row.revokedAt !== null && row.reason === 'admin_disable')).toBe(true);
     }
-    // The phone (it moves by refresh), the device already on the new key and the device revoked earlier keep their sessions.
+    // The phone (it moves by refresh), the device already on the new key and the device revoked earlier keep their
+    // sessions (the engineer's three: its first login, the login after the rotation and the refresh after it).
     expect((await sessionsOf(phone.deviceId)).every((row) => row.revokedAt === null)).toBe(true);
-    expect((await sessionsOf(moved.deviceId)).filter((row) => row.revokedAt === null)).toHaveLength(2);
+    expect((await sessionsOf(moved.deviceId)).filter((row) => row.revokedAt === null)).toHaveLength(3);
     expect((await sessionsOf(gone.deviceId)).every((row) => row.revokedAt === null)).toBe(true);
     // No device is revoked or wiped by it.
     const rows = await env.db.select({ id: devices.id, revokedAt: devices.revokedAt }).from(devices).where(eq(devices.companyId, company.companyId));
@@ -1779,18 +1892,67 @@ describe('moving web and desktop devices off an old master key (D-R1, review N1)
     const refused = await refreshOn(rotated, web);
     expect([refused.statusCode, refused.json()]).toEqual([401, { error: 'invalid_refresh' }]);
     expect(await env.db.select().from(auditLog).where(and(eq(auditLog.companyId, company.companyId), eq(auditLog.action, 'auth.refresh_reuse')))).toHaveLength(0);
-    // One password login, naming the same device: the device goes on as itself, and the server records the new key.
-    const login = await rotated.inject({
-      method: 'POST',
-      url: '/api/auth/login',
-      payload: { identifier: company.emails.accountant, password: TEST_PASSWORD, device: { kind: 'web', deviceId: web.deviceId } },
-    });
+    // One password login, naming the same device: the device goes on as itself.
+    const login = await passwordLogin(rotated, company.emails.accountant, 'web', web.deviceId);
     expect(login.statusCode).toBe(200);
     const body = login.json() as { device: { id: string }; refreshToken: string };
     expect(body.device.id).toBe(web.deviceId);
+    // Fix round 1: run again before the device's next refresh, end-sessions leaves it alone. It logged in on the new
+    // master and only has not refreshed yet, so it sees the banner once, not twice.
+    expect((await endSessionsOnKey(env.db, masterKeyId(OLD))).filter((row) => row.companyId === company.companyId)).toEqual([]);
+    // The refresh that presents this login's token records the new keys, and the device leaves the check.
+    expect((await refreshOn(rotated, holding(web, login))).statusCode).toBe(200);
     expect(await keyIdsOf(web.deviceId)).toEqual({ file: masterKeyId(NEW), escrow: masterKeyId(NEW) });
-    expect((await rotated.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: body.refreshToken, deviceId: web.deviceId } })).statusCode).toBe(200);
     expect((await devicesNeedingKey(env.db, masterKeyId(OLD))).filter((row) => row.companyId === company.companyId)).toEqual([]);
+  });
+
+  it('ends the sessions of a desktop device whose escrow copy has no key recorded (a row from before M1c)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const desktop = await loginAs(env.app, company, 'treasurer', 'desktop');
+    // It moved onto the new file key by refresh, but nobody knows which master wraps its escrow copy.
+    await env.db.update(devices).set({ fileKeyId: masterKeyId(NEW), escrowKeyId: null }).where(eq(devices.id, desktop.deviceId));
+    const ended = (await endSessionsOnKey(env.db, masterKeyId(OLD))).filter((row) => row.companyId === company.companyId);
+    expect(ended.map((row) => `${row.code} ${row.kind}`)).toEqual([`${desktop.code} desktop`]);
+    expect((await sessionsOf(desktop.deviceId)).every((row) => row.revokedAt !== null && row.reason === 'admin_disable')).toBe(true);
+  });
+
+  it('after a second rotation ends a device that moved onto the middle key, though an older login session of it is still live: only its newest session counts (fix round 1)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    // Logged in on OLD and never refreshed with that token (its PIN locked out, say), then logged in on NEW and presented
+    // that login's token: its rows are on NEW.
+    const web = await loginAs(env.app, company, 'accountant', 'web');
+    const login = await passwordLogin(rotated, company.emails.accountant, 'web', web.deviceId);
+    expect((await refreshOn(rotated, holding(web, login))).statusCode).toBe(200);
+    expect(await keyIdsOf(web.deviceId)).toEqual({ file: masterKeyId(NEW), escrow: masterKeyId(NEW) });
+    // A later rotation makes NEW a previous key too. The first login's session is still live and was started on another
+    // master, but the device moved past it: end-sessions on NEW ends this device.
+    const ended = (await endSessionsOnKey(env.db, masterKeyId(NEW))).filter((row) => row.companyId === company.companyId);
+    expect(ended.map((row) => `${row.code} ${row.kind}`)).toEqual([`${web.code} web`]);
+  });
+});
+
+describe('the old-key check under row security (fix round 1)', () => {
+  it('refuses to run as an engaz_app member instead of reading "no device needs master key"', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const web = await loginAs(env.app, company, 'accountant', 'web');
+    // A login role in engaz_app, as the API's engaz_api is on a server: row security shows it no company's rows.
+    await env.db.execute(sql.raw(`CREATE ROLE master_keys_member LOGIN PASSWORD '${MEMBER_PASSWORD}' IN ROLE engaz_app`));
+    const url = new URL(env.container.getConnectionUri());
+    url.username = 'master_keys_member';
+    url.password = MEMBER_PASSWORD;
+    const member = createDb(url.toString());
+    try {
+      for (const check of [devicesNeedingKey, endSessionsOnKey]) {
+        await expect(check(member.db, masterKeyId(OLD))).rejects.toMatchObject({
+          cause: { code: '42501', message: expect.stringMatching(/would be affected by row-level security policy/) },
+        });
+      }
+    } finally {
+      await member.pool.end();
+    }
+    // Nothing ran: the device is still listed, and its session still works.
+    expect(await listedOnOld(company.companyId)).toEqual([`${web.code} active`]);
+    expect((await refreshOn(env.app, web)).statusCode).toBe(200);
   });
 });
 ```
@@ -1898,9 +2060,13 @@ Expected: FAIL: في الـ API `Cannot find module '../scripts/master-keys'` و
 بـ:
 ```ts
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
-    /** D1 (review I2): masterKeyId of the master behind the sync-file key this device got last (login or refresh); null before M1c. */
+    /**
+     * D1 (review I2, Task 6 fix round 1): masterKeyId of the master behind the sync-file key this device PROVED it stored:
+     * the master of the login that registered it, then refresh_sessions.file_key_id of each token it presents at a
+     * refresh. Never what an answer only handed out: that answer may be lost. Null before M1c.
+     */
     fileKeyId: text('file_key_id'),
-    /** D1: masterKeyId of the master behind the escrow key this device got last (a password login); null before M1c. */
+    /** D1: the same for the escrow key, which only a password login hands out (refresh_sessions.escrow_key_id). Null before M1c. */
     escrowKeyId: text('escrow_key_id'),
 ```
 
@@ -1911,6 +2077,30 @@ ALTER TABLE "devices" ADD COLUMN "file_key_id" text;--> statement-breakpoint
 ALTER TABLE "devices" ADD COLUMN "escrow_key_id" text;
 ```
 ومعاه `meta/0012_snapshot.json` وسطر في `meta/_journal.json`. (`devices` مش في الـ publication، فالعمودين مابيوصلوش لأي جهاز.)
+
+وفي جدول `refreshSessions` (fix round 1) بدّل:
+```ts
+    revokedReason: text('revoked_reason').$type<RefreshRevokeReason>(),
+```
+بـ:
+```ts
+    revokedReason: text('revoked_reason').$type<RefreshRevokeReason>(),
+    /**
+     * D1 (Task 6 fix round 1): masterKeyId of the master behind the sync-file key the answer carrying this token handed
+     * out. devices.file_key_id takes it when the device presents the token. Null for rows from before M1c.
+     */
+    fileKeyId: text('file_key_id'),
+    /** D1: the same for the escrow keys; set only on a session a password login started (a refresh hands out none). */
+    escrowKeyId: text('escrow_key_id'),
+```
+
+Run: `pnpm --filter @engaz/db db:generate --name session_key_ids`
+Expected: `packages/db/migrations/0013_session_key_ids.sql` فيه بالظبط:
+```sql
+ALTER TABLE "refresh_sessions" ADD COLUMN "file_key_id" text;--> statement-breakpoint
+ALTER TABLE "refresh_sessions" ADD COLUMN "escrow_key_id" text;
+```
+ومعاه `meta/0013_snapshot.json` وسطر في `meta/_journal.json`. (`refresh_sessions` مش في الـ publication برضه.)
 
 `apps/api/src/master-keys.ts`:
 ```ts
@@ -1973,6 +2163,31 @@ export function masterKeyId(masterKeyHex: string): string {
 
 في `apps/api/src/devices.ts` بدّل:
 ```ts
+/** New devices join without approval (decision 16) and get the next code of their kind; codes are never reused. */
+export async function registerDevice(tx: Tx, input: { companyId: string; userId: string; kind: DeviceKind }): Promise<DeviceRecord> {
+```
+بـ:
+```ts
+/**
+ * New devices join without approval (decision 16) and get the next code of their kind; codes are never reused.
+ * keyId (D1, Task 6 fix round 1): masterKeyId of the master the registering login hands out. A device registered under
+ * it never held an older key, so both key ids start on it: a first login whose answer never arrived leaves no row with
+ * no key recorded, which would count for every key and block every drop.
+ */
+export async function registerDevice(tx: Tx, input: { companyId: string; userId: string; kind: DeviceKind; keyId: string }): Promise<DeviceRecord> {
+```
+وبدّل:
+```ts
+  await tx.insert(devices).values({ id, companyId: input.companyId, userId: input.userId, kind: input.kind, code });
+```
+بـ:
+```ts
+  await tx
+    .insert(devices)
+    .values({ id, companyId: input.companyId, userId: input.userId, kind: input.kind, code, fileKeyId: input.keyId, escrowKeyId: input.keyId });
+```
+وبدّل:
+```ts
 export async function touchDevice(tx: Tx, deviceId: string): Promise<void> {
   await tx.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, deviceId));
 }
@@ -1980,13 +2195,18 @@ export async function touchDevice(tx: Tx, deviceId: string): Promise<void> {
 بـ:
 ```ts
 /**
- * keys (D1, review I2): the masterKeyId behind the keys a session start hands out: the sync-file key at every login and
- * refresh, the escrow key too at a password login. The old-key check (scripts/master-keys.ts) reads them.
+ * keys (D1, review I2, Task 6 fix round 1): the key ids a device PROVED it stored, never the ones an answer only handed
+ * out. refresh passes those of the session whose token the device presented: the answer that carried that token
+ * arrived, and the app stores the token and that answer's keys in one transaction (completeLogin, applyRefresh). A null
+ * id (a refresh hands out no escrow key; a session from before M1c records none) leaves the device's id as it is. The
+ * old-key check (scripts/master-keys.ts) reads them.
  */
-export async function touchDevice(tx: Tx, deviceId: string, keys?: { fileKeyId: string; escrowKeyId?: string }): Promise<void> {
+export async function touchDevice(tx: Tx, deviceId: string, keys?: { fileKeyId: string | null; escrowKeyId: string | null }): Promise<void> {
+  const fileKeyId = keys?.fileKeyId ?? null;
+  const escrowKeyId = keys?.escrowKeyId ?? null;
   await tx
     .update(devices)
-    .set({ lastSeenAt: new Date(), ...keys })
+    .set({ lastSeenAt: new Date(), ...(fileKeyId === null ? {} : { fileKeyId }), ...(escrowKeyId === null ? {} : { escrowKeyId }) })
     .where(eq(devices.id, deviceId));
 }
 ```
@@ -2057,7 +2277,8 @@ async function startSession(tx: Tx, cfg: ApiConfig, profile: UserProfile, device
 ```ts
 /**
  * escrow: true when the answer hands out the escrow keys too (a password login), false for a refresh (the sync-file key
- * only). D1 (review I2): the device row records the master behind them, for the old-key check.
+ * only). D1 (review I2, Task 6 fix round 1): the NEW session row records the master behind them. The device row takes
+ * them only when the device presents this session's token (refresh), so an answer lost on its way never moves it.
  */
 async function startSession(
   tx: Tx,
@@ -2070,13 +2291,32 @@ async function startSession(
 ```
 وبدّل:
 ```ts
+  const refreshExpiresAt = new Date(now.getTime() + cfg.refreshTokenTtlDays * 86_400_000);
+```
+بـ:
+```ts
+  const refreshExpiresAt = new Date(now.getTime() + cfg.refreshTokenTtlDays * 86_400_000);
+  const keyId = masterKeyId(cfg.syncFileKeyHex);
+```
+وبدّل:
+```ts
+    expiresAt: refreshExpiresAt,
+  });
+```
+بـ:
+```ts
+    expiresAt: refreshExpiresAt,
+    fileKeyId: keyId,
+    escrowKeyId: escrow ? keyId : null,
+  });
+```
+وبدّل (الجهاز مابياخدش المفاتيح في الرد؛ الدخول والـ refresh بينادوا `touchDevice` تحت):
+```ts
   await touchDevice(tx, deviceId);
   return {
 ```
 بـ:
 ```ts
-  const keyId = masterKeyId(cfg.syncFileKeyHex);
-  await touchDevice(tx, deviceId, escrow ? { fileKeyId: keyId, escrowKeyId: keyId } : { fileKeyId: keyId });
   return {
 ```
 وبعد الدالة `retryAfterSeconds` ضيف:
@@ -2106,11 +2346,16 @@ function escrowKeys(cfg: ApiConfig, companyId: string, deviceId: string): Escrow
 ```
 وبدّل:
 ```ts
+      device = await registerDevice(tx, { companyId: profile.companyId, userId: profile.id, kind: input.kind });
+    }
     const { tokens } = await startSession(tx, cfg, profile, device.id, now);
 ```
 بـ:
 ```ts
+      device = await registerDevice(tx, { companyId: profile.companyId, userId: profile.id, kind: input.kind, keyId: masterKeyId(cfg.syncFileKeyHex) });
+    }
     const { tokens } = await startSession(tx, cfg, profile, device.id, now, true);
+    await touchDevice(tx, device.id);
 ```
 وبدّل:
 ```ts
@@ -2128,6 +2373,11 @@ function escrowKeys(cfg: ApiConfig, companyId: string, deviceId: string): Escrow
 ```
 بـ:
 ```ts
+    // D1 (Task 6 fix round 1): the device presented this token, so the answer that carried it arrived, and the app stored
+    // that answer's keys with the token in one transaction (completeLogin, applyRefresh). Only now does the device row
+    // take them; a lost answer leaves it on the keys the device proved before. On a retry too: the token presented again
+    // is the one whose answer arrived, not the unused successor's.
+    await touchDevice(tx, session.deviceId, { fileKeyId: session.fileKeyId, escrowKeyId: session.escrowKeyId });
     const { sessionId, tokens } = await startSession(tx, cfg, profile, session.deviceId, now, false);
 ```
 وبدّل:
@@ -2198,7 +2448,7 @@ function decryptWithKnownKeys(file: string, header: SyncFileHeader, cfg: ApiConf
 ```ts
 import { pathToFileURL } from 'node:url';
 import { sql } from 'drizzle-orm';
-import { createDb, type Db } from '@engaz/db';
+import { createDb, type Db, type Tx } from '@engaz/db';
 
 export interface DeviceOnKey {
   companyId: string;
@@ -2215,31 +2465,46 @@ export interface DeviceOnKey {
 const SIGNED_OUT_DAYS = 30;
 
 /**
+ * Task 6 fix round 1: both checks must see every company's rows. The database owner and a superuser are not filtered by
+ * row security, so row_security = off changes nothing for them. Any other role (an engaz_app member such as the API's
+ * login) would see no company's rows and read "clean"; with row_security off Postgres refuses its query instead.
+ */
+function withoutRowSecurity<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL row_security = off`);
+    return fn(tx);
+  });
+}
+
+/**
  * D1 (review I2): the devices, in every company, that can still bring something sealed with the master key keyId
- * (masterKeyId), so SYNC_FILE_KEY_PREVIOUS_HEX must keep it:
- * - a device whose sync-file key comes from it (it seals its exports with it until its next refresh or login);
+ * (masterKeyId), so SYNC_FILE_KEY_PREVIOUS_HEX must keep it. The device rows record the keys a device proved it stored
+ * (the token it presents at a refresh, Task 6 fix round 1), never an answer that may be lost on its way:
+ * - a device whose sync-file key comes from it (it seals its exports with it until a newer key is proven);
  * - a web or desktop device whose escrow copy is wrapped with it (only a password login wraps that copy again);
  * - a device whose keys nobody recorded (registered before M1c): counted for every key.
  * Active devices count, and so do devices revoked WITHOUT wipe (their files are still taken and held, A6). A device
  * revoked with wipe (its files are refused) never counts. A device that signed out online (A7) counts for 30 days when its
  * last sync-file key is this one (or unknown): its sign-out first exported the pending work, sealed with that key, and the
  * file may not be imported yet. An offline sign-out never reaches the server, so that device stays active and counted.
- * Runs as the database owner.
+ * Runs as the database owner, and refuses to run where row security would hide rows.
  */
 export async function devicesNeedingKey(db: Db, keyId: string): Promise<DeviceOnKey[]> {
-  const result = await db.execute<{ company_id: string; code: string; kind: string; state: DeviceOnKey['state'] }>(sql`
-    SELECT company_id, code, kind,
-      CASE WHEN revoked_at IS NULL THEN 'active' WHEN revoked_reason = 'signed_out' THEN 'signed_out' ELSE 'revoked' END AS state
-    FROM devices
-    WHERE (
-        (revoked_at IS NULL OR (revoked_reason = 'admin' AND wipe_requested_at IS NULL))
-        AND (file_key_id IS NULL OR file_key_id = ${keyId}
-          OR (kind IN ('web', 'desktop') AND (escrow_key_id IS NULL OR escrow_key_id = ${keyId})))
-      ) OR (
-        revoked_reason = 'signed_out' AND revoked_at > now() - make_interval(days => ${SIGNED_OUT_DAYS})
-        AND (file_key_id IS NULL OR file_key_id = ${keyId})
-      )
-    ORDER BY company_id, code`);
+  const result = await withoutRowSecurity(db, (tx) =>
+    tx.execute<{ company_id: string; code: string; kind: string; state: DeviceOnKey['state'] }>(sql`
+      SELECT company_id, code, kind,
+        CASE WHEN revoked_at IS NULL THEN 'active' WHEN revoked_reason = 'signed_out' THEN 'signed_out' ELSE 'revoked' END AS state
+      FROM devices
+      WHERE (
+          (revoked_at IS NULL OR (revoked_reason = 'admin' AND wipe_requested_at IS NULL))
+          AND (file_key_id IS NULL OR file_key_id = ${keyId}
+            OR (kind IN ('web', 'desktop') AND (escrow_key_id IS NULL OR escrow_key_id = ${keyId})))
+        ) OR (
+          revoked_reason = 'signed_out' AND revoked_at > now() - make_interval(days => ${SIGNED_OUT_DAYS})
+          AND (file_key_id IS NULL OR file_key_id = ${keyId})
+        )
+      ORDER BY company_id, code`),
+  );
   return result.rows.map((row) => ({ companyId: row.company_id, code: row.code, kind: row.kind, state: row.state }));
 }
 
@@ -2249,21 +2514,31 @@ export async function devicesNeedingKey(db: Db, keyId: string): Promise<DeviceOn
  * sessions of the active web and desktop devices whose escrow copy is on keyId (or unknown) with the reason a user disable
  * uses, 'admin_disable'. The next refresh then answers a quiet invalid_refresh (sessions.ts, review R1: no wipe, no theft
  * alarm), the app shows its paused banner once, and one password login resumes the same device with its local work and
- * wraps the escrow copy again with the current key. It never revokes or wipes the device, and never touches a phone
- * (it moves by refresh). A refresh that was in flight may mint a session after it: run it again, it only finds the
- * devices still on the key. Returns the devices it ended. Runs as the database owner.
+ * wraps the escrow copy again with the current key; the device row moves at the refresh that presents that login's token.
+ * Until then a re-run skips the device (Task 6 fix round 1): its newest session is a live one a password login started on
+ * another master than keyId (the current one, once keyId was rotated out), so it never sees the banner twice. It never
+ * revokes or wipes the device, and never touches a phone (it moves by refresh). A refresh that was in flight may mint a
+ * session after it: run it again, it only finds the devices still on the key. Returns the devices it ended. Runs as the
+ * database owner, and refuses to run where row security would hide rows.
  */
 export async function endSessionsOnKey(db: Db, keyId: string): Promise<DeviceOnKey[]> {
-  const result = await db.execute<{ company_id: string; code: string; kind: string }>(sql`
-    WITH due AS (
-      SELECT id, company_id, code, kind FROM devices
-      WHERE revoked_at IS NULL AND kind IN ('web', 'desktop') AND (escrow_key_id IS NULL OR escrow_key_id = ${keyId})
-    ), ended AS (
-      UPDATE refresh_sessions SET revoked_at = now(), revoked_reason = 'admin_disable'
-      WHERE revoked_at IS NULL AND device_id IN (SELECT id FROM due)
-      RETURNING device_id
-    )
-    SELECT company_id, code, kind FROM due ORDER BY company_id, code`);
+  const result = await withoutRowSecurity(db, (tx) =>
+    tx.execute<{ company_id: string; code: string; kind: string }>(sql`
+      WITH due AS (
+        SELECT d.id, d.company_id, d.code, d.kind FROM devices d
+        WHERE d.revoked_at IS NULL AND d.kind IN ('web', 'desktop') AND (d.escrow_key_id IS NULL OR d.escrow_key_id = ${keyId})
+          AND NOT EXISTS (
+            SELECT 1 FROM refresh_sessions s
+            WHERE s.device_id = d.id AND s.escrow_key_id <> ${keyId} AND s.revoked_at IS NULL AND s.expires_at > now()
+              AND s.created_at = (SELECT max(n.created_at) FROM refresh_sessions n WHERE n.device_id = d.id)
+          )
+      ), ended AS (
+        UPDATE refresh_sessions SET revoked_at = now(), revoked_reason = 'admin_disable'
+        WHERE revoked_at IS NULL AND device_id IN (SELECT id FROM due)
+        RETURNING device_id
+      )
+      SELECT company_id, code, kind FROM due ORDER BY company_id, code`),
+  );
   return result.rows.map((row) => ({ companyId: row.company_id, code: row.code, kind: row.kind, state: 'active' as const }));
 }
 
@@ -2538,18 +2813,21 @@ import { escrowKeysFrom, openEscrowCopy, shouldWriteEscrowAfterLogin, type Escro
 ```
 بـ:
 ```tsx
-    await completeLogin(opened, API_URL, response);
     // D1 (review I2, N7): from now on the escrow copy opens with this login's escrow key: wrapped again when it opened only
     // with an older master's key (every vault), and written when the device has none only where no PIN setup will write
     // it (the desktop, Task 13): the browser's setupPin writes its copy with this same key, and a copy written before the
-    // PIN would leave an escrow-only profile if the tab closes first. The server recorded this login's master for the
-    // device (devices.escrow_key_id), which the old-key check reads. After completeLogin only: the device check above
-    // never lets another device's copy be wrapped. Native keeps no copy: rewrapEscrow does nothing there.
+    // PIN would leave an escrow-only profile if the tab closes first. Native keeps no copy: rewrapEscrow does nothing there.
+    // Before completeLogin (Task 6 fix round 1): the server moves devices.escrow_key_id, which the old-key check reads, to
+    // this login's master only when the device presents the refresh token completeLogin stores, so a stored login token
+    // always means the copy was already wrapped again. It is safe because every escrow key the server hands out is derived
+    // for response.device.id: a copy opens only with keys of its own device (here and in openWithEscrow). The device check
+    // above is not what makes it safe.
     const keyNow = openKey.current;
     const copy = { exists: keyVault.hasEscrowCopy(), opensWithCurrent: keyVault.unlockWithEscrow(response.dbKeyEscrowHex) !== null };
     if (keyNow !== null && shouldWriteEscrowAfterLogin(copy, keyVault.pinUnlocksKey)) {
       keyVault.rewrapEscrow(keyNow, { keyHex: response.dbKeyEscrowHex, deviceId: response.device.id });
     }
+    await completeLogin(opened, API_URL, response);
     if (!keyVault.pinUnlocksKey) await unlockPinAfterPasswordLogin(opened);
 ```
 
@@ -2560,7 +2838,7 @@ Run:
 pnpm test && pnpm typecheck && pnpm lint
 pnpm --filter @engaz/db db:migrate
 ```
-Expected: api `285 passed` (274 + 4 + 6 + 1)، data `118 passed` (117 + 1)، app `93 passed` (89 + 3 + 1)، db `25 passed` (الـ migration الجديدة بتتطبق في كل Testcontainer)، والباقي زي ما هو. الـ typecheck بيمسك أي استخدام قديم لـ `dbKeyEscrowHex` في الـ outcome أو لـ `startSession` من غير `escrow` (مفيش غير اللي اتغيّر فوق). اختبارات `auth.test.ts` القديمة بتعدّي زي ما هي (القايمة فاضية فالردود مافيهاش `dbKeyEscrowPreviousHex`، والـ refresh مافيهوش `dbKeyEscrowHex`). و`migrations applied` (`0012` على `engaz-dev`).
+Expected: api `293 passed` (274 + 5 في `key-rotation.test.ts` + 13 في `master-keys.test.ts` + 1 في `config.test.ts`؛ الخطة الأولانية كانت 4 و6، وfix round 1 زوّد 8)، data `118 passed` (117 + 1)، app `93 passed` (89 + 3 + 1)، db `25 passed` (الـ migrations الجديدة بتتطبق في كل Testcontainer)، والباقي زي ما هو. الـ typecheck بيمسك أي استخدام قديم لـ `dbKeyEscrowHex` في الـ outcome أو لـ `startSession` من غير `escrow` أو لـ `registerDevice` من غير `keyId` (مفيش غير اللي اتغيّر فوق). اختبارات `auth.test.ts` القديمة بتعدّي زي ما هي (القايمة فاضية فالردود مافيهاش `dbKeyEscrowPreviousHex`، والـ refresh مافيهوش `dbKeyEscrowHex`). و`migrations applied` (`0012` و`0013` على `engaz-dev`).
 
 - [ ] **Step 7: Commit**
 
@@ -2737,7 +3015,7 @@ import { loadIngestContext, sendDeviceRefusal, sendSourceRefusal, unknownDeviceC
 - [ ] **Step 4: شغّل الاختبارات**
 
 Run: `pnpm --filter @engaz/api test && pnpm --filter @engaz/domain test && pnpm typecheck`
-Expected: api `285 passed` (الاختبار اتبدّل، العدد زي ما هو)، domain `117 passed` (اختبار `schemas.test.ts:242` بيفحص إن كل سبب من القايمة، فالسبب الجديد بيعدّي)، typecheck نضيف. converge مالوش دعوة (فحص 10 بيستورد ملف جهاز اتمسح `source_device_revoked`).
+Expected: api `293 passed` (الاختبار اتبدّل، العدد زي ما هو)، domain `117 passed` (اختبار `schemas.test.ts:242` بيفحص إن كل سبب من القايمة، فالسبب الجديد بيعدّي)، typecheck نضيف. converge مالوش دعوة (فحص 10 بيستورد ملف جهاز اتمسح `source_device_revoked`).
 
 - [ ] **Step 5: Commit**
 
@@ -2762,7 +3040,7 @@ git push
   - `bootstrapCompany(db: Db, raw: unknown): Promise<{ companyId: string; ownerId: string; password: string }>`: أول شركة وصاحبها (الـ seed بتاع dev ممنوع على السيرفر). بيشتغل بدور الـ API نفسه تحت RLS، وبيرفض إيميل موجود، والباسورد عشوائي 20 حرف بيظهر مرة واحدة. CLI: `node dist/bootstrap-company.mjs` جوه كونتينر الـ API (Task 14 بيبنيه) بـ `ENGAZ_COMPANY_NAME` و`ENGAZ_OWNER_EMAIL` و`ENGAZ_OWNER_NAME`.
   - حزمة `@engaz/admin`: `openAdminClient(apiUrl, email, password, fetchImpl?)`، و`demoPlanSchema` و`runPlan(client, plan, password?)`، وCLI: `apply <plan.json>` (مشروعات ثم مستخدمين ثم خزائن، وكل باسورد جديد بيظهر مرة واحدة)، و`devices`، و`assign-box <box-id> <device-code>`. القيم من البيئة بس (`ENGAZ_API_URL`، `ENGAZ_ADMIN_EMAIL`، `ENGAZ_ADMIN_PASSWORD`). الـ CLI بيدخل كجهاز ويب لصاحب الشركة وبيعمل تسجيل خروج في الآخر، فبيظهر عنده في الأجهزة "سجّل خروج".
   - ملفات الخطة الحقيقية (فيها إيميلات ناس) محلية بس: `tools/admin/*.local.json` في `.gitignore`.
-  - api: 285 → 288. admin: 4 جديد.
+  - api: 293 → 296. admin: 4 جديد.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
 
@@ -3198,7 +3476,7 @@ Run:
 pnpm install
 pnpm --filter @engaz/api test && pnpm --filter @engaz/admin test && pnpm typecheck && pnpm lint
 ```
-Expected: api `288 passed` (285 + 3)، admin `4 passed`، typecheck (ومعاه `@engaz/admin`) نضيف، الـ lint نضيف.
+Expected: api `296 passed` (293 + 3)، admin `4 passed`، typecheck (ومعاه `@engaz/admin`) نضيف، الـ lint نضيف.
 
 - [ ] **Step 5: Commit**
 
@@ -7369,18 +7647,18 @@ docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-
 bash infra/server/master-key.sh ids <env-file>
 ```
 
-3. الأجهزة الموبايل بتنقل لوحدها: كل refresh بيدي الجهاز مفتاح ملف المزامنة الجديد. أما الويب والديسكتوب فنسخة الـ escrow بتتغلّف بالمفتاح الجديد بدخول بالباسورد بس، والجهاز النشط مابيلاقيش الدخول ده في التطبيق طول ما جلسته شغالة (الـ refresh بيمدّها)، فالخطوة 3a بتعمله. مين لسه محتاج مفتاح قديم:
+3. الأجهزة الموبايل بتنقل لوحدها: أول refresh بعد التغيير بيدي الجهاز مفتاح ملف المزامنة الجديد. أما الويب والديسكتوب فنسخة الـ escrow بتتغلّف بالمفتاح الجديد بدخول بالباسورد بس، والجهاز النشط مابيلاقيش الدخول ده في التطبيق طول ما جلسته شغالة (الـ refresh بيمدّها)، فالخطوة 3a بتعمله. الفحص بيعدّ اللي الجهاز **أثبت** إنه خزّنه، مش اللي اتبعت له: الجهاز بيطلع من القايمة في الـ refresh اللي بعد الرد اللي سلّمه المفتاح الجديد (refresh أو دخول بالباسورد)، لما يقدّم التوكن اللي جه مع الرد ده. التطبيق بيعمل الـ refresh ده لوحده خلال حوالي 15 دقيقة طول ما الجهاز أونلاين (عمر الـ access token). مين لسه محتاج مفتاح قديم:
 
 ```bash
 docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> --profile tools run --rm -T migrate node dist/master-keys.mjs devices-on <id>
 ```
 
    - جهاز ويب أو ديسكتوب نشط: الخطوة 3a.
-   - موبايل: أول ما يتصل بالنت ويعمل refresh.
+   - موبايل: بعد ما يتصل بالنت ويعمل refresh مرتين (الأول بيسلّمه المفتاح الجديد، والتاني بيثبت إنه خزّنه)، يعني حوالي ربع ساعة أونلاين.
    - جهاز اتلغى من غير مسح: ملفاته لسه بتتقبل وبتتحجز (A6)، فبيفضل محسوب. إلغاء عادي مايشيلوش من الفحص: لما المحاسب يستورد آخر ملف منه، صاحب الشركة يعمل له "إلغاء ومسح" (revoke + wipe).
-   - جهاز عمل تسجيل خروج وهو أونلاين: بيتحسب 30 يوم من الخروج لو مفتاح ملفه هو القديم، عشان التصدير اللي بيسبق الخروج لسه ممكن ماوصلش للمحاسب (راجع 4). بعد الـ 30 يوم بيطلع لوحده.
+   - جهاز عمل تسجيل خروج وهو أونلاين: بيتحسب 30 يوم من الخروج لو آخر مفتاح ملف أثبته هو القديم، عشان التصدير اللي بيسبق الخروج لسه ممكن ماوصلش للمحاسب (راجع 4). الخروج نفسه مش إثبات، فجهاز خد المفتاح الجديد في refresh وخرج قبل الـ refresh اللي بعده بيتحسب كمان. بعد الـ 30 يوم بيطلع لوحده.
    - جهاز نشط مش هيرجع (موبايل ضاع من غير ما يتلغى، أو بيانات المتصفح اتمسحت، أو خروج offline ماوصلش السيرفر، C12): بعد ما آخر ملف منه يتستورد، صاحب الشركة يعمل "إلغاء ومسح". من غير كده بيفضل محسوب وبيمنع الشيل للأبد.
-   - جهاز مستخدم متوقف: لحد ما صاحب الشركة يرجّعه ويسجّل دخول بالباسورد، أو يلغي الجهاز (إلغاء ومسح بعد استيراد ملفه).
+   - جهاز مستخدم متوقف: لحد ما صاحب الشركة يرجّعه ويسجّل دخول بالباسورد (والـ refresh اللي بعده، لوحده خلال ربع ساعة)، أو يلغي الجهاز (إلغاء ومسح بعد استيراد ملفه).
 
 3a. (قرار D-R1) الويب والديسكتوب النشطين اللي الفحص لسه بيعدّهم: الأمر ده بينهي جلسة الـ refresh لكل جهاز منهم بالسبب الهادي بتاع إيقاف المستخدم (`admin_disable`)، ومابيلغيش جهاز ومابيمسح حاجة ومابيلمسش موبايل. قول لأصحاب الأجهزة قبل ما تشغّله:
 
@@ -7388,8 +7666,10 @@ docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-
 bash infra/server/master-key.sh end-sessions <env-file> <id> --project <project>
 ```
 
-   - كل جهاز بيظهر له تنبيه "المزامنة واقفة" مرة واحدة، وصاحبه بيدوس "دخول بالباسورد" ويدخل مرة: الجهاز نفسه بيكمّل، والشغل المحلي كله موجود، ونسخة الـ escrow بتتغلّف بالمفتاح الحالي فبيطلع من الفحص.
-   - الأمر آمن يتعاد: بيجيب بس الأجهزة اللي لسه على المفتاح (جهاز كان في refresh وقت التشغيل ممكن يطلع له جلسة جديدة).
+   - كل جهاز بيظهر له تنبيه "المزامنة واقفة" مرة واحدة، وصاحبه بيدوس "دخول بالباسورد" ويدخل مرة: الجهاز نفسه بيكمّل، والشغل المحلي كله موجود، ونسخة الـ escrow بتتغلّف بالمفتاح الحالي قبل ما توكن الدخول يتخزّن.
+   - الجهاز بيطلع من الفحص في أول refresh بعد الدخول ده، مش في الدخول نفسه (رد الدخول ممكن يضيع في السكة)، والتطبيق بيعمله لوحده خلال حوالي 15 دقيقة طول ما الجهاز أونلاين. فشغّل الفحص (خطوة 3) تاني بعد ربع ساعة من آخر دخول.
+   - جهاز دخل بالباسورد وماعملش refresh بعدها (اتقفل على طول، أو فضل offline): بيفضل في الفحص. خلّي صاحبه يفتح التطبيق عليه وهو أونلاين ربع ساعة (الـ refresh بيحصل لوحده، من غير دخول تاني)، وبعدين الفحص تاني. لو الجهاز مش هيرجع أونلاين: نفس "جهاز نشط مش هيرجع" في خطوة 3 (بعد ما آخر ملف منه يتستورد، صاحب الشركة يعمل له "إلغاء ومسح").
+   - الأمر آمن يتعاد: بيجيب بس الأجهزة اللي لسه على المفتاح (جهاز كان في refresh وقت التشغيل ممكن يطلع له جلسة جديدة)، ومابينهيش تاني جلسة جهاز أحدث جلسة ليه دخول بالباسورد شغال على مفتاح غير ده (دخل وبس لسه ماعملش refresh)، فمحدش بيشوف التنبيه مرتين.
    - جهاز كان آخر رد refresh ليه ضاع في السكة ممكن يسيب صف `auth.refresh_reuse` في الـ audit بعد الأمر ده: ده متوقع ومش اختراق، ومفيش حاجة بتضيع.
    - الـ `drop` في خطوة 5 بيفضل مرفوض لحد ما الفحص (خطوة 3) يطبع `no device needs master key <id>`، ومفيش طريقة لتخطي ده.
 4. قبل الشيل: كل ملف مزامنة وصل للمحاسب اتستورد (ملف اتصدّر قبل ما الجهاز ياخد المفتاح الجديد مقفول بالقديم)، ومعاهم ملفات التصدير اللي اتعملت قبل تسجيل خروج أونلاين في آخر 30 يوم.
@@ -7426,7 +7706,7 @@ pnpm stack:down && pnpm stack:up   # the dev stack on its new digests; same imag
 Expected:
 - ops `10 passed`؛ الـ lint والـ typecheck نضاف (ومعاهم `@engaz/ops`)؛ `compose-ok`.
 - صورة `engaz-api:local` أصغر من 300MB (أول بناء حوالي 5 دقايق).
-- `migrations applied` (`0000..0012`)، وسكريبت الأدوار عدّى، و`{"ok":true}` من `/api/ready`، وسطرين `engaz_api` و`engaz_powersync` (الـ API وPowerSync شغالين بالأدوار الجديدة، مش بصاحب الداتابيز). بعدها `docker ps --filter name=engaz-check -q` فاضي.
+- `migrations applied` (`0000..0013`)، وسكريبت الأدوار عدّى، و`{"ok":true}` من `/api/ready`، وسطرين `engaz_api` و`engaz_powersync` (الـ API وPowerSync شغالين بالأدوار الجديدة، مش بصاحب الداتابيز). بعدها `docker ps --filter name=engaz-check -q` فاضي.
 - الـ dev stack بيرجع healthy على نفس الصور.
 - التجربة الكاملة (converge والباك أب والاسترجاع) في Task 15.
 
@@ -7478,8 +7758,8 @@ RUN apt-get update \
 # the unpublished tables (password and refresh-token hashes). PowerSync decodes with pgoutput, which stays held to the
 # publication, so the image keeps pgoutput and drops test_decoding (Task 3 review, Important 2). That closes this one
 # route only: REPLICATION still allows BASE_BACKUP over the same connection (a copy of the whole cluster), which stock
-# Postgres cannot refuse, so the PowerSync password is as sensitive as the owner's. The password hashes in such a copy
-# stay safe from offline cracking because the API mixes in a pepper only it holds (Task 19, decision D-T3).
+# Postgres cannot refuse, so the PowerSync password is as sensitive as the owner's. Every password hash made with the
+# API's pepper (Task 19, decision D-T3; on the server, all of them) stays safe from offline cracking in such a copy.
 RUN rm -f /usr/lib/postgresql/18/lib/test_decoding.so \
   && rm -rf /usr/lib/postgresql/18/lib/bitcode/test_decoding /usr/lib/postgresql/18/lib/bitcode/test_decoding.index.bc \
   && test ! -e /usr/lib/postgresql/18/lib/test_decoding.so \
@@ -7848,8 +8128,8 @@ compose exec -T pg-db psql -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -f /enga
 # The sync role decodes WAL only through pgoutput (held to the publication): the image has no test_decoding, so a slot
 # of its own cannot stream the unpublished tables' changes (Task 3 review, Important 2). That closes this one route
 # only: REPLICATION still allows BASE_BACKUP (a copy of the whole cluster), so the PowerSync password is as sensitive as
-# the owner's, and the password hashes in such a copy stay safe from offline cracking only through the pepper (Task 19,
-# decision D-T3). Local socket, no password.
+# the owner's, and only the pepper keeps a password hash in such a copy safe from offline cracking: every hash made with
+# it, which on the server is all of them (Task 19, decision D-T3). Local socket, no password.
 if compose exec -T pg-db psql -X -U engaz_powersync -d "$PG_DB" -tAc \
   "select pg_create_logical_replication_slot('engaz_probe', 'test_decoding')" >"$OUT/decoding-probe.log" 2>&1; then
   compose exec -T pg-db psql -X -U "$PG_USER" -d "$PG_DB" -tAc "select pg_drop_replication_slot('engaz_probe')" >/dev/null
@@ -7914,7 +8194,7 @@ bash infra/server/smoke.sh local
 ```
 Expected:
 - `PASS`، و`compose-ok`، و`smoke-compose-ok`.
-- `smoke.sh local` (حوالي 10 دقايق أول مرة بسبب البناء): الـ migrations `0000..0012`، وسكريبت الأدوار عدّى، و`PASS no test_decoding for the sync role`، و`36/36 PASS` من converge قصاد الـ API وPowerSync جوه الكونتينرات (يعني PowerSync شغال بـ `engaz_powersync` بقراية الجداول المنشورة بس، والـ API بـ `engaz_api`)، وفحص المفتاح الرئيسي على الـ bundle الحقيقي: سطر `N device(s) still need master key <id>` (والـ exit غير 0) للمفتاح الحالي، وسطر `no device needs master key 0000000000000000`، وسطر `ended the sessions of 0 web or desktop device(s)` (مراجعة ثانية N3)، وسطر `backup repo2 type=...` و`backup done` في `$OUT/backup.log`، و`PASS restore drill repo1` و`PASS restore drill repo2` بأعداد صفوف (companies ≥ 1)، وفي الآخر `PASS smoke (local)`. بعدها `docker ps --filter name=engaz-smoke -q` فاضي و`docker volume ls -q --filter name=engaz-smoke` فاضي.
+- `smoke.sh local` (حوالي 10 دقايق أول مرة بسبب البناء): الـ migrations `0000..0013`، وسكريبت الأدوار عدّى، و`PASS no test_decoding for the sync role`، و`36/36 PASS` من converge قصاد الـ API وPowerSync جوه الكونتينرات (يعني PowerSync شغال بـ `engaz_powersync` بقراية الجداول المنشورة بس، والـ API بـ `engaz_api`)، وفحص المفتاح الرئيسي على الـ bundle الحقيقي: سطر `N device(s) still need master key <id>` (والـ exit غير 0) للمفتاح الحالي، وسطر `no device needs master key 0000000000000000`، وسطر `ended the sessions of 0 web or desktop device(s)` (مراجعة ثانية N3)، وسطر `backup repo2 type=...` و`backup done` في `$OUT/backup.log`، و`PASS restore drill repo1` و`PASS restore drill repo2` بأعداد صفوف (companies ≥ 1)، وفي الآخر `PASS smoke (local)`. بعدها `docker ps --filter name=engaz-smoke -q` فاضي و`docker volume ls -q --filter name=engaz-smoke` فاضي.
 - `bash infra/server/smoke.sh local` مرة تانية بيعدّي كمان (فولدر التشغيلة اللي فاتت بيتمسح، m11).
 - لو converge فشل في فحص بيقرا داتا PowerSync (مثلاً 0 صفوف): يبقى دور `engaz_powersync` ناقصه صلاحية. شوف `$OUT/stack.log` (سطور powersync). الصلاحيات المطلوبة في توثيق PowerSync لـ Postgres (REPLICATION، وBYPASSRLS، وSELECT على جداول الـ publication) هي اللي في `server-roles.sql` بالظبط؛ أي سطر زيادة يتسجل في التقرير، ومن غير ما `user_credentials` و`refresh_sessions` ياخدوا أي صلاحية (I4).
 - لو `PASS restore drill repo2` فشل بـ "did not finish recovery": `docker logs` للكونتينر في الرسالة؛ الـ recovery لازم يكون على نفس شبكة الاسترجاع (I9).
@@ -9369,7 +9649,7 @@ pnpm lint && pnpm typecheck
 pnpm exec turbo run test --concurrency=2 --force
 for run in 1 2 3 4 5; do pnpm --filter @engaz/data exec vitest run test/crash.test.ts; done
 ```
-Expected: الـ lint والـ typecheck نضاف؛ turbo: 11 task `successful` (domain 117، i18n 87، ui 15، db 25، sync 12، api 288، data 119، desktop 43، app 122، admin 4، ops 10 = 842؛ Task 19 بيوصّلهم لـ 853)؛ والـ crash test بيعدّي 5 مرات. (`smoke.sh` اتشغّل في Task 16 بالأوامر نفسها اللي الـ job التاني بيشغّلها.)
+Expected: الـ lint والـ typecheck نضاف؛ turbo: 11 task `successful` (domain 117، i18n 87، ui 15، db 25، sync 12، api 296، data 119، desktop 43، app 122، admin 4، ops 10 = 850؛ Task 19 بيوصّلهم لـ 866)؛ والـ crash test بيعدّي 5 مرات. (`smoke.sh` اتشغّل في Task 16 بالأوامر نفسها اللي الـ job التاني بيشغّلها.)
 
 - [ ] **Step 3: فحص الريبو public وCommit**
 
@@ -9418,41 +9698,41 @@ Expected: GitHub بيشغّل الـ workflow والـ jobs التنين بيت�
 
 **Files:**
 - Modify: `packages/db/src/schema.ts`
-- Create (مولّد): `packages/db/migrations/0013_password_pepper.sql` و`meta/0013_snapshot.json` وسطر في `meta/_journal.json`
-- Modify: `apps/api/src/auth/passwords.ts` (الملف كله)، `apps/api/src/config.ts`، `apps/api/src/auth/sessions.ts`، `apps/api/src/routes/admin-users.ts`، `apps/api/scripts/bootstrap-company.ts`، `apps/api/scripts/seed-dev.ts`، `apps/api/scripts/bundle.mjs`
+- Create (مولّد، ومعاه trigger بالإيد): `packages/db/migrations/0014_password_pepper.sql` و`meta/0014_snapshot.json` وسطر في `meta/_journal.json`
+- Modify: `apps/api/src/auth/passwords.ts` (الملف كله)، `apps/api/src/config.ts`، `apps/api/src/auth/sessions.ts`، `apps/api/src/routes/auth.ts`، `apps/api/src/routes/admin-users.ts`، `apps/api/scripts/bootstrap-company.ts`، `apps/api/scripts/seed-dev.ts`، `apps/api/scripts/bundle.mjs`
 - Create: `apps/api/scripts/set-password.ts`، `apps/api/test/pepper.test.ts`، `tools/ops/test/compose.test.ts`
 - Modify: `apps/api/test/helpers.ts`، `apps/api/test/config.test.ts`، `apps/api/test/passwords.test.ts` (الملف كله)، `apps/api/test/bootstrap.test.ts` (الملف كله)، `tools/ops/test/make-env.test.ts`
 - Modify: `infra/server/make-env.sh`، `infra/server/.env.example`، `infra/server/docker-compose.yaml`، `infra/server/api.Dockerfile` (تعليق)، `infra/server/smoke.sh`، `infra/server/RUNBOOK.md`، `infra/dev/.env.example`
 - محلي بس (متجاهل في git، مابيتعملوش commit): سطر `PASSWORD_PEPPER_HEX` في `infra/dev/.env`
 
 **Interfaces:**
-- Consumes: `hashPassword` و`verifyPassword` و`verifyDummyPassword` و`DUMMY_HASH` (M1a، `apps/api/src/auth/passwords.ts`)؛ `login` بشكل Task 6؛ `ApiConfig` و`testConfig` بشكل Tasks 4 و6؛ `bootstrapCompany` و`bootstrap.test.ts` (Task 8)؛ `make-env.sh` و`make-env.test.ts` و`bundle.mjs` و`api.Dockerfile` و`RUNBOOK.md` (Task 14)، والـ compose و`smoke.sh` بشكل Tasks 15 و16؛ `writeAudit`.
-- Produces (قرار D-T3، مراجعة Task 3: دور PowerSync لازمه `REPLICATION`، و`REPLICATION` بيسمح كمان بـ `BASE_BACKUP` على نفس اتصال `replication=database`، يعني نسخة كاملة من الـ cluster ومعاها hashes الباسوردات، وPostgres العادي مالوش طريقة يرفضه. الـ pepper سر الـ API بس اللي معاه، فنسخة زي دي مابتتكسرش offline):
-  - migration `0013` (مولّدة): `user_credentials.pepper_id smallint NOT NULL DEFAULT 0`. `0` = hash من قبل الـ pepper (من غير `secret`)، و`1` = الـ pepper الحالي. كل صف موجود بياخد `0` لوحده. في Drizzle: `userCredentials.pepperId` (`smallint('pepper_id').notNull().default(0)`).
-  - `apps/api/src/auth/passwords.ts` (argon2 0.45.2 بياخد `secret: Buffer` في `hash` وفي `verify`، ومابيكتبوش في نص الـ PHC، فـ hash بـ pepper وhash من غيره شكلهم واحد، و`pepper_id` هو اللي بيفرّق):
+- Consumes: `hashPassword` و`verifyPassword` و`verifyDummyPassword` و`DUMMY_HASH` و`isAcceptablePassword` (M1a، `apps/api/src/auth/passwords.ts`)؛ `login` و`MAX_FAILED_LOGINS` بشكل Task 6 (ومعاه fix round 1)؛ صيغة `masterKeyId` (Task 6) لاسم الـ pepper؛ `ApiConfig` و`testConfig` بشكل Tasks 4 و6؛ `bootstrapCompany` و`bootstrap.test.ts` (Task 8)؛ `make-env.sh` و`make-env.test.ts` و`bundle.mjs` و`api.Dockerfile` و`RUNBOOK.md` (Task 14)، والـ compose و`smoke.sh` بشكل Tasks 15 و16؛ `writeAudit`؛ وفي `RUNBOOK.md` أدوات M1c-2 (`backup.sh` و`run.sh` و`stack.sh`) لإجراء الـ pepper اللي ضاع بس.
+- Produces (قرار D-T3، مراجعة Task 3: دور PowerSync لازمه `REPLICATION`، و`REPLICATION` بيسمح كمان بـ `BASE_BACKUP` على نفس اتصال `replication=database`، يعني نسخة كاملة من الـ cluster ومعاها hashes الباسوردات، وPostgres العادي مالوش طريقة يرفضه. الـ pepper سر الـ API بس اللي معاه، فكل hash اتعمل بيه مابيتكسرش offline في نسخة زي دي؛ ومراجعة Task 19، `.superpowers/sdd/m1c1-plan-pepper-review.md`: pepper غلط لازم يبان، ومايتعملش واحد جديد من غير قصد، ومفيش نسخة تتمسح قبل ما الـ id يثبت إنها غلط):
+  - migration `0014` (مولّدة، ومعاها trigger مكتوب بالإيد في نفس الملف): `user_credentials.pepper_key_id text` (بيقبل `NULL`). `NULL` = hash من قبل الـ pepper (من غير `secret`)، وأي قيمة تانية = id الـ pepper اللي الـ hash اتعمل بيه. كل صف موجود بياخد `NULL` لوحده. الـ trigger `user_credentials_pepper_named` (مراجعة m4) بيرفض بـ `23502` أي كتابة hash من غير id: صف جديد من غيره، أو hash جديد على صف `NULL`، أو شيل الـ id من صف؛ فصف `NULL` مابيكونش غير صف من قبل الـ migration دي، وكاتب نسي الـ id بيقع على طول بدل ما يسيب مستخدم مابيعرفش يدخل. في Drizzle: `userCredentials.pepperKeyId` (`text('pepper_key_id')`).
+  - `apps/api/src/auth/passwords.ts` (argon2 0.45.2 بياخد `secret: Buffer` في `hash` وفي `verify`، ومابيكتبوش في نص الـ PHC، فـ hash بـ pepper وhash من غيره شكلهم واحد، والـ id هو اللي بيفرّق):
     ```ts
-    export const PEPPER_ID_NONE = 0;
-    export const PEPPER_ID_CURRENT = 1;
-    export interface PasswordHashRow { passwordHash: string; pepperId: typeof PEPPER_ID_CURRENT }
-    export interface StoredPassword { passwordHash: string; pepperId: number }
+    export function pepperKeyId(pepper: Buffer): string;
+    export interface PasswordHashRow { passwordHash: string; pepperKeyId: string }
+    export interface StoredPassword { passwordHash: string; pepperKeyId: string | null }
+    export class PepperMismatchError extends Error { readonly rowPepperKeyId: string; readonly apiPepperKeyId: string }
     export function randomPassword(): string;
     export async function hashPassword(password: string, pepper: Buffer): Promise<PasswordHashRow>;
     export async function verifyPassword(stored: StoredPassword, password: string, pepper: Buffer): Promise<boolean>;
     export async function verifyDummyPassword(password: string): Promise<false>;
     ```
-    `hashPassword` هو الطريق الوحيد لعمل hash: argon2id بنفس الإعدادات والـ pepper كـ `secret`، وبيرجّع العمودين مع بعض، فكل كتابة (`admin-users.ts`، و`bootstrap-company.ts`، و`set-password.ts`، و`seed-dev.ts`، وترقية الدخول، و`seedTestCompany`) بتعمل spread للنتيجة وبتكتب `pepper_id = 1` في نفس الأمر. `verifyPassword`: `pepper_id = 0` من غير `secret`، و`1` بالـ pepper، فـ pepper غلط مابيتحققش أبداً؛ أي id تاني error (الدخول بيرد 5xx ومابيعدّش محاولة فاشلة). pepper مش 32 بايت بيترفض. `verifyDummyPassword` و`isAcceptablePassword` زي ما هم. `randomPassword()`: 20 حرف (A1).
+    `pepperKeyId` (مراجعة I1): أول 16 hex من SHA-256 على `engaz-password-pepper-id-v1:` + الـ pepper hex بحروف صغيرة، زي `masterKeyId`؛ و`make-env.sh pepper-id` بيحسب نفس الـ id بـ openssl (اختبارين بيثبّتوا `d62f96d961f588c1` لـ `'5e'.repeat(32)`). ده اسم الـ pepper عند المشغّل وعند أحمد، مش الـ pepper. `hashPassword` هو الطريق الوحيد لعمل hash: argon2id بنفس الإعدادات والـ pepper كـ `secret`، وبيرجّع العمودين مع بعض، فكل كتابة (`admin-users.ts`، و`bootstrap-company.ts`، و`set-password.ts`، و`seed-dev.ts`، وترقية الدخول، و`seedTestCompany`) بتعمل spread للنتيجة وبتكتب الـ id في نفس الأمر. `verifyPassword`: صف `NULL` من غير `secret`، وصف عليه id الـ pepper بتاع الـ API بالـ pepper، فـ pepper غلط مابيتحققش أبداً؛ صف عليه أي id تاني بيرمي `PepperMismatchError` (رسالته فيها الـ id التنين بس، ومش `false` أبداً). pepper مش 32 بايت بيترفض. `verifyDummyPassword` و`isAcceptablePassword` زي ما هم. `randomPassword()`: 20 حرف (A1)، و`bootstrap-company.ts` بيستعمله بدل `newPassword` بتاعه (مراجعة m8).
   - `apps/api/src/config.ts`: `passwordPepperFromEnv(env?: NodeJS.ProcessEnv): Buffer` و`ApiConfig.passwordPepper: Buffer` (إجباري). ناقص أو فاضي: `Missing environment variable PASSWORD_PEPPER_HEX`؛ مش 64 hex: `PASSWORD_PEPPER_HEX must be 64 hex characters (openssl rand -hex 32)`. القيمة عمرها ما بتدخل رسالة خطأ ولا log. الـ seed والـ CLIs بيقروها بنفس الدالة.
-  - `login`: أي دخول باسورده صح على `pepper_id = 0` بيعمل الـ hash تاني بالـ pepper في نفس فتحة الـ argon2 gate (من غير transaction مفتوحة، مراجعة M6)، وبيكتبه في نفس transaction الدخول، بعد فحص القفل، وعلى نفس الـ hash اللي اتحقق بس (`WHERE pepper_id = 0 AND password_hash = <القديم>`)، فباسورد اتغيّر في النص (`set-password`) مابيرجعش للقديم. ده بيحصل في كل رد بعد باسورد صح (الـ 200، و`user_disabled`، و`device_revoked`، و`device_unknown`). باسورد غلط مابيلمسش الصف.
+  - `login` (مراجعة I1): صف عليه id غير id الـ pepper بتاع الـ API بيرجّع `{ kind: 'pepper_mismatch'; rowPepperKeyId: string; apiPepperKeyId: string }` قبل فحص القفل ومن غير argon2: ولا محاولة فاشلة بتتعد، ولا قفل، ولا صف `auth.locked`. الـ route بيرد `500 { error: 'server_misconfigured' }` (التطبيق بيعرض `login.refused` بالكود ده، مش "باسورد غلط") وبيكتب سطر log `password_pepper_mismatch` فيه الـ id التنين بس. وأي دخول باسورده صح على صف `NULL` بيعمل الـ hash تاني بالـ pepper في نفس فتحة الـ argon2 gate (من غير transaction مفتوحة، مراجعة M6)، ما عدا باسورد قواعد النهارده بترفضه (مراجعة m2: `hashPassword` كان هيرمي، فالصف بيفضل زي ما هو وبيتحقق عادي)، وبيكتبه في نفس transaction الدخول، بعد فحص القفل، وعلى نفس الـ hash اللي اتحقق بس (`WHERE pepper_key_id IS NULL AND password_hash = <القديم>`)، فباسورد اتغيّر في النص (`set-password`) مابيرجعش للقديم (مراجعة m3: اختبار بيثبّته). ده بيحصل في كل رد بعد باسورد صح (الـ 200، و`user_disabled`، و`device_revoked`، و`device_unknown`). باسورد غلط مابيلمسش الصف.
   - `bootstrapCompany(db: Db, raw: unknown, pepper: Buffer): Promise<BootstrapResult>`؛ الـ CLI بياخد الـ pepper من `PASSWORD_PEPPER_HEX` قبل أي شغل على الداتابيز (خدمة `api`، زي ما M1c-2 Tasks 11 و17 بيشغّلوه).
-  - `setPassword(db: Db, raw: unknown, pepper: Buffer): Promise<SetPasswordResult>` (`{ userId: string; companyId: string; password: string }`) في `apps/api/scripts/set-password.ts`، وCLI `node dist/set-password.mjs <email-or-phone>` في خدمة `migrate`: باسورد عشوائي 20 حرف بيظهر مرة واحدة، بالـ pepper الحالي، والقفل بيتفك، وسطر audit `user.password_set`؛ الأجهزة والجلسات والشغل المحلي زي ما هم. ده طريق الرجوع لو الـ pepper ضاع (`RUNBOOK.md`)، ومافيش أي طريق CLI تاني في الخطة بيدّي مستخدم موجود باسورد جديد.
+  - `setPassword(db: Db, raw: unknown, pepper: Buffer): Promise<SetPasswordResult>` (`{ userId: string; companyId: string; password: string }`) في `apps/api/scripts/set-password.ts`، وCLI `node dist/set-password.mjs <email-or-phone>` في خدمة `api` (زي `bootstrap-company.mjs`؛ مراجعة m1: الـ pepper للـ API بس): باسورد عشوائي 20 حرف بيظهر مرة واحدة، بالـ pepper بتاع الخدمة، والقفل بيتفك، وسطر audit `user.password_set` فيه `after: { via: 'set-password' }` (مراجعة m8: مفيش حد عامل دخول، فالـ user بتاع السطر هو صاحب الباسورد)؛ الأجهزة والجلسات والشغل المحلي زي ما هم. ده طريق الرجوع لو الـ pepper ضاع (`RUNBOOK.md`)، ومافيش أي طريق CLI تاني في الخطة بيدّي مستخدم موجود باسورد جديد.
   - `TEST_PEPPER_HEX` (`'5e'.repeat(32)`، ثابت) و`testConfig.passwordPepper` في `apps/api/test/helpers.ts`.
-  - `make-env.sh`: `PASSWORD_PEPPER_HEX` (64 hex) في المفاتيح: `new` بيعمله، و`upgrade` بيحافظ عليه زي أي قيمة (ومع `--rotate-master-key` و`--rotate-jwt` كمان) وبيعمله بس لو الملف القديم مافيهوش المفتاح؛ مفيش فلاج تدوير (`--rotate-pepper` بيترفض بـ exit 2)؛ عمره ما بيروح `<env>.pgbackrest`. ملف الـ stack بقى فيه 21 مفتاح.
-  - `docker-compose.yaml`: `PASSWORD_PEPPER_HEX: ${PASSWORD_PEPPER_HEX:?...}` في `api` (الدخول، و`bootstrap-company.mjs`) و`migrate` (`set-password.mjs`) بس. ولا `powersync` ولا `pg-db` ولا `pg-storage` ولا `backup` ولا `uptime-kuma`، ولا أي بلوك `x-` بيتدمج في خدمة (`compose.test.ts` بالأسامي).
-  - `smoke.sh` بيشغّل `dist/set-password.mjs` الحقيقي في خدمة `migrate` على مستخدم مش موجود (مابيغيّرش حاجة)، زي ما بيشغّل `master-keys.mjs`.
+  - `make-env.sh` (مراجعة I2): `PASSWORD_PEPPER_HEX` (64 hex) في المفاتيح. `new` بيعمله. `upgrade` بيحافظ على pepper سليم زي أي قيمة (ومع `--rotate-master-key` و`--rotate-jwt` كمان)، وعمره ما بيعمل واحد جديد من نفسه لملف كان فيه pepper: pepper جديد بس لملف M0 (مابيسمّيش ملف pgBackRest: أول upgrade، M1c-2 Task 9) أو بـ `--new-pepper`؛ وأي ملف تاني من غير pepper سليم بيترفض (exit 2) قبل ما يكتب حاجة، ورسالته بتشاور على `RUNBOOK.md`. `--new-pepper` بيرفض ملف لسه فيه pepper سليم. كل pepper جديد بيتطبع معاه سطر `PASSWORD_PEPPER_HEX is new, id <id>: ...`. `make-env.sh pepper-id <env-file>` بيطبع `pepper <id>` بس، وبيرفض ملف من غير pepper سليم. مفيش فلاج تدوير (`--rotate-pepper` بيترفض بـ exit 2)؛ والـ pepper عمره ما بيروح `<env>.pgbackrest`. ملف الـ stack بقى فيه 21 مفتاح.
+  - `docker-compose.yaml`: `PASSWORD_PEPPER_HEX: ${PASSWORD_PEPPER_HEX:?...}` في خدمة `api` بس (الدخول، و`bootstrap-company.mjs`، و`set-password.mjs`؛ مراجعة m1). ولا `migrate` ولا `powersync` ولا `pg-db` ولا `pg-storage` ولا `backup` ولا `uptime-kuma`، ولا أي بلوك `x-` بيتدمج في خدمة، والـ `env_file` الوحيد في الملف هو ملف pgBackRest (`compose.test.ts`، مراجعة m7).
+  - `smoke.sh` بيشغّل `dist/set-password.mjs` الحقيقي في خدمة `api` على مستخدم مش موجود (مابيغيّرش حاجة)، زي ما بيشغّل `master-keys.mjs`، و`make-env.sh pepper-id` على ملف التشغيلة.
   - `infra/server/.env.example` و`infra/dev/.env.example` فيهم المفتاح، و`infra/dev/.env` المحلي بياخد قيمة لو المفتاح ناقص، من غير ما حاجة تتطبع.
-  - `RUNBOOK.md`: قسم الـ pepper (نسخة أحمد، وممنوع التدوير من غير خطة مكتوبة، والرجوع لو ضاع من الملف، والرجوع لو ضاع خالص بـ `set-password`).
+  - `RUNBOOK.md`: قسم الـ pepper: إيه اللي بيحميه، و`api` بس، والـ id ونسخة أحمد باسمها، وقواعد `make-env.sh`، وإن pepper غلط بيرد `server_misconfigured` من غير قفل، وممنوع التدوير من غير خطة مكتوبة، وفحص الـ ids؛ ولو الدخول بيرد `server_misconfigured`: ممنوع إعادة إنشاء `api` قبل ما كل نسخة لسه موجودة (كونتينر الـ `api`، وباك أبات ملف الأسرار، ونسخة أحمد) تتقارن بالـ id، والنسخة اللي الـ id بتاعها مطابق بترجع بنسخة من الملف القديم بختم الوقت؛ ولو مفيش ولا واحدة: pepper جديد بـ `--new-pepper` بس لملف مافيهوش pepper سليم، وقايمة بالدور والشركة (صاحب الشركة الأول، والمتوقفين في الآخر)، و`set-password` لكل واحد، وملفات شركة الفحص على الماك بتتحدّث؛ ورجوع لكل خطوة (مراجعة I3 وm5).
   - الـ CI (Task 18) مالوش تغيير، لأن مفيش job بيكتب `infra/dev/.env`: `checks` بيشغّل الاختبارات على `testConfig` (فيه `TEST_PEPPER_HEX`)، و`stack` بيشغّل `smoke.sh ci`، و`make-env.sh new` بتاعه بيعمل الـ pepper، والـ seed (على الجهاز، بعد `set -a; . "$ENV_FILE"`) والـ API (في الكونتينر) بيقروه من نفس ملف التشغيلة. نفس الكلام لـ E2E (Tasks 16 و17): الـ seed والـ API بيقروا نفس الـ env (`smoke.sh`، أو `infra/dev/.env`).
-  - api: 288 → 297. ops: 10 → 12.
+  - api: 296 → 309. ops: 10 → 13.
 
 - [ ] **Step 1: اكتب الاختبارات الفاشلة**
 
@@ -9460,13 +9740,13 @@ Expected: GitHub بيشغّل الـ workflow والـ jobs التنين بيت�
 ```ts
 import argon2 from 'argon2';
 import { describe, expect, it, vi } from 'vitest';
-import { DUMMY_HASH, hashPassword, isAcceptablePassword, PEPPER_ID_CURRENT, PEPPER_ID_NONE, verifyDummyPassword, verifyPassword } from '../src/auth/passwords';
+import { DUMMY_HASH, hashPassword, isAcceptablePassword, PepperMismatchError, pepperKeyId, verifyDummyPassword, verifyPassword } from '../src/auth/passwords';
 
 /** D-T3: the pepper these tests hash with, and another one that must never verify. */
 const PEPPER = Buffer.alloc(32, 0x5e);
 const OTHER_PEPPER = Buffer.alloc(32, 0xa7);
-/** A row as hashPassword writes it: always pepper id 1. */
-const peppered = (passwordHash: string) => ({ passwordHash, pepperId: PEPPER_ID_CURRENT });
+/** A row as hashPassword writes it: always the id of the pepper it used. */
+const peppered = (passwordHash: string) => ({ passwordHash, pepperKeyId: pepperKeyId(PEPPER) });
 /** A hash as the API made it before D-T3: argon2id with the same parameters and no secret. */
 const legacyHash = (password: string) => argon2.hash(password, { type: argon2.argon2id, memoryCost: 65_536, timeCost: 3, parallelism: 4 });
 
@@ -9512,7 +9792,7 @@ describe('passwords hardening', () => {
 
   it('matches decomposed and precomposed forms (NFKC)', async () => {
     const pre = 'café-password';
-    const dec = 'café-password';
+    const dec = 'café-password';
     expect(await verifyPassword(await hashPassword(pre, PEPPER), dec, PEPPER)).toBe(true);
     expect(await verifyPassword(await hashPassword(dec, PEPPER), pre, PEPPER)).toBe(true);
   });
@@ -9552,28 +9832,37 @@ describe('passwords hardening', () => {
 });
 
 describe('the password pepper (D-T3)', () => {
-  it("hashes with the pepper as argon2's secret and pepper id 1: only that pepper verifies it, never none and never another", async () => {
+  it('names a pepper by an id, never by the pepper: the id make-env.sh pepper-id prints (review I1)', () => {
+    expect(pepperKeyId(PEPPER)).toBe('d62f96d961f588c1');
+    expect(pepperKeyId(OTHER_PEPPER)).toMatch(/^[0-9a-f]{16}$/);
+    expect(pepperKeyId(OTHER_PEPPER)).not.toBe(pepperKeyId(PEPPER));
+  });
+
+  it("hashes with the pepper as argon2's secret and stores its id: only that pepper verifies it, never none and never another", async () => {
     const hash = await hashPassword('correct horse battery', PEPPER);
-    expect(hash.pepperId).toBe(PEPPER_ID_CURRENT);
+    expect(hash.pepperKeyId).toBe(pepperKeyId(PEPPER));
     expect(await argon2.verify(hash.passwordHash, 'correct horse battery', { secret: PEPPER })).toBe(true);
     expect(await argon2.verify(hash.passwordHash, 'correct horse battery')).toBe(false);
-    expect(await verifyPassword(hash, 'correct horse battery', OTHER_PEPPER)).toBe(false);
-    expect(await verifyPassword({ ...hash, pepperId: PEPPER_ID_NONE }, 'correct horse battery', PEPPER)).toBe(false);
+    expect(await argon2.verify(hash.passwordHash, 'correct horse battery', { secret: OTHER_PEPPER })).toBe(false);
+    expect(await verifyPassword({ ...hash, pepperKeyId: null }, 'correct horse battery', PEPPER)).toBe(false);
     await expect(hashPassword('correct horse battery', Buffer.alloc(0))).rejects.toThrow('32 bytes');
   });
 
-  it('still verifies a hash from before the pepper (pepper id 0) with no secret, whatever the pepper, and never as pepper id 1', async () => {
+  it('still verifies a hash from before the pepper (no pepper id) with no secret, whatever the pepper, and never as a peppered one', async () => {
     const legacy = await legacyHash('correct horse battery');
     for (const pepper of [PEPPER, OTHER_PEPPER]) {
-      expect(await verifyPassword({ passwordHash: legacy, pepperId: PEPPER_ID_NONE }, 'correct horse battery', pepper)).toBe(true);
+      expect(await verifyPassword({ passwordHash: legacy, pepperKeyId: null }, 'correct horse battery', pepper)).toBe(true);
     }
-    expect(await verifyPassword({ passwordHash: legacy, pepperId: PEPPER_ID_NONE }, 'wrong password!!', PEPPER)).toBe(false);
+    expect(await verifyPassword({ passwordHash: legacy, pepperKeyId: null }, 'wrong password!!', PEPPER)).toBe(false);
     expect(await verifyPassword(peppered(legacy), 'correct horse battery', PEPPER)).toBe(false);
   });
 
-  it('answers a pepper id this API does not hold with an error, never a false: the login answers 5xx and counts no failed attempt', async () => {
-    const hash = await hashPassword('correct horse battery', PEPPER);
-    await expect(verifyPassword({ ...hash, pepperId: 2 }, 'correct horse battery', PEPPER)).rejects.toThrow('pepper_id 2');
+  it('answers a row made with another pepper with an error naming both ids, never a false: the login would count a false (review I1)', async () => {
+    const hash = await hashPassword('correct horse battery', OTHER_PEPPER);
+    const failure = await verifyPassword(hash, 'correct horse battery', PEPPER).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(PepperMismatchError);
+    expect(failure).toMatchObject({ rowPepperKeyId: pepperKeyId(OTHER_PEPPER), apiPepperKeyId: pepperKeyId(PEPPER) });
+    expect((failure as Error).message).toBe(`user_credentials.pepper_key_id ${pepperKeyId(OTHER_PEPPER)} is not the pepper this API holds (${pepperKeyId(PEPPER)})`);
   });
 });
 ```
@@ -9581,18 +9870,21 @@ describe('the password pepper (D-T3)', () => {
 `apps/api/test/pepper.test.ts`:
 ```ts
 import argon2 from 'argon2';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { auditLog, userCredentials } from '@engaz/db';
 import { newId } from '@engaz/domain';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { setPassword } from '../scripts/set-password';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setPassword, type SetPasswordResult } from '../scripts/set-password';
 import { buildApp } from '../src/app';
-import { PEPPER_ID_CURRENT, PEPPER_ID_NONE } from '../src/auth/passwords';
+import { pepperKeyId } from '../src/auth/passwords';
+import { MAX_FAILED_LOGINS } from '../src/auth/sessions';
 import { loginAs, seedTestCompany, startTestEnv, TEST_PASSWORD, testConfig, type TestEnv } from './helpers';
 
-/** D-T3: the same database behind an API that holds another pepper, as after a lost pepper. */
+/** D-T3: the same database behind an API that holds another pepper, as after a wrong or lost pepper. */
 const OTHER_PEPPER = Buffer.alloc(32, 0xa7);
+/** The id of the pepper the test API holds (TEST_PEPPER_HEX). */
+const API_PEPPER_ID = pepperKeyId(testConfig.passwordPepper);
 let env: TestEnv;
 let otherPepper: FastifyInstance;
 
@@ -9616,22 +9908,28 @@ async function credentialOf(userId: string): Promise<typeof userCredentials.$inf
   return row;
 }
 
-/** A row as the API wrote it before D-T3: argon2id with no secret, and no pepper id, so the column's default (0) stands. */
-async function legacyRow(userId: string, companyId: string): Promise<string> {
-  const passwordHash = await argon2.hash(TEST_PASSWORD, { type: argon2.argon2id, memoryCost: 65_536, timeCost: 3, parallelism: 4 });
-  await env.db.delete(userCredentials).where(eq(userCredentials.userId, userId));
-  await env.db.insert(userCredentials).values({ userId, companyId, passwordHash });
+/**
+ * A row as the API wrote it before D-T3: argon2id with no secret, and no pepper id. Only a row from before migration
+ * 0014 may have none, so it is written the way that migration found it: with the table's triggers off for this one
+ * transaction (session_replication_role, a superuser setting; the test database runs as the superuser).
+ */
+async function legacyRow(userId: string, password: string = TEST_PASSWORD): Promise<string> {
+  const passwordHash = await argon2.hash(password.normalize('NFKC'), { type: argon2.argon2id, memoryCost: 65_536, timeCost: 3, parallelism: 4 });
+  await env.db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.update(userCredentials).set({ passwordHash, pepperKeyId: null }).where(eq(userCredentials.userId, userId));
+  });
   return passwordHash;
 }
 
 describe('the password pepper at login (D-T3)', () => {
   it('makes a hash from before the pepper again with it at the first right password, in the login itself; the next login verifies with the pepper', async () => {
     const company = await seedTestCompany(env.db, newId());
-    const legacy = await legacyRow(company.users.accountant, company.companyId);
-    expect((await credentialOf(company.users.accountant)).pepperId).toBe(PEPPER_ID_NONE);
+    const legacy = await legacyRow(company.users.accountant);
+    expect((await credentialOf(company.users.accountant)).pepperKeyId).toBeNull();
     expect((await login(env.app, company.emails.accountant)).statusCode).toBe(200);
     const upgraded = await credentialOf(company.users.accountant);
-    expect(upgraded.pepperId).toBe(PEPPER_ID_CURRENT);
+    expect(upgraded.pepperKeyId).toBe(API_PEPPER_ID);
     expect(upgraded.passwordHash).not.toBe(legacy);
     expect(await argon2.verify(upgraded.passwordHash, TEST_PASSWORD, { secret: testConfig.passwordPepper })).toBe(true);
     expect(await argon2.verify(upgraded.passwordHash, TEST_PASSWORD)).toBe(false);
@@ -9640,20 +9938,57 @@ describe('the password pepper at login (D-T3)', () => {
 
   it('leaves a hash from before the pepper as it is after a wrong password', async () => {
     const company = await seedTestCompany(env.db, newId());
-    const legacy = await legacyRow(company.users.treasurer, company.companyId);
+    const legacy = await legacyRow(company.users.treasurer);
     expect((await login(env.app, company.emails.treasurer, 'wrong-password-1')).statusCode).toBe(401);
-    expect(await credentialOf(company.users.treasurer)).toMatchObject({ passwordHash: legacy, pepperId: PEPPER_ID_NONE, failedAttempts: 1 });
+    expect(await credentialOf(company.users.treasurer)).toMatchObject({ passwordHash: legacy, pepperKeyId: null, failedAttempts: 1 });
   });
 
-  it('refuses the right password once the API holds another pepper: a lost pepper means a new password for every user', async () => {
+  it("signs in with a hash from before the pepper whose password today's rules refuse, and leaves that hash as it is (review m2)", async () => {
     const company = await seedTestCompany(env.db, newId());
-    const refused = await login(otherPepper, company.emails.storekeeper);
-    expect([refused.statusCode, refused.json()]).toEqual([401, { error: 'invalid_credentials' }]);
-    // The row is untouched: the API with the right pepper still signs the same user in.
-    expect((await login(env.app, company.emails.storekeeper)).statusCode).toBe(200);
+    // Five emoji: ten UTF-16 units passed the first M1a rule; five code points fail today's (A1): hashPassword throws.
+    const old = '\u{1F600}'.repeat(5);
+    const legacy = await legacyRow(company.users.engineer, old);
+    expect((await login(env.app, company.emails.engineer, old)).statusCode).toBe(200);
+    expect(await credentialOf(company.users.engineer)).toMatchObject({ passwordHash: legacy, pepperKeyId: null });
   });
 
-  it('stores pepper id 1 with every hash the API writes: a user the owner creates signs in under this pepper only', async () => {
+  it('never puts the old password back over one set while the login ran (review m3)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    await legacyRow(company.users.storekeeper);
+    const realVerify = argon2.verify;
+    let changed: SetPasswordResult | undefined;
+    // set-password commits after this login checked the old hash and before the transaction that upgrades it.
+    const spy = vi.spyOn(argon2, 'verify').mockImplementationOnce(async (digest, password, options) => {
+      const ok = await realVerify(digest, password, options);
+      changed = await setPassword(env.db, { identifier: company.emails.storekeeper }, testConfig.passwordPepper);
+      return ok;
+    });
+    try {
+      expect((await login(env.app, company.emails.storekeeper)).statusCode).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    if (!changed) throw new Error('set-password did not run inside the login');
+    const row = await credentialOf(company.users.storekeeper);
+    expect(row.pepperKeyId).toBe(API_PEPPER_ID);
+    expect(await argon2.verify(row.passwordHash, changed.password, { secret: testConfig.passwordPepper })).toBe(true);
+    expect((await login(env.app, company.emails.storekeeper)).statusCode).toBe(401);
+    expect((await login(env.app, company.emails.storekeeper, changed.password)).statusCode).toBe(200);
+  });
+
+  it('answers a row made with another pepper with 500 server_misconfigured: no failed attempt, no lock and no auth.locked row, however often (review I1)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    for (let attempt = 0; attempt <= MAX_FAILED_LOGINS; attempt += 1) {
+      const refused = await login(otherPepper, company.emails.auditor);
+      expect([refused.statusCode, refused.json()]).toEqual([500, { error: 'server_misconfigured' }]);
+    }
+    expect(await credentialOf(company.users.auditor)).toMatchObject({ pepperKeyId: API_PEPPER_ID, failedAttempts: 0, lockedUntil: null });
+    expect(await env.db.select().from(auditLog).where(and(eq(auditLog.rowId, company.users.auditor), eq(auditLog.action, 'auth.locked')))).toEqual([]);
+    // The row is untouched: the API with the right pepper still signs the same user in.
+    expect((await login(env.app, company.emails.auditor)).statusCode).toBe(200);
+  });
+
+  it("stores the API's pepper id with every hash it writes: a user the owner creates signs in under this pepper only", async () => {
     const company = await seedTestCompany(env.db, newId());
     const owner = await loginAs(env.app, company, 'owner', 'web');
     const email = `pepper-${newId().slice(-6)}@engaz.test`;
@@ -9665,9 +10000,25 @@ describe('the password pepper at login (D-T3)', () => {
     });
     expect(created.statusCode).toBe(201);
     const { id } = created.json() as { id: string };
-    expect((await credentialOf(id)).pepperId).toBe(PEPPER_ID_CURRENT);
+    expect((await credentialOf(id)).pepperKeyId).toBe(API_PEPPER_ID);
     expect((await login(env.app, email, 'a-new-password-1')).statusCode).toBe(200);
-    expect((await login(otherPepper, email, 'a-new-password-1')).statusCode).toBe(401);
+    expect((await login(otherPepper, email, 'a-new-password-1')).statusCode).toBe(500);
+  });
+
+  it('refuses a password hash written without its pepper id: only a row from before the pepper keeps none (review m4)', async () => {
+    const company = await seedTestCompany(env.db, newId());
+    const refused = { cause: { code: '23502', message: expect.stringContaining('pepper_key_id') } };
+    const row = await credentialOf(company.users.accountant);
+    // A writer that forgets the spread of hashPassword: a new row without the id...
+    await env.db.delete(userCredentials).where(eq(userCredentials.userId, row.userId));
+    await expect(env.db.insert(userCredentials).values({ userId: row.userId, companyId: row.companyId, passwordHash: row.passwordHash })).rejects.toMatchObject(refused);
+    await env.db.insert(userCredentials).values(row);
+    // ...the id taken off a row...
+    await expect(env.db.update(userCredentials).set({ pepperKeyId: null }).where(eq(userCredentials.userId, row.userId))).rejects.toMatchObject(refused);
+    // ...or a new hash on a row from before the pepper, still without the id.
+    await legacyRow(company.users.treasurer);
+    await expect(env.db.update(userCredentials).set({ passwordHash: row.passwordHash }).where(eq(userCredentials.userId, company.users.treasurer))).rejects.toMatchObject(refused);
+    expect(await credentialOf(company.users.accountant)).toMatchObject({ passwordHash: row.passwordHash, pepperKeyId: API_PEPPER_ID });
   });
 });
 
@@ -9679,13 +10030,15 @@ describe('set-password, the way back after a lost pepper (D-T3)', () => {
     const result = await setPassword(env.db, { identifier: company.emails.engineer.toUpperCase() }, testConfig.passwordPepper);
     expect(result).toMatchObject({ userId: company.users.engineer, companyId: company.companyId });
     expect(result.password).toHaveLength(20);
-    expect(await credentialOf(company.users.engineer)).toMatchObject({ pepperId: PEPPER_ID_CURRENT, failedAttempts: 0, lockedUntil: null });
+    expect(await credentialOf(company.users.engineer)).toMatchObject({ pepperKeyId: API_PEPPER_ID, failedAttempts: 0, lockedUntil: null });
     expect((await login(env.app, company.emails.engineer)).statusCode).toBe(401);
     expect((await login(env.app, company.emails.engineer, result.password)).statusCode).toBe(200);
     // Only the credential row changed: the phone's session still refreshes.
     const refreshed = await env.app.inject({ method: 'POST', url: '/api/auth/refresh', payload: { refreshToken: phone.refreshToken, deviceId: phone.deviceId } });
     expect(refreshed.statusCode).toBe(200);
-    expect(await env.db.select().from(auditLog).where(and(eq(auditLog.rowId, company.users.engineer), eq(auditLog.action, 'user.password_set')))).toHaveLength(1);
+    // Nobody signed in, so the audit row names its user and the tool (review m8).
+    const audit = await env.db.select().from(auditLog).where(and(eq(auditLog.rowId, company.users.engineer), eq(auditLog.action, 'user.password_set')));
+    expect(audit.map((entry) => [entry.userId, entry.after])).toEqual([[company.users.engineer, { via: 'set-password' }]]);
     await expect(setPassword(env.db, { identifier: `nobody-${newId()}@engaz.test` }, testConfig.passwordPepper)).rejects.toThrow('No user with');
   });
 });
@@ -9697,7 +10050,7 @@ import { eq } from 'drizzle-orm';
 import { companies, userCredentials, users } from '@engaz/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrapCompany } from '../scripts/bootstrap-company';
-import { PEPPER_ID_CURRENT } from '../src/auth/passwords';
+import { pepperKeyId } from '../src/auth/passwords';
 import { startTestEnv, testConfig, type TestEnv } from './helpers';
 
 let env: TestEnv;
@@ -9719,9 +10072,10 @@ describe('the first company on a server (M1c)', () => {
     expect(company?.name).toBe('شركة الديمو');
     const [owner] = await env.db.select().from(users).where(eq(users.id, result.ownerId));
     expect(owner).toMatchObject({ companyId: result.companyId, email: 'owner@demo.test', role: 'owner', syncScope: 'full', approvalLimit: null });
-    // D-T3: the owner's hash is made with the pepper.
+    // D-T3: the owner's hash is made with the pepper, and its row names that pepper.
     const [credential] = await env.db.select().from(userCredentials).where(eq(userCredentials.userId, result.ownerId));
-    expect(credential?.pepperId).toBe(PEPPER_ID_CURRENT);
+    expect(credential?.pepperKeyId).toBe(pepperKeyId(pepper));
+    expect(result.password).toHaveLength(20);
     const login = await env.app.inject({ method: 'POST', url: '/api/auth/login', payload: { identifier: 'owner@demo.test', password: result.password, device: { kind: 'web' } } });
     expect(login.statusCode).toBe(200);
     expect((login.json() as { user: { role: string } }).user.role).toBe('owner');
@@ -9758,8 +10112,17 @@ describe('the first company on a server (M1c)', () => {
 ```ts
     for (const name of ['PS_JWT_SECRET_B64URL', 'SYNC_FILE_KEY_HEX', 'DATABASE_URL', 'PASSWORD_PEPPER_HEX'] as const) {
 ```
-وفي آخر الملف (جوه `describe('loadConfig', ...)`) ضيف:
+وبدّل آخر الملف (آخر سطر في اختبار المفاتيح القديمة بتاع Task 6، وقفلته، وقفلة `describe('loadConfig', ...)`):
 ```ts
+    expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'xyz' })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
+  });
+});
+```
+بـ:
+```ts
+    expect(() => loadConfig({ ...base, SYNC_FILE_KEY_PREVIOUS_HEX: 'xyz' })).toThrow('SYNC_FILE_KEY_PREVIOUS_HEX');
+  });
+
   it('reads PASSWORD_PEPPER_HEX as 32 bytes and refuses anything but 64 hex characters, without ever showing the value (D-T3)', () => {
     expect(loadConfig(base).passwordPepper).toEqual(Buffer.alloc(32, 0x5e));
     for (const bad of ['generate-me', '5e'.repeat(31), `${'5e'.repeat(32)}00`, `${'5e'.repeat(31)}zz`]) {
@@ -9772,9 +10135,33 @@ describe('the first company on a server (M1c)', () => {
       expect(message, bad).toBe('PASSWORD_PEPPER_HEX must be 64 hex characters (openssl rand -hex 32)');
     }
   });
+});
 ```
 
 في `tools/ops/test/make-env.test.ts` بدّل:
+```ts
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+```
+بـ:
+```ts
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+```
+وبدّل:
+```ts
+const SCRIPT = fileURLToPath(new URL('../../../infra/server/make-env.sh', import.meta.url));
+const dirs: string[] = [];
+```
+بـ:
+```ts
+const SCRIPT = fileURLToPath(new URL('../../../infra/server/make-env.sh', import.meta.url));
+/** The id apps/api/src/auth/passwords.ts (pepperKeyId) gives a pepper; its test pins the same value (D-T3). */
+const pepperIdOf = (hex: string): string => createHash('sha256').update(`engaz-password-pepper-id-v1:${hex.toLowerCase()}`).digest('hex').slice(0, 16);
+const dirs: string[] = [];
+```
+وبدّل:
 ```ts
     expect(Object.keys(env)).toHaveLength(20);
     expect(env.SYNC_FILE_KEY_HEX).toMatch(/^[0-9a-f]{64}$/);
@@ -9785,17 +10172,34 @@ describe('the first company on a server (M1c)', () => {
     expect(env.SYNC_FILE_KEY_HEX).toMatch(/^[0-9a-f]{64}$/);
     expect(env.PASSWORD_PEPPER_HEX).toMatch(/^[0-9a-f]{64}$/);
 ```
-وبدّل:
+وبدّل (الملف القديم في اختبار I3 هو ملف M1c: له زوج pgBackRest، فلازم يبقى فيه pepper، مراجعة I2):
 ```ts
-    expect(env.ENGAZ_API_DB_PASSWORD).toMatch(/^[0-9a-f]{48}$/);
-    expect(parse(`${file}.pgbackrest`)).toEqual({ PGBACKREST_REPO1_CIPHER_PASS: 'ef'.repeat(32), PGBACKREST_REPO2_TYPE: 's3' });
+    const old = oldEnv(dir, ['POWERSYNC_TAG=1.29.1']);
 ```
 بـ:
 ```ts
-    expect(env.ENGAZ_API_DB_PASSWORD).toMatch(/^[0-9a-f]{48}$/);
-    // An old file from before D-T3 has no pepper: the upgrade makes one, and the upgrade of the result below keeps it.
-    expect(env.PASSWORD_PEPPER_HEX).toMatch(/^[0-9a-f]{64}$/);
-    expect(parse(`${file}.pgbackrest`)).toEqual({ PGBACKREST_REPO1_CIPHER_PASS: 'ef'.repeat(32), PGBACKREST_REPO2_TYPE: 's3' });
+    const old = oldEnv(dir, ['POWERSYNC_TAG=1.29.1', `PASSWORD_PEPPER_HEX=${'9a'.repeat(32)}`]);
+```
+وبدّل:
+```ts
+      ENGAZ_BACKUP_DIR: '/backups/engaz/pgbackrest',
+      POWERSYNC_TAG: '1.29.1',
+    });
+```
+بـ:
+```ts
+      ENGAZ_BACKUP_DIR: '/backups/engaz/pgbackrest',
+      POWERSYNC_TAG: '1.29.1',
+      PASSWORD_PEPPER_HEX: '9a'.repeat(32),
+    });
+```
+وبدّل (نفس السبب في اختبار N2: الملف بيسمّي ملف pgBackRest؛ أول تشغيلة بترفض بسبب ملف pgBackRest قبل ما توصل للـ pepper):
+```ts
+    const old = oldEnv(dir, [`ENGAZ_PGBACKREST_ENV=${named}`]);
+```
+بـ:
+```ts
+    const old = oldEnv(dir, [`ENGAZ_PGBACKREST_ENV=${named}`, `PASSWORD_PEPPER_HEX=${'9a'.repeat(32)}`]);
 ```
 وبدّل:
 ```ts
@@ -9810,23 +10214,67 @@ describe('the first company on a server (M1c)', () => {
     expect(readFileSync(file, 'utf8')).toBe('KEEP=1\n');
   });
 
-  it('keeps the password pepper on every upgrade, rotations included, makes one only for an old file without it, and has no flag to rotate it (D-T3)', () => {
+  it('keeps the password pepper on every upgrade, rotations included, and never makes a new one silently for an M1c file (D-T3, review I2)', () => {
     const dir = tempDir();
     const pepper = '9a'.repeat(32);
-    const old = oldEnv(dir, [`PASSWORD_PEPPER_HEX=${pepper}`]);
+    // An M1c env file: it names its pgBackRest file.
+    const named = path.join(dir, 'named.pgbackrest');
+    writeFileSync(named, `PGBACKREST_REPO1_CIPHER_PASS=${'ef'.repeat(32)}\n`);
+    const old = oldEnv(dir, [`ENGAZ_PGBACKREST_ENV=${named}`, `PASSWORD_PEPPER_HEX=${pepper}`]);
     const kept = path.join(dir, 'kept.env');
     const output = run(['upgrade', old, kept, '--rotate-master-key', '--rotate-jwt']);
     expect(parse(kept).PASSWORD_PEPPER_HEX).toBe(pepper);
     expect(output).not.toContain(pepper);
-    // Only the api and migrate services get it (compose.test.ts): never the pgBackRest file that pg-db and backup read.
+    expect(output).not.toContain('PASSWORD_PEPPER_HEX is new');
+    // Only the api service gets it (compose.test.ts): never the pgBackRest file that pg-db and backup read.
     expect(parse(`${kept}.pgbackrest`)).not.toHaveProperty('PASSWORD_PEPPER_HEX');
-    const made = path.join(dir, 'made.env');
-    const madeOutput = run(['upgrade', oldEnv(tempDir()), made]);
-    const fresh = parse(made).PASSWORD_PEPPER_HEX ?? '';
+    // The same file without a pepper that works (the line lost, empty or cut short): refused, nothing written.
+    const refused = path.join(dir, 'refused.env');
+    for (const line of ['', 'PASSWORD_PEPPER_HEX=\n', `PASSWORD_PEPPER_HEX=${pepper.slice(2)}\n`]) {
+      const lost = path.join(tempDir(), 'lost.env');
+      writeFileSync(lost, readFileSync(old, 'utf8').replace(`PASSWORD_PEPPER_HEX=${pepper}\n`, line));
+      expect(() => run(['upgrade', lost, refused])).toThrow(/PASSWORD_PEPPER_HEX/);
+      expect([existsSync(refused), existsSync(`${refused}.pgbackrest`)]).toEqual([false, false]);
+    }
+    // --new-pepper makes one on purpose and names it by its id, never by its value...
+    const lost = path.join(dir, 'lost.env');
+    writeFileSync(lost, readFileSync(old, 'utf8').replace(`PASSWORD_PEPPER_HEX=${pepper}\n`, ''));
+    const renewed = path.join(dir, 'renewed.env');
+    const renewedOutput = run(['upgrade', lost, renewed, '--new-pepper']);
+    const fresh = parse(renewed).PASSWORD_PEPPER_HEX ?? '';
     expect(fresh).toMatch(/^[0-9a-f]{64}$/);
-    expect(madeOutput).not.toContain(fresh);
-    expect(() => run(['upgrade', old, path.join(dir, 'refused.env'), '--rotate-pepper'])).toThrow();
-    expect(existsSync(path.join(dir, 'refused.env'))).toBe(false);
+    expect(renewedOutput).toContain(`PASSWORD_PEPPER_HEX is new, id ${pepperIdOf(fresh)}`);
+    expect(renewedOutput).not.toContain(fresh);
+    // ...and refuses a file that still has a pepper: replacing one is never a flag away.
+    const twice = path.join(dir, 'twice.env');
+    expect(() => run(['upgrade', old, twice, '--new-pepper'])).toThrow(/still has/);
+    expect(existsSync(twice)).toBe(false);
+  });
+
+  it('makes a pepper for a new file and for an M0 file and says so by its id, prints ids only, and has no flag to rotate it (D-T3)', () => {
+    expect(pepperIdOf('5e'.repeat(32))).toBe('d62f96d961f588c1');
+    const dir = tempDir();
+    const created = path.join(dir, 'created.env');
+    const createdOutput = run(['new', created, '--backup-dir', '/backups/engaz/pgbackrest']);
+    const pepper = parse(created).PASSWORD_PEPPER_HEX ?? '';
+    expect(createdOutput).toContain(`PASSWORD_PEPPER_HEX is new, id ${pepperIdOf(pepper)}`);
+    expect(run(['pepper-id', created])).toBe(`pepper ${pepperIdOf(pepper)}\n`);
+    // An M0 file names no pgBackRest file: its first upgrade makes the pepper (M1c-2 Task 9).
+    const m0Dir = tempDir();
+    const m0 = path.join(m0Dir, 'server.env');
+    const m0Output = run(['upgrade', oldEnv(m0Dir), m0]);
+    const m0Pepper = parse(m0).PASSWORD_PEPPER_HEX ?? '';
+    expect(m0Pepper).toMatch(/^[0-9a-f]{64}$/);
+    expect(m0Output).toContain(`PASSWORD_PEPPER_HEX is new, id ${pepperIdOf(m0Pepper)}`);
+    // No secret value in any output: every one of them is 64 hex.
+    for (const output of [createdOutput, m0Output]) expect(output).not.toMatch(/[0-9a-f]{64}/);
+    // A file without a pepper that works has no id to print.
+    const none = path.join(dir, 'none.env');
+    writeFileSync(none, 'PASSWORD_PEPPER_HEX=generate-me\n');
+    expect(() => run(['pepper-id', none])).toThrow(/64 hex/);
+    const rotated = path.join(dir, 'rotated.env');
+    expect(() => run(['upgrade', m0, rotated, '--rotate-pepper'])).toThrow();
+    expect(existsSync(rotated)).toBe(false);
   });
 });
 ```
@@ -9838,41 +10286,62 @@ import { describe, expect, it } from 'vitest';
 
 const COMPOSE = readFileSync(new URL('../../../infra/server/docker-compose.yaml', import.meta.url), 'utf8');
 const PEPPER = 'PASSWORD_PEPPER_HEX';
+/** The lines of the file that count: a comment or a blank line never does. */
+const LINES = COMPOSE.split('\n').filter((line) => !/^\s*(#|$)/.test(line));
 
 /**
  * The services of infra/server/docker-compose.yaml with the lines of each block. A line scan is enough for this file:
- * service names sit two spaces in under `services:`, and a comment never counts.
+ * service names sit two spaces in under `services:`.
  */
-function servicesOf(compose: string): Map<string, string[]> {
+function servicesOf(lines: string[]): Map<string, string[]> {
   const services = new Map<string, string[]>();
   let inServices = false;
-  let lines: string[] | null = null;
-  for (const line of compose.split('\n')) {
-    if (/^\s*(#|$)/.test(line)) continue;
+  let block: string[] | null = null;
+  for (const line of lines) {
     if (!line.startsWith(' ')) {
       inServices = line === 'services:';
-      lines = null;
+      block = null;
       continue;
     }
     const name = inServices ? /^ {2}([a-z0-9-]+):$/.exec(line)?.[1] : undefined;
     if (name !== undefined) {
-      lines = [];
-      services.set(name, lines);
-    } else if (lines !== null) {
-      lines.push(line);
+      block = [];
+      services.set(name, block);
+    } else if (block !== null) {
+      block.push(line);
     }
   }
   return services;
 }
 
+/** Every entry of every env_file key: an inline value, or an item of its list (a path, or `- path: <file>`). */
+function envFilesOf(lines: string[]): string[] {
+  const entries: string[] = [];
+  lines.forEach((line, index) => {
+    const key = /^(\s*)env_file:\s*(.*)$/.exec(line);
+    if (!key) return;
+    const [, indent = '', inline = ''] = key;
+    if (inline !== '') entries.push(inline);
+    for (const next of lines.slice(index + 1)) {
+      if (next.length - next.trimStart().length <= indent.length) break;
+      const value = /^\s*-\s*(?:path:\s*)?(.+)$/.exec(next)?.[1];
+      if (value !== undefined) entries.push(value);
+    }
+  });
+  return entries;
+}
+
 describe('the server compose file (D-T3)', () => {
-  it('gives the password pepper to the api and migrate services only: never to PowerSync, Postgres, the backup or Uptime Kuma', () => {
-    const services = servicesOf(COMPOSE);
+  it('gives the password pepper to the api service only, and no service a whole env file but the pgBackRest one', () => {
+    const services = servicesOf(LINES);
     expect([...services.keys()].sort()).toEqual(['api', 'backup', 'migrate', 'pg-db', 'pg-storage', 'powersync', 'uptime-kuma']);
     const holders = [...services].filter(([, lines]) => lines.some((line) => line.includes(PEPPER))).map(([name]) => name);
-    expect(holders.sort()).toEqual(['api', 'migrate']);
+    expect(holders).toEqual(['api']);
     // Nowhere else either: not in an x- block a service merges in (the x-pgbackrest env_file of pg-db and backup).
-    expect(COMPOSE.split('\n').filter((line) => !/^\s*#/.test(line) && line.includes(PEPPER))).toHaveLength(2);
+    expect(LINES.filter((line) => line.includes(PEPPER))).toHaveLength(1);
+    // Review m7: an env_file naming the stack's .env would hand the pepper, and every other secret, to a service
+    // without any line naming the key. The only one is the pgBackRest file, which make-env.sh writes without the pepper.
+    expect(envFilesOf(LINES)).toEqual(['${ENGAZ_PGBACKREST_ENV:?ENGAZ_PGBACKREST_ENV must be set in the .env}']);
   });
 });
 ```
@@ -9885,24 +10354,16 @@ pnpm --filter @engaz/api exec vitest run test/passwords.test.ts test/pepper.test
 pnpm --filter @engaz/ops test
 ```
 Expected: FAIL:
-- `passwords.test.ts`: `hashPassword` القديم بيرجّع نص، فكل اختبار بيقرا `.passwordHash` أو `.pepperId` بيقع (`Cannot read properties of undefined (reading 'startsWith')`، `expected undefined to be 1`)، ومعاهم التلاتة بتوع الـ pepper.
+- `passwords.test.ts`: `pepperKeyId` و`PepperMismatchError` مش موجودين، و`hashPassword` القديم بيرجّع نص: كل اختبار بيستعمل `peppered` أو بيقرا `.passwordHash` أو `.pepperKeyId` بيقع (`pepperKeyId is not a function`، `Cannot read properties of undefined (reading 'startsWith')`)، ومعاهم الأربعة بتوع الـ pepper.
 - `pepper.test.ts`: `Cannot find module '../scripts/set-password'` (الملف كله).
 - `config.test.ts`: الـ loop بتاع `throws when a required variable is unset` بيقع عند `PASSWORD_PEPPER_HEX` (لسه مش إجباري)، والاختبار الجديد بيطلّع `expected undefined to deeply equal Buffer…`.
-- `bootstrap.test.ts`: `expected undefined to be 1` (لسه مفيش عمود `pepper_id`).
-- ops: `make-env.test.ts` بيطلّع `expected [ …(20) ] to have a length of 21 but got 20` و`PASSWORD_PEPPER_HEX` مش موجود؛ و`compose.test.ts` بيطلّع `expected [] to deeply equal [ 'api', 'migrate' ]`.
+- `bootstrap.test.ts`: الأول بيقع بـ `pepperKeyId is not a function`.
+- ops: `make-env.test.ts` بيطلّع `expected [ …(20) ] to have a length of 21 but got 20`، والاختبارين الجداد بيقعوا (`new` مابيعملش pepper، ومفيش `pepper-id` ولا `--new-pepper`، فالـ usage بيرد exit 2)؛ واختباري I3 وN2 بيعدّوا من دلوقتي لأن السكريبت القديم بيعدّي أي مفتاح مش معروف زي ما هو؛ و`compose.test.ts` بيطلّع `expected [] to deeply equal [ 'api' ]`.
 الباقي بيعدّي.
 
-- [ ] **Step 3: العمود والـ migration**
+- [ ] **Step 3: العمود والـ migration والـ trigger**
 
-في `packages/db/src/schema.ts` بدّل:
-```ts
-import { check, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-```
-بـ:
-```ts
-import { check, date, index, integer, jsonb, numeric, pgTable, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-```
-وفي جدول `userCredentials` بدّل:
+في `packages/db/src/schema.ts` (جدول `userCredentials`) بدّل:
 ```ts
   passwordHash: text('password_hash').notNull(),
   failedAttempts: integer('failed_attempts').notNull().default(0),
@@ -9910,35 +10371,54 @@ import { check, date, index, integer, jsonb, numeric, pgTable, smallint, text, t
 بـ:
 ```ts
   passwordHash: text('password_hash').notNull(),
-  /** D-T3: the pepper password_hash was made with. 0: none (a hash from before the pepper); 1: PASSWORD_PEPPER_HEX. */
-  pepperId: smallint('pepper_id').notNull().default(0),
+  /**
+   * D-T3 (review I1): the id of the pepper password_hash was made with (pepperKeyId in apps/api/src/auth/passwords.ts);
+   * null: none, a hash from before the pepper. Migration 0014's trigger refuses a hash written without it (review m4).
+   */
+  pepperKeyId: text('pepper_key_id'),
   failedAttempts: integer('failed_attempts').notNull().default(0),
 ```
 
 Run: `pnpm --filter @engaz/db db:generate --name password_pepper`
-Expected: `packages/db/migrations/0013_password_pepper.sql` فيه بالظبط:
+Expected: `packages/db/migrations/0014_password_pepper.sql` فيه بالظبط:
 ```sql
-ALTER TABLE "user_credentials" ADD COLUMN "pepper_id" smallint DEFAULT 0 NOT NULL;
+ALTER TABLE "user_credentials" ADD COLUMN "pepper_key_id" text;
 ```
-ومعاه `meta/0013_snapshot.json` وسطر في `meta/_journal.json`. (`0013` أول رقم فاضي: Task 3 عمل `0009` و`0010`، وTask 5 `0011`، وTask 6 `0012`. `user_credentials` مش في الـ publication، فالعمود مابيوصلش لأي جهاز.)
+ومعاه `meta/0014_snapshot.json` وسطر في `meta/_journal.json`. (`0014` أول رقم فاضي: Task 3 عمل `0009` و`0010`، وTask 5 `0011`، وTask 6 `0012` و`0013` (`0013_session_key_ids` من fix round 1). `user_credentials` مش في الـ publication، فالعمود مابيوصلش لأي جهاز.) بعدها بدّل محتوى `0014_password_pepper.sql` كله بالـ SQL ده (الـ snapshot مابيتغيّرش: Drizzle مابيتابعش الـ triggers):
+```sql
+ALTER TABLE "user_credentials" ADD COLUMN "pepper_key_id" text;--> statement-breakpoint
+-- D-T3 (plan review m4): a NULL pepper_key_id means a hash from before the pepper, and only a row from before this
+-- migration may keep one. Every other write of a hash names the pepper it was made with: a writer that forgot it would
+-- leave a peppered hash no login can verify, and its user would lock the account with the right password.
+CREATE FUNCTION engaz_password_pepper_named() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.pepper_key_id IS NOT NULL THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.pepper_key_id IS NULL AND NEW.password_hash = OLD.password_hash THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'a password hash goes into user_credentials with its pepper_key_id (D-T3)' USING ERRCODE = 'not_null_violation';
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER user_credentials_pepper_named BEFORE INSERT OR UPDATE OF password_hash, pepper_key_id ON user_credentials
+  FOR EACH ROW EXECUTE FUNCTION engaz_password_pepper_named();
+```
+(الـ trigger بيشتغل على `INSERT`، وعلى `UPDATE` بس لما الأمر بيكتب `password_hash` أو `pepper_key_id`، فعدّاد المحاولات الفاشلة وفك القفل على صف `NULL` بيعدّوا زي ما هم. الدالة مالهاش `SECURITY DEFINER` ومابتقراش أي جدول، زي `engaz_audit_log_append_only`، وصاحبها صاحب الداتابيز، فـ `roles.test.ts` (ولا حاجة ملك أدوار السيرفر) زي ما هو.)
 
 - [ ] **Step 4: كود الـ API**
 
 `apps/api/src/auth/passwords.ts` (الملف كله):
 ```ts
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import argon2 from 'argon2';
 
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
-
-/**
- * D-T3: the pepper a stored hash was made with (user_credentials.pepper_id). 0: a hash from before the pepper, made with
- * no secret; the next right password makes it again with the pepper (auth/sessions.ts login). 1: PASSWORD_PEPPER_HEX.
- * A later rotation adds 2 beside 1, so rows can move one at a time (RUNBOOK.md: never without a written plan).
- */
-export const PEPPER_ID_NONE = 0;
-export const PEPPER_ID_CURRENT = 1;
 
 /** argon2 takes a secret of any length; this API only ever uses the 32 bytes of PASSWORD_PEPPER_HEX. */
 const PEPPER_BYTES = 32;
@@ -9967,36 +10447,67 @@ export function isAcceptablePassword(password: string): boolean {
 /** NFKC so the same password typed on different platforms hashes and verifies identically. */
 const normalize = (password: string): string => password.normalize('NFKC');
 
-/** The two columns every write of a password hash stores together (D-T3): a peppered hash never sits beside pepper_id 0. */
-export interface PasswordHashRow {
-  passwordHash: string;
-  pepperId: typeof PEPPER_ID_CURRENT;
+/**
+ * D-T3 (review I1): the id of a pepper, never the pepper: the first 16 hex characters of SHA-256 over
+ * "engaz-password-pepper-id-v1:" and the pepper in lowercase hex, the way masterKeyId names a master key. Every
+ * user_credentials row records the id of the pepper its hash was made with (pepper_key_id; null: a hash from before the
+ * pepper), and infra/server/make-env.sh pepper-id computes the same id from an env file, so a pepper in a file, in a
+ * container or in Ahmed's password manager is checked against the rows without ever being shown.
+ */
+export function pepperKeyId(pepper: Buffer): string {
+  return createHash('sha256').update(`engaz-password-pepper-id-v1:${pepper.toString('hex')}`).digest('hex').slice(0, 16);
 }
 
-/** A stored hash and the pepper id it was made with: a user_credentials row. */
+/** The two columns every write of a password hash stores together (D-T3): a peppered hash never goes without its id. */
+export interface PasswordHashRow {
+  passwordHash: string;
+  pepperKeyId: string;
+}
+
+/** A stored hash and the id of the pepper it was made with: a user_credentials row (null: no pepper, before D-T3). */
 export interface StoredPassword {
   passwordHash: string;
-  pepperId: number;
+  pepperKeyId: string | null;
+}
+
+/**
+ * D-T3 (review I1): a row made with another pepper than the one this API holds (a wrong, lost or restored
+ * PASSWORD_PEPPER_HEX). An operator fault, never a wrong password: the login answers 500 server_misconfigured and
+ * counts no failed attempt (auth/sessions.ts compares the ids before it would get here). The message names the two ids
+ * only.
+ */
+export class PepperMismatchError extends Error {
+  override name = 'PepperMismatchError';
+
+  constructor(
+    readonly rowPepperKeyId: string,
+    readonly apiPepperKeyId: string,
+  ) {
+    super(`user_credentials.pepper_key_id ${rowPepperKeyId} is not the pepper this API holds (${apiPepperKeyId})`);
+  }
 }
 
 function assertPepper(pepper: Buffer): void {
   if (pepper.length !== PEPPER_BYTES) throw new Error(`the password pepper must be ${PEPPER_BYTES} bytes (PASSWORD_PEPPER_HEX)`);
 }
 
-/** 15 random bytes in base64url: 20 characters, inside the policy (A1). A password the server makes (set-password). */
+/**
+ * 15 random bytes in base64url: 20 characters, inside the policy (A1). Every password the server makes
+ * (bootstrap-company, set-password).
+ */
 export function randomPassword(): string {
   return randomBytes(15).toString('base64url');
 }
 
 /**
- * The only way a password hash is made (D-T3): argon2id with the pepper as argon2's secret, returned with pepper_id 1
- * for the same write. Every writer (admin users, bootstrap-company, set-password, the dev seed, the login upgrade)
- * spreads the result into its insert or update.
+ * The only way a password hash is made (D-T3): argon2id with the pepper as argon2's secret, returned with the pepper's
+ * id for the same write. Every writer (admin users, bootstrap-company, set-password, the dev seed, the login upgrade)
+ * spreads the result into its insert or update; migration 0014's trigger refuses a hash written without the id.
  */
 export async function hashPassword(password: string, pepper: Buffer): Promise<PasswordHashRow> {
   if (!isAcceptablePassword(password)) throw new Error('Password does not meet the policy');
   assertPepper(pepper);
-  return { passwordHash: await argon2.hash(normalize(password), { ...HASH_OPTIONS, secret: pepper }), pepperId: PEPPER_ID_CURRENT };
+  return { passwordHash: await argon2.hash(normalize(password), { ...HASH_OPTIONS, secret: pepper }), pepperKeyId: pepperKeyId(pepper) };
 }
 
 /** False for a wrong password or a malformed/non-argon2id hash; any other argon2 failure propagates so the caller answers 5xx. */
@@ -10007,13 +10518,15 @@ async function verifyHash(hash: string, password: string, secret: Buffer | null)
 }
 
 /**
- * D-T3: pepper_id 0 verifies with no secret and 1 with the pepper, so a wrong pepper never verifies. Any other id is a
- * row this API cannot read (a later rotation): an error, so the login answers 5xx and counts no failed attempt.
+ * D-T3: a row with no pepper id verifies with no secret, a row with this API's pepper id with the pepper, so a wrong
+ * pepper never verifies. A row with any other id throws PepperMismatchError (review I1): never a false, which the login
+ * would count as a failed attempt.
  */
 export async function verifyPassword(stored: StoredPassword, password: string, pepper: Buffer): Promise<boolean> {
-  if (stored.pepperId === PEPPER_ID_NONE) return verifyHash(stored.passwordHash, password, null);
-  if (stored.pepperId !== PEPPER_ID_CURRENT) throw new Error(`user_credentials.pepper_id ${stored.pepperId} is not a pepper this API holds`);
+  if (stored.pepperKeyId === null) return verifyHash(stored.passwordHash, password, null);
   assertPepper(pepper);
+  const apiPepperKeyId = pepperKeyId(pepper);
+  if (stored.pepperKeyId !== apiPepperKeyId) throw new PepperMismatchError(stored.pepperKeyId, apiPepperKeyId);
   return verifyHash(stored.passwordHash, password, pepper);
 }
 
@@ -10048,9 +10561,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
 بـ:
 ```ts
 /**
- * D-T3: PASSWORD_PEPPER_HEX (64 hex, written by make-env.sh) as the 32 bytes argon2 takes as its secret. The API config,
- * the dev seed and the server CLIs read it here, so they all hash and verify with one pepper. Its value never reaches an
- * error message or a log.
+ * D-T3: PASSWORD_PEPPER_HEX (64 hex, written by make-env.sh) as the 32 bytes argon2 takes as its secret. The API
+ * config, the dev seed and the server CLIs read it here, so they all hash and verify with one pepper. Its value never
+ * reaches an error message or a log.
  */
 export function passwordPepperFromEnv(env: NodeJS.ProcessEnv = process.env): Buffer {
   const hex = env.PASSWORD_PEPPER_HEX;
@@ -10079,21 +10592,44 @@ import { verifyDummyPassword, verifyPassword } from './passwords';
 ```
 بـ:
 ```ts
-import { hashPassword, PEPPER_ID_NONE, verifyDummyPassword, verifyPassword, type PasswordHashRow } from './passwords';
+import { hashPassword, isAcceptablePassword, pepperKeyId, verifyDummyPassword, verifyPassword, type PasswordHashRow } from './passwords';
 ```
 وبدّل:
 ```ts
+  | { kind: 'device_unknown' };
+```
+بـ:
+```ts
+  | { kind: 'device_unknown' }
+  // D-T3 (review I1): the row was made with another pepper than this API's: an operator fault, never the user's.
+  | { kind: 'pepper_mismatch'; rowPepperKeyId: string; apiPepperKeyId: string };
+```
+وبدّل:
+```ts
+  if (credential.lockedUntil && credential.lockedUntil > now) {
+    return { kind: 'locked', retryAfterSeconds: retryAfterSeconds(credential.lockedUntil, now) };
+  }
   // The gate may answer 503 busy, and an argon2 fault propagates as a 5xx: neither reaches the failed-attempt counter below.
   const passwordOk = await argon2Gate.run(() => verifyPassword(credential.passwordHash, input.password));
 ```
 بـ:
 ```ts
+  // D-T3 (review I1): a row made with another pepper than this API's (a wrong, lost or restored PASSWORD_PEPPER_HEX) is
+  // an operator fault, never a wrong password: no argon2, no failed attempt, no lock and no auth.locked row.
+  const apiPepperKeyId = pepperKeyId(cfg.passwordPepper);
+  if (credential.pepperKeyId !== null && credential.pepperKeyId !== apiPepperKeyId) {
+    return { kind: 'pepper_mismatch', rowPepperKeyId: credential.pepperKeyId, apiPepperKeyId };
+  }
+  if (credential.lockedUntil && credential.lockedUntil > now) {
+    return { kind: 'locked', retryAfterSeconds: retryAfterSeconds(credential.lockedUntil, now) };
+  }
   // The gate may answer 503 busy, and an argon2 fault propagates as a 5xx: neither reaches the failed-attempt counter below.
-  // D-T3: a right password on a hash from before the pepper is hashed again with the pepper in the same gate slot (still
-  // no transaction open, review M6); the transaction below stores it.
+  // D-T3: a right password on a hash from before the pepper is hashed again with the pepper in the same gate slot
+  // (still no transaction open, review M6); the transaction below stores it. Not a password today's rules refuse
+  // (review m2: one the first M1a rule took): hashPassword would throw, so that row stays as it is and still verifies.
   const { passwordOk, upgrade } = await argon2Gate.run(async (): Promise<{ passwordOk: boolean; upgrade: PasswordHashRow | null }> => {
     const ok = await verifyPassword(credential, input.password, cfg.passwordPepper);
-    const legacy = ok && credential.pepperId === PEPPER_ID_NONE;
+    const legacy = ok && credential.pepperKeyId === null && isAcceptablePassword(input.password);
     return { passwordOk: ok, upgrade: legacy ? await hashPassword(input.password, cfg.passwordPepper) : null };
   });
 ```
@@ -10105,12 +10641,31 @@ import { hashPassword, PEPPER_ID_NONE, verifyDummyPassword, verifyPassword, type
 ```ts
     if (!unlocked) return { kind: 'locked', retryAfterSeconds: LOCKOUT_MINUTES * 60 };
     if (upgrade) {
-      // D-T3: in this login's own transaction, and only over the very hash it verified, so a password set meanwhile
-      // (set-password) is never replaced by the old one. From here on the row verifies with the pepper only.
+      // D-T3: in this login's own transaction, and only over the very hash it verified (still with no pepper id), so a
+      // password set meanwhile (set-password) is never replaced by the old one (review m3). From here on the row
+      // verifies with the pepper only.
       await tx
         .update(userCredentials)
         .set(upgrade)
-        .where(and(eq(userCredentials.userId, profile.id), eq(userCredentials.pepperId, PEPPER_ID_NONE), eq(userCredentials.passwordHash, credential.passwordHash)));
+        .where(and(eq(userCredentials.userId, profile.id), isNull(userCredentials.pepperKeyId), eq(userCredentials.passwordHash, credential.passwordHash)));
+    }
+```
+
+في `apps/api/src/routes/auth.ts` بدّل:
+```ts
+      case 'device_unknown':
+        return reply.code(409).send({ error: 'device_unknown' });
+    }
+```
+بـ:
+```ts
+      case 'device_unknown':
+        return reply.code(409).send({ error: 'device_unknown' });
+      case 'pepper_mismatch':
+        // D-T3 (review I1): the operator's fault, never the user's. The log names the two pepper ids, never a pepper
+        // (RUNBOOK.md, the pepper section), and the answer says nothing about the account.
+        request.log.error({ rowPepperKeyId: outcome.rowPepperKeyId, apiPepperKeyId: outcome.apiPepperKeyId }, 'password_pepper_mismatch');
+        return reply.code(500).send({ error: 'server_misconfigured' });
     }
 ```
 
@@ -10189,32 +10744,53 @@ let passwordHash: Promise<PasswordHashRow> | undefined;
 
 في `apps/api/scripts/bootstrap-company.ts` بدّل:
 ```ts
+import { randomBytes } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+```
+بـ:
+```ts
+import { pathToFileURL } from 'node:url';
+```
+وبدّل:
+```ts
 import { hashPassword } from '../src/auth/passwords';
 ```
 بـ:
 ```ts
-import { hashPassword } from '../src/auth/passwords';
+import { hashPassword, randomPassword } from '../src/auth/passwords';
 import { passwordPepperFromEnv } from '../src/config';
 ```
-وبدّل:
+وبدّل (مراجعة m8: باسورد واحد بيعمله السيرفر، `randomPassword` في `passwords.ts`، بدل نسخة تانية هنا):
 ```ts
+/** 15 random bytes: 20 characters, inside the password policy (A1: 10 to 128). */
+export function newPassword(): string {
+  return randomBytes(15).toString('base64url');
+}
+
+/**
+ * M1c: the first company and its owner on a server, where the dev seed never runs. Everything after it (users,
  * projects, cash boxes) goes through the admin API (tools/admin). Runs as the API's own database role, under RLS.
  */
 export async function bootstrapCompany(db: Db, raw: unknown): Promise<BootstrapResult> {
 ```
 بـ:
 ```ts
+/**
+ * M1c: the first company and its owner on a server, where the dev seed never runs. Everything after it (users,
  * projects, cash boxes) goes through the admin API (tools/admin). Runs as the API's own database role, under RLS.
- * pepper (D-T3): the API's PASSWORD_PEPPER_HEX, so the owner's hash verifies at login.
+ * pepper (D-T3): the API's PASSWORD_PEPPER_HEX, so the owner's hash verifies at login. The password is randomPassword
+ * from auth/passwords.ts, the same one set-password makes (review m8).
  */
 export async function bootstrapCompany(db: Db, raw: unknown, pepper: Buffer): Promise<BootstrapResult> {
 ```
 وبدّل:
 ```ts
+  const password = newPassword();
   const passwordHash = await hashPassword(password);
 ```
 بـ:
 ```ts
+  const password = randomPassword();
   const credential = await hashPassword(password, pepper);
 ```
 وبدّل:
@@ -10241,8 +10817,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
 ```
 بـ:
 ```ts
-// CLI (inside the API container): ENGAZ_COMPANY_NAME, ENGAZ_OWNER_EMAIL and ENGAZ_OWNER_NAME in the environment, and the
-// service's PASSWORD_PEPPER_HEX (D-T3), read before any database work.
+// CLI (inside the API container): ENGAZ_COMPANY_NAME, ENGAZ_OWNER_EMAIL and ENGAZ_OWNER_NAME in the environment, and
+// the service's PASSWORD_PEPPER_HEX (D-T3), read before any database work.
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const pepper = passwordPepperFromEnv();
   const databaseUrl = process.env.DATABASE_URL;
@@ -10283,11 +10859,12 @@ export interface SetPasswordResult {
 }
 
 /**
- * D-T3: a new random password for one user (the e-mail or phone they sign in with), hashed with the current pepper
- * (pepper_id 1), and the lockout cleared. The way back when the pepper is lost (no hash made with it verifies any more,
- * RUNBOOK.md), or when a user forgot the password. Only the credential row changes: devices, refresh sessions and local
- * work stay, and a device whose session ends signs in with the new password as the same device (C1). Runs under RLS
- * like bootstrap-company: the lookup as engaz_app with no company, the change inside withTenant.
+ * D-T3: a new random password for one user (the e-mail or phone they sign in with), hashed with the pepper this process
+ * holds (its id goes on the row), and the lockout cleared. The way back when the pepper is lost (no hash made with it
+ * verifies any more, RUNBOOK.md), or when a user forgot the password. Only the credential row changes: devices, refresh
+ * sessions and local work stay, and a device whose session ends signs in with the new password as the same device (C1).
+ * Runs under RLS like bootstrap-company: the lookup as engaz_app with no company, the change inside withTenant. Nobody
+ * signs in, so the audit row's user is the user whose password changed, and it names the tool (review m8).
  */
 export async function setPassword(db: Db, raw: unknown, pepper: Buffer): Promise<SetPasswordResult> {
   const { identifier } = setPasswordInput.parse(raw);
@@ -10305,13 +10882,22 @@ export async function setPassword(db: Db, raw: unknown, pepper: Buffer): Promise
       .where(eq(userCredentials.userId, found.user_id))
       .returning({ userId: userCredentials.userId });
     if (changed.length === 0) throw new Error(`The user with ${identifier} has no password row`);
-    await writeAudit(tx, { companyId: found.company_id, userId: found.user_id, deviceId: null, action: 'user.password_set', tableName: 'users', rowId: found.user_id });
+    await writeAudit(tx, {
+      companyId: found.company_id,
+      userId: found.user_id,
+      deviceId: null,
+      action: 'user.password_set',
+      tableName: 'users',
+      rowId: found.user_id,
+      after: { via: 'set-password' },
+    });
   });
   return { userId: found.user_id, companyId: found.company_id, password };
 }
 
-// CLI, in the stack's migrate service (RUNBOOK.md). The operator runs it, and the new password shows once:
-//   docker compose ... --profile tools run --rm -T migrate node dist/set-password.mjs <email-or-phone>
+// CLI, in the stack's api service like bootstrap-company.mjs: only api holds the pepper (RUNBOOK.md, review m1). The
+// operator runs it, and the new password shows once:
+//   docker compose ... run --rm -T api node dist/set-password.mjs <email-or-phone>
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const identifier = process.argv[2];
   if (identifier === undefined || process.argv.length > 3) {
@@ -10378,7 +10964,7 @@ const pepper = passwordPepperFromEnv();
 بـ:
 ```js
     'master-keys': 'scripts/master-keys.ts',
-    // D-T3: a new password for one user under the current pepper (RUNBOOK.md), run in the migrate service.
+    // D-T3: a new password for one user under the current pepper (RUNBOOK.md), run in the api service.
     'set-password': 'scripts/set-password.ts',
   },
 ```
@@ -10405,13 +10991,26 @@ console.log('api bundles: dist/server.mjs, dist/migrate.mjs, dist/bootstrap-comp
 
 في `infra/server/make-env.sh` بدّل:
 ```bash
+# Writes the server stack's .env and its pgBackRest secrets file (<env>.pgbackrest), mode 600. Never prints a value,
+# only key names. On the server it runs there, so no secret travels.
+#   make-env.sh new <env-file> --backup-dir <dir> [--cors <origins>] [--rate-limit <n>]
+#   make-env.sh upgrade <old-env> <env-file> [--backup-dir <dir>] [--cors <origins>] [--rate-limit <n>]
+#                       [--rotate-master-key] [--rotate-jwt]
+# upgrade keeps every value of <old-env> and <old-env>.pgbackrest (the database passwords its volumes were made with,
 # the master key, the JWT secret, the backup cipher pass, repo2) and only adds the keys that are missing (review I3).
 ```
 بـ:
 ```bash
+# Writes the server stack's .env and its pgBackRest secrets file (<env>.pgbackrest), mode 600. Never prints a value,
+# only key names and ids. On the server it runs there, so no secret travels.
+#   make-env.sh new <env-file> --backup-dir <dir> [--cors <origins>] [--rate-limit <n>]
+#   make-env.sh upgrade <old-env> <env-file> [--backup-dir <dir>] [--cors <origins>] [--rate-limit <n>]
+#                       [--rotate-master-key] [--rotate-jwt] [--new-pepper]
+#   make-env.sh pepper-id <env-file>     the id of its PASSWORD_PEPPER_HEX (decision D-T3), never the pepper
+# upgrade keeps every value of <old-env> and <old-env>.pgbackrest (the database passwords its volumes were made with,
 # the master key, the JWT secret, the password pepper, the backup cipher pass, repo2) and only adds missing keys (I3).
 ```
-(سطر بدل سطر: `usage` بيطبع السطور من 2 لـ 11 زي ما هي.) وبدّل:
+(السطر الجديد بتاع `pepper-id` بيخلّي الـ usage من سطر 2 لـ 12، فـ `usage` بيتعدّل تحت.) وبدّل:
 ```bash
 # pgBackRest file (M0) gets a new pass.
 set -euo pipefail
@@ -10419,9 +11018,34 @@ set -euo pipefail
 بـ:
 ```bash
 # pgBackRest file (M0) gets a new pass.
-# PASSWORD_PEPPER_HEX (decision D-T3) has no rotation flag: every password hash depends on it, so upgrade keeps it as it
-# is and makes one only for an old file that has none (RUNBOOK.md: never rotated without a written plan).
+# PASSWORD_PEPPER_HEX (decision D-T3, review I2) is never made silently: every password hash depends on it. upgrade
+# keeps a working pepper (64 hex) as it is, and --new-pepper refuses such a file. A new pepper only for an old file that
+# names no pgBackRest file (M0: the first upgrade, M1c-2 Task 9) or with --new-pepper (RUNBOOK.md: no copy left
+# anywhere); any other old file without a working pepper lost it, so upgrade refuses with exit 2 and writes nothing (put
+# the copy back, RUNBOOK.md). There is no rotation flag. A new pepper is announced by its id, the name Ahmed's copy has.
 set -euo pipefail
+```
+وبدّل:
+```bash
+  sed -n '2,11p' "$0" >&2
+```
+بـ:
+```bash
+  sed -n '2,12p' "$0" >&2
+```
+وبدّل:
+```bash
+value_of() { grep -E "^$1=" "$2" | tail -n 1 | cut -d= -f2-; }
+```
+بـ:
+```bash
+value_of() { grep -E "^$1=" "$2" | tail -n 1 | cut -d= -f2-; }
+# Decision D-T3: a pepper is named by its id, never printed: the first 16 hex of SHA-256 over
+# "engaz-password-pepper-id-v1:<pepper>", as pepperKeyId in apps/api/src/auth/passwords.ts. printf is a shell builtin,
+# so the pepper reaches openssl on stdin, never on a command line.
+pepper_id() { printf 'engaz-password-pepper-id-v1:%s' "$1" | tr 'A-F' 'a-f' | openssl dgst -sha256 -r | cut -c1-16; }
+# The file holds a pepper that works: its last PASSWORD_PEPPER_HEX line is 64 hex characters.
+has_pepper() { has_key PASSWORD_PEPPER_HEX "$1" && [[ $(value_of PASSWORD_PEPPER_HEX "$1") =~ ^[0-9a-fA-F]{64}$ ]]; }
 ```
 وبدّل:
 ```bash
@@ -10445,7 +11069,102 @@ ENGAZ_POWERSYNC_PORT ENGAZ_PG_PORT ENGAZ_KUMA_PORT'
 ```bash
     SYNC_FILE_KEY_HEX | PASSWORD_PEPPER_HEX) hex 32 ;;
 ```
-(مفيش حاجة تانية بتتغيّر في السكريبت: الـ loop بياخد قيمة الملف القديم لو المفتاح فيه، وإلا `fresh`، ومفيش `case` للـ pepper جوه الـ loop، فمفيش فلاج يغيّره، وفلاج مش معروف زي `--rotate-pepper` بيروح لـ `usage` (exit 2) قبل ما حاجة تتكتب. الملف التاني `<env>.pgbackrest` مابيتكتبش فيه غير `PGBACKREST_*`.)
+وبدّل:
+```bash
+mode=${1:-}
+[ "$mode" = new ] || [ "$mode" = upgrade ] || usage
+```
+بـ:
+```bash
+mode=${1:-}
+if [ "$mode" = pepper-id ]; then
+  [ $# -eq 2 ] || usage
+  [ -f "$2" ] || { echo "no such file: $2" >&2; exit 2; }
+  has_pepper "$2" || { echo "$2 has no PASSWORD_PEPPER_HEX of 64 hex characters" >&2; exit 2; }
+  echo "pepper $(pepper_id "$(value_of PASSWORD_PEPPER_HEX "$2")")"
+  exit 0
+fi
+[ "$mode" = new ] || [ "$mode" = upgrade ] || usage
+```
+وبدّل:
+```bash
+backup_dir='' cors='' rate='' rotate_master=0 rotate_jwt=0
+```
+بـ:
+```bash
+backup_dir='' cors='' rate='' rotate_master=0 rotate_jwt=0 new_pepper=0
+```
+وبدّل:
+```bash
+    --rotate-jwt) rotate_jwt=1; shift ;;
+    *) usage ;;
+  esac
+done
+if [ "$mode" = new ] && [ "$rotate_master$rotate_jwt" != 00 ]; then usage; fi
+```
+بـ:
+```bash
+    --rotate-jwt) rotate_jwt=1; shift ;;
+    --new-pepper) new_pepper=1; shift ;;
+    *) usage ;;
+  esac
+done
+if [ "$mode" = new ] && [ "$rotate_master$rotate_jwt$new_pepper" != 000 ]; then usage; fi
+```
+وبدّل:
+```bash
+# Review m12: Compose reads a relative env_file path from infra/server/, not from here, so the path is absolute.
+out_abs="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
+```
+بـ:
+```bash
+# Decision D-T3 (review I2): where the password pepper comes from, decided before anything is written. A working pepper
+# stays, and --new-pepper refuses it. Without one: a new pepper for a new file, an M0 file (no pgBackRest source above)
+# or with --new-pepper. Any other old file lost its pepper: refuse, so its copy goes back (RUNBOOK.md).
+pepper_new=0
+if [ -z "$old" ]; then
+  pepper_new=1
+elif has_pepper "$old"; then
+  if [ "$new_pepper" = 1 ]; then
+    echo "$old still has a PASSWORD_PEPPER_HEX: --new-pepper is only for a file whose pepper is lost everywhere (RUNBOOK.md)" >&2
+    exit 2
+  fi
+elif [ -z "$pgbackrest_src" ] || [ "$new_pepper" = 1 ]; then
+  pepper_new=1
+else
+  echo "$old has no PASSWORD_PEPPER_HEX of 64 hex characters and is not an M0 file: put the pepper back from a copy whose id matches the rows (RUNBOOK.md, the pepper section); --new-pepper only when no copy is left" >&2
+  exit 2
+fi
+# Review m12: Compose reads a relative env_file path from infra/server/, not from here, so the path is absolute.
+out_abs="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
+```
+وبدّل:
+```bash
+    ENGAZ_PGBACKREST_ENV) value="$out_abs.pgbackrest" ;;
+  esac
+```
+بـ:
+```bash
+    ENGAZ_PGBACKREST_ENV) value="$out_abs.pgbackrest" ;;
+    PASSWORD_PEPPER_HEX) if [ "$pepper_new" = 1 ]; then value=$(hex 32); fi ;;
+  esac
+```
+وبدّل:
+```bash
+if [ "$rotate_master" = 1 ]; then
+  echo 'SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX: see the ids with master-key.sh ids (RUNBOOK.md)'
+fi
+```
+بـ:
+```bash
+if [ "$rotate_master" = 1 ]; then
+  echo 'SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX: see the ids with master-key.sh ids (RUNBOOK.md)'
+fi
+if [ "$pepper_new" = 1 ]; then
+  echo "PASSWORD_PEPPER_HEX is new, id $(pepper_id "$(value_of PASSWORD_PEPPER_HEX "$out")"): Ahmed copies it now and names his copy by that id (RUNBOOK.md; M1c-2 Task 9 Step 2b)"
+fi
+```
+(الملف التاني `<env>.pgbackrest` مابيتكتبش فيه غير `PGBACKREST_*`، وفلاج مش معروف زي `--rotate-pepper` بيروح لـ `usage` (exit 2) قبل ما حاجة تتكتب. قرار الـ pepper بعد قرار ملف pgBackRest (N2)، فملف بيسمّي ملف pgBackRest مش موجود بيترفض بسبب pgBackRest الأول.)
 
 في `infra/server/.env.example` بدّل:
 ```
@@ -10455,8 +11174,8 @@ SYNC_FILE_KEY_PREVIOUS_HEX=
 بـ:
 ```
 SYNC_FILE_KEY_PREVIOUS_HEX=
-# The password pepper (64 hex, decision D-T3): argon2's secret for every password hash. Only the api and migrate
-# services get it; a copy lives in Ahmed's password manager (RUNBOOK.md). Never rotated without a written plan
+# The password pepper (64 hex, decision D-T3): argon2's secret for every password hash. Only the api service gets it;
+# Ahmed's copy is named by its id (make-env.sh pepper-id, RUNBOOK.md). Never rotated without a written plan
 PASSWORD_PEPPER_HEX=generate-me
 # Browser origins of the web app and the desktop app
 ```
@@ -10469,23 +11188,11 @@ PASSWORD_PEPPER_HEX=generate-me
 بـ:
 ```yaml
       SYNC_FILE_KEY_PREVIOUS_HEX: ${SYNC_FILE_KEY_PREVIOUS_HEX:-}
-      # D-T3: argon2's secret for every password hash (logins, bootstrap-company.mjs). Only api and migrate get it.
+      # D-T3: argon2's secret for every password hash (logins, bootstrap-company.mjs, set-password.mjs); api only.
       PASSWORD_PEPPER_HEX: ${PASSWORD_PEPPER_HEX:?PASSWORD_PEPPER_HEX must be set in the .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set in the .env}
 ```
-وفي خدمة `migrate` بدّل:
-```yaml
-      DATABASE_URL: postgres://${PG_USER:?PG_USER must be set in the .env}:${PG_PASSWORD:?PG_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
-    command: ["node", "dist/migrate.mjs"]
-```
-بـ:
-```yaml
-      DATABASE_URL: postgres://${PG_USER:?PG_USER must be set in the .env}:${PG_PASSWORD:?PG_PASSWORD must be set in the .env}@pg-db:5432/${PG_DB:?PG_DB must be set in the .env}
-      # D-T3: for set-password.mjs (RUNBOOK.md: the way back after a lost pepper); migrate.mjs never reads it.
-      PASSWORD_PEPPER_HEX: ${PASSWORD_PEPPER_HEX:?PASSWORD_PEPPER_HEX must be set in the .env}
-    command: ["node", "dist/migrate.mjs"]
-```
-(ولا `powersync` ولا `pg-db` ولا `pg-storage` ولا `backup` ولا `uptime-kuma` بياخدوه، ولا `x-pgbackrest`.)
+(خدمة `migrate` زي ما هي: ولا `migrate` ولا `powersync` ولا `pg-db` ولا `pg-storage` ولا `backup` ولا `uptime-kuma` بياخدوه، ولا `x-pgbackrest`. الـ CLIs اللي بتعمل hash بتشتغل في `api` بـ `run --rm -T api`، زي `bootstrap-company.mjs` في M1c-2.)
 
 في `infra/server/smoke.sh` بدّل:
 ```bash
@@ -10494,17 +11201,27 @@ compose --profile tools run --rm -T migrate node dist/master-keys.mjs end-sessio
 بـ:
 ```bash
 compose --profile tools run --rm -T migrate node dist/master-keys.mjs end-sessions 0000000000000000 | grep -F 'ended the sessions of 0 web or desktop device(s)'
-# Task 19 (D-T3): the bundled set-password CLI, the RUNBOOK's way back after a lost pepper, runs for real here too. It
-# reads this run's pepper in the migrate service and finds no such user, so nothing changes and no password is made.
-if compose --profile tools run --rm -T migrate node dist/set-password.mjs nobody@engaz.test >"$OUT/set-password.log" 2>&1; then
+# Task 19 (D-T3): the bundled set-password CLI, the RUNBOOK's way back after a lost pepper, runs for real here too, in
+# the api service as on a server. It reads this run's pepper and finds no such user, so nothing changes and no password
+# is made. make-env.sh names this run's pepper by its id, never by its value.
+if compose run --rm -T api node dist/set-password.mjs nobody@engaz.test >"$OUT/set-password.log" 2>&1; then
   echo 'FAIL smoke: set-password answered for a user that does not exist'
   exit 1
 fi
 grep -F 'No user with nobody@engaz.test' "$OUT/set-password.log"
+bash infra/server/make-env.sh pepper-id "$ENV_FILE" | grep -E '^pepper [0-9a-f]{16}$'
 ```
 (باقي `smoke.sh` زي ما هو: `make-env.sh new` في الخطوة 1 بيعمل الـ pepper، و`set -a; . "$ENV_FILE"` بيدّيه للـ seed، والـ compose بيدّيه للـ API.)
 
 في `infra/server/RUNBOOK.md` بدّل:
+```markdown
+- `upgrade` بياخد كل قيمة من الملف القديم ومن `<old>.pgbackrest` زي ما هي: باسوردات الداتابيز (الـ volumes اتعملت بيها)، والمفتاح الرئيسي، وسر الـ JWT، وكلمة سر تشفير الباك أب، وإعدادات repo2، وأي مفتاح تاني. بيزوّد المفاتيح الناقصة بس.
+```
+بـ:
+```markdown
+- `upgrade` بياخد كل قيمة من الملف القديم ومن `<old>.pgbackrest` زي ما هي: باسوردات الداتابيز (الـ volumes اتعملت بيها)، والمفتاح الرئيسي، وسر الـ JWT، والـ pepper بتاع الباسوردات، وكلمة سر تشفير الباك أب، وإعدادات repo2، وأي مفتاح تاني. بيزوّد المفاتيح الناقصة بس، ما عدا `PASSWORD_PEPPER_HEX`: ملف M1c من غير pepper سليم بيترفض (exit 2) من غير ما يتكتب حاجة، ورجّع نسخته بالـ id (قسم الـ pepper في الآخر).
+```
+وبدّل:
 ```markdown
 - نسخة من القيم اللي لو ضاعت الداتا مابتتقريش (المفتاح الرئيسي وكلمات سر الباك أب) بتتحفظ برا السيرفر في مدير الباسوردات بتاع أحمد، ولا في الريبو ولا في الشات.
 ```
@@ -10517,64 +11234,161 @@ grep -F 'No user with nobody@engaz.test' "$OUT/set-password.log"
 
 ## الـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، قرار D-T3)
 
-- الـ API بيخلط كل باسورد بسر هو بس اللي معاه (الـ `secret` بتاع argon2)، فنسخة من الداتابيز أو من باك أب، أو `BASE_BACKUP` بباسورد PowerSync (`REPLICATION` بيسمح بيه، وPostgres العادي مالوش طريقة يمنعه)، مابتتكسرش offline. الـ pepper بيحمي الـ hashes بس، مش باقي الداتا: باسورد PowerSync بيفضل حساس زي باسورد صاحب الداتابيز.
-- القيمة في `<env-file>` بس، وخدمتين بس بياخدوها: `api` (الدخول، و`bootstrap-company.mjs`) و`migrate` (`set-password.mjs`). ولا PowerSync ولا `pg-db` ولا `backup` ولا Uptime Kuma، ومش في `<env-file>.pgbackrest`. ممنوع تتطبع أو تتكتب على سطر أمر أو في الشات.
-- أحمد عنده نسخة منها في مدير الباسوردات، بأمر بيشغّله بنفسه من التيرمينال بتاعه وبيوديها للـ clipboard على طول من غير ما تتطبع (M1c-2 Task 9 Step 2b)؛ الـ agent عمره ما بيشغّله.
-- `make-env.sh upgrade` بيحافظ عليها زي أي قيمة (ومع فلاجات التدوير كمان)، وبيعمل واحدة جديدة بس لو الملف القديم مافيهوش المفتاح خالص. مفيش فلاج يغيّرها.
-- **ممنوع تغيير الـ pepper من غير خطة مكتوبة أحمد يوافق عليها.** كل hash على `pepper_id = 1` بيتحقق بالقيمة دي بس، فقيمة تانية في الملف بتقفل الدخول بالباسورد على كل المستخدمين دول. الخطة لازم تقول: الـ id الجديد (`2`)، وإزاي الـ API بيمسك القيمتين لحد ما كل صف يتنقل في أول دخول صح (زي ترقية `0` لـ `1`)، وإمتى القديمة تتشال.
-- الـ hashes اللي من قبل الـ pepper (`pepper_id = 0`) بتتعمل تاني بيه في أول دخول صح لكل مستخدم. العدد لكل `pepper_id` (أرقام بس):
+- الـ API بيخلط كل باسورد بسر هو بس اللي معاه (الـ `secret` بتاع argon2). كل hash اتعمل بالـ pepper (على السيرفر: كل الـ hashes) مابيتكسرش offline لو حد خد نسخة من الداتابيز أو من باك أب، أو عمل `BASE_BACKUP` بباسورد PowerSync (`REPLICATION` بيسمح بيه، وPostgres العادي مالوش طريقة يمنعه). الـ pepper بيحمي الـ hashes بس، مش باقي الداتا: باسورد PowerSync بيفضل حساس زي باسورد صاحب الداتابيز.
+- القيمة في `<env-file>` بس، وخدمة واحدة بس بتاخدها: `api` (الدخول، و`bootstrap-company.mjs`، و`set-password.mjs`). ولا `migrate` ولا PowerSync ولا `pg-db` ولا `backup` ولا Uptime Kuma، ومش في `<env-file>.pgbackrest`. ممنوع تتطبع أو تتكتب على سطر أمر أو في الشات.
+- اسمها id من 16 حرف hex، زي أسامي المفتاح الرئيسي: الـ id مش سر، والقيمة نفسها عمرها ما بتظهر. كل صف في `user_credentials` عليه id الـ pepper اللي الـ hash بتاعه اتعمل بيه (`pepper_key_id`؛ فاضي = hash من قبل الـ pepper، على dev بس، وبيترقّى في أول دخول صح). id الملف: `bash infra/server/make-env.sh pepper-id <env-file>`.
+- أحمد عنده نسخة منها في مدير الباسوردات، والـ id في اسم الـ entry (`ENGAZ staging password pepper <id>`)، بأمر بيشغّله بنفسه من التيرمينال بتاعه وبيوديها للـ clipboard على طول (M1c-2 Task 9 Step 2b)؛ الـ agent عمره ما بيشغّله.
+- `make-env.sh upgrade` بيحافظ عليها زي أي قيمة (ومع فلاجات التدوير كمان)، وعمره ما بيعمل واحدة جديدة من نفسه لملف كان فيه pepper: ملف M1c من غير pepper سليم (64 hex) بيترفض (exit 2) من غير ما يتكتب حاجة. pepper جديد بس لملف M0 (مابيسمّيش ملف pgBackRest: أول upgrade، M1c-2 Task 9)، أو بـ `--new-pepper` لما مفيش ولا نسخة (آخر قسم)، و`--new-pepper` بيرفض ملف لسه فيه pepper سليم. كل pepper جديد بيتطبع معاه سطر `PASSWORD_PEPPER_HEX is new, id <id>`. مفيش فلاج تدوير.
+- pepper غلط مش باسورد غلط: صف عليه id غير id الـ pepper اللي الـ API ماسكه بيرد `500 server_misconfigured` (التطبيق بيقول إن السيرفر رفض الدخول)، من غير ما يعدّ محاولة فاشلة ولا يقفل حساب ولا يكتب `auth.locked`، وlog الـ API فيه سطر `password_pepper_mismatch` بالـ id التنين (`rowPepperKeyId` و`apiPepperKeyId`) من غير أي قيمة.
+- **ممنوع تغيير الـ pepper من غير خطة مكتوبة أحمد يوافق عليها.** كل صف بيتحقق بالـ pepper اللي الـ id بتاعه عليه بس، فقيمة تانية في الملف بتوقّف الدخول بالباسورد لكل المستخدمين دول. الخطة لازم تقول: إزاي الـ API بيمسك القديم والجديد مع بعض ويختار بالـ id (زي `SYNC_FILE_KEY_PREVIOUS_HEX`)، وإن كل صف بيتنقل للجديد في أول دخول صح (زي ترقية الصفوف الفاضية)، وإمتى القديم يتشال.
+
+### فحص الـ ids (قراية بس)
 
 ```bash
-docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> exec -T pg-db \
-  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select pepper_id, count(*) from user_credentials group by 1 order by 1"'
+bash infra/server/make-env.sh pepper-id <env-file>
+PG=$(docker ps -q --filter label=com.docker.compose.project=<project> --filter label=com.docker.compose.service=pg-db)
+docker exec "$PG" sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select pepper_key_id, count(*) from user_credentials group by 1 order by 1"'
 ```
 
-### لو القيمة ضاعت من `<env-file>` ونسخة أحمد موجودة
+المتوقع: `pepper <id>`، وسطر واحد `<نفس الـ id>|<عدد>` (وعلى dev ممكن كمان سطر `|<عدد>`: hashes من قبل الـ pepper). الأوامر دي بـ `docker` على طول، مش `docker compose`، لأن الـ compose بيرفض يشتغل خالص لو السطر ناقص من `<env-file>`.
 
-(ملف اترجع من نسخة قديمة مافيهاش السطر، أو السطر باظ.) أحمد بيرجّعها بنفسه على السيرفر: بيلصقها في prompt مابيبيّنش حاجة، و`printf` (جوه الـ shell) بيكتبها في الملف من غير سطر أمر:
+### لو الدخول بيرد `server_misconfigured`، أو الـ API مابيقومش بسبب الـ pepper
+
+العلامات: log الـ API فيه `password_pepper_mismatch`، أو `Missing environment variable PASSWORD_PEPPER_HEX`، أو `PASSWORD_PEPPER_HEX must be 64 hex characters`، أو الـ compose بيرفض بـ `PASSWORD_PEPPER_HEX must be set in the .env`:
+
+```bash
+for id in $(docker ps -a -q --filter label=com.docker.compose.project=<project> --filter label=com.docker.compose.service=api); do
+  docker logs --tail 500 "$id" 2>&1 | grep -E 'password_pepper_mismatch|PASSWORD_PEPPER_HEX' | tail -n 3
+done
+```
+
+1. **ممنوع `up` أو `down` أو `rm` أو `restart` لـ `api` لحد ما الخطوة 3 تخلص.** الكونتينر اللي موجود (شغال أو واقف) ممكن يكون فيه آخر نسخة من الـ pepper اللي الـ hashes اتعملت بيه، وإعادة إنشائه بتمسحها. الرجوع: مفيش حاجة اتغيّرت.
+2. فحص الـ ids اللي فوق، واكتب الـ id اللي على الصفوف (`<rows-id>`). لو id الملف هو هو: الـ pepper مش ضايع، والكونتينر بس شغال بقيمة تانية، فـ `docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> up -d --wait api` بيكفي (ولو نسخة أحمد مش بنفس الـ id: M1c-2 Task 9 Step 2b تاني). لو مش هو، أو الملف مافيهوش pepper سليم: كمّل. الرجوع: مفيش حاجة اتغيّرت.
+3. دوّر على نسخة الـ id بتاعها `<rows-id>`. كل نسخة بتتكتب في ملف مؤقت جنب `<env-file>` (صلاحية 600) من غير ما تتطبع، والأمر بيطبع الـ id بتاعها بس:
+
+```bash
+umask 077
+# أ. كونتينرات الـ api، شغالة أو واقفة
+n=0
+for id in $(docker ps -a -q --filter label=com.docker.compose.project=<project> --filter label=com.docker.compose.service=api); do
+  n=$((n + 1))
+  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep '^PASSWORD_PEPPER_HEX=' > "<env-file>.candidate-api-$n" || true
+  echo "candidate-api-$n: $(bash infra/server/make-env.sh pepper-id "<env-file>.candidate-api-$n" 2>&1)"
+done
+# ب. باك أبات ملف الأسرار اللي أدوات النشر بتاخدها قبل كل تغيير (M1c-2: backup.sh server-env)
+n=0
+for tgz in <backup-dir>/engaz/*server-env*.tgz; do
+  n=$((n + 1))
+  tar -xzOf "$tgz" | grep '^PASSWORD_PEPPER_HEX=' > "<env-file>.candidate-backup-$n" || true
+  echo "candidate-backup-$n ($tgz): $(bash infra/server/make-env.sh pepper-id "<env-file>.candidate-backup-$n" 2>&1)"
+done
+```
+
+   ج. نسخة أحمد: الـ entry اللي في اسمه `<rows-id>`. أحمد بيلصقها بنفسه على السيرفر في prompt مابيبيّنش حاجة:
 
 ```bash
 umask 077
 IFS= read -rs pepper   # الصق القيمة من مدير الباسوردات؛ مفيش حاجة بتظهر
-{ grep -v '^PASSWORD_PEPPER_HEX=' <env-file> || true; printf 'PASSWORD_PEPPER_HEX=%s\n' "$pepper"; } > <env-file>.new
+printf 'PASSWORD_PEPPER_HEX=%s\n' "$pepper" > <env-file>.candidate-ahmed
 unset pepper
-mv <env-file>.new <env-file>
-grep -cE '^PASSWORD_PEPPER_HEX=[0-9a-f]{64}$' <env-file>
-docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> up -d --wait api
+bash infra/server/make-env.sh pepper-id <env-file>.candidate-ahmed
 ```
 
-المتوقع `1`، والدخول بالباسورد بيرجع زي ما كان. مفيش حاجة تانية بتتغيّر.
-
-### لو ضاعت خالص (مفيش نسخة)
-
-كل hash على `pepper_id = 1` مابقاش بيتحقق: الدخول بالباسورد بيرفض المستخدمين دول (`invalid_credentials`). الأجهزة اللي جلستها شغالة بتكمّل مزامنة (توكنات الـ refresh مالهاش دعوة بالـ pepper)، والشغل المحلي مابيضيعش. الرجوع:
-
-1. pepper جديد بنفس خطوات الـ upgrade اللي فوق. لو `<env-file>` لسه فيه سطر `PASSWORD_PEPPER_HEX` (قيمة محدش عنده نسختها)، بيتشال من الملف القديم الأول، فالـ upgrade يعمل واحدة جديدة، وباقي القيم (المفتاح الرئيسي وكلمة سر الباك أب وغيرهم) بتفضل زي ما هي:
+   النسخة الصح هي اللي سطرها `pepper <rows-id>` (`<match>` تحت: آخر جزء من اسم ملفها، زي `api-1`). أي نسخة طبعت id تاني اتثبت إنها غلط، فبتتمسح: `rm -f <env-file>.candidate-<wrong>`. الرجوع: الملفات المؤقتة بس اللي اتعملت.
+4. رجّع النسخة اللي الـ id بتاعها مطابق. الملف الحالي بيتنسخ الأول لاسم بختم الوقت (والأمر بيرفض اسم موجود)، وأي نسخة الـ id بتاعها مش `<rows-id>` بتترفض من غير ما حاجة تتغيّر:
 
 ```bash
-umask 077
-mv <env-file> <env-file>.before
-mv <env-file>.pgbackrest <env-file>.before.pgbackrest
-{ grep -v '^PASSWORD_PEPPER_HEX=' <env-file>.before || true; } > <env-file>.before.new && mv <env-file>.before.new <env-file>.before
-bash infra/server/make-env.sh upgrade <env-file>.before <env-file>
-docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> up -d --wait api
+(
+  set -eu
+  umask 077
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  test ! -e "<env-file>.before-$stamp"
+  cp -p <env-file> "<env-file>.before-$stamp"
+  { grep -v '^PASSWORD_PEPPER_HEX=' <env-file> || true; cat <env-file>.candidate-<match>; } > <env-file>.new
+  if [ "$(bash infra/server/make-env.sh pepper-id <env-file>.new)" != 'pepper <rows-id>' ]; then
+    rm -f <env-file>.new "<env-file>.before-$stamp"
+    echo 'not the pepper of the rows: nothing changed'
+    exit 1
+  fi
+  mv <env-file>.new <env-file>
+  echo "restored; the file before it is <env-file>.before-$stamp"
+) && docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> up -d --wait api
 ```
 
-2. أحمد بياخد نسخة من الـ pepper الجديد في مدير الباسوردات (نفس أمر M1c-2 Task 9 Step 2b).
-3. باسورد جديد لكل مستخدم على `pepper_id = 1`، صاحب الشركة الأول (المستخدمين اللي لسه على `0` مابيتأثروش). القايمة:
+   التحقق: `restored`، والـ API `healthy`، وفحص الـ ids بيطلّع `<rows-id>` بس، والدخول بالباسورد بيرجع. بعدها `rm -f <env-file>.candidate-*`. لو فيه صفوف على id تالت (اتعملت والـ API ماسك pepper غلط، زي مستخدم اتعمل وقتها): كل واحد منهم محتاج باسورد جديد (الخطوتين 3 و4 من القسم اللي جاي، بـ id الملف). الرجوع: `mv <env-file>.before-<stamp> <env-file>` ثم `up -d --wait api`: الملف بيرجع زي ما كان بالظبط.
+
+### لو مفيش ولا نسخة الـ id بتاعها `<rows-id>` (ضاع خالص)
+
+كل صف عليه `<rows-id>` مابقاش بيتحقق، فأصحابهم محتاجين باسورد جديد. الأجهزة اللي جلستها شغالة بتكمّل مزامنة (توكنات الـ refresh مالهاش دعوة بالـ pepper)، والشغل المحلي مابيضيعش. ممنوع تمسح أي نسخة الـ id بتاعها مااتقارنش.
+
+1. الـ pepper اللي الملف هيمسكه:
+   - لو `<env-file>` فيه pepper سليم (`pepper-id` طبع `pepper <file-id>`): بيفضل زي ما هو، ومفيش pepper جديد: كل باسورد جديد بيتعمل بيه. الرجوع: مفيش حاجة اتغيّرت.
+   - لو مافيهوش: pepper جديد بـ `--new-pepper`. الزوج الحالي بيتنقل لاسم بختم الوقت (مابيتعدّلش ومابيتمسحش)، والأمر بيرفض اسم موجود، ولو `make-env.sh` رفض بيرجّع الزوج لمكانه:
 
 ```bash
-docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> exec -T pg-db \
-  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select coalesce(u.email, u.phone) from users u join user_credentials c on c.user_id = u.id where c.pepper_id = 1 and u.disabled_at is null order by 1"'
+(
+  set -eu
+  umask 077
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  test ! -e "<env-file>.before-$stamp"
+  test ! -e "<env-file>.before-$stamp.pgbackrest"
+  mv <env-file> "<env-file>.before-$stamp"
+  mv <env-file>.pgbackrest "<env-file>.before-$stamp.pgbackrest"
+  if ! bash infra/server/make-env.sh upgrade "<env-file>.before-$stamp" <env-file> --new-pepper; then
+    mv "<env-file>.before-$stamp" <env-file>
+    mv "<env-file>.before-$stamp.pgbackrest" <env-file>.pgbackrest
+    echo 'nothing changed'
+    exit 1
+  fi
+  echo "the pair before it is <env-file>.before-$stamp and <env-file>.before-$stamp.pgbackrest"
+) && docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> up -d --wait api
 ```
 
-   ولكل واحد (أحمد بيشغّله بنفسه، والباسورد بيظهر مرة واحدة: يدّيه لصاحبه ومايحتفظش بنسخة):
+     التحقق: سطر `PASSWORD_PEPPER_HEX is new, id <file-id>` (سجّله)، و`pepper-id` بيطبع نفس الـ id، والـ API `healthy`؛ المفتاح الرئيسي وكلمة سر الباك أب وباقي القيم زي ما هي. الرجوع (قبل أي `set-password`): `mv <env-file> <env-file>.failed-<stamp>` و`mv <env-file>.pgbackrest <env-file>.failed-<stamp>.pgbackrest`، وبعدين `mv <env-file>.before-<stamp> <env-file>` و`mv <env-file>.before-<stamp>.pgbackrest <env-file>.pgbackrest`، و`up -d --wait api`. بعد أي `set-password` الرجوع ده بيوقّف الباسوردات الجديدة (صفوفها على `<file-id>`)، فكل واحد منهم محتاج `set-password` تاني بعده.
+2. أحمد بياخد نسخة من pepper الملف، باسم فيه `<file-id>`، لو مفيش عنده entry بالـ id ده (نفس أمر M1c-2 Task 9 Step 2b). الرجوع: مفيش حاجة على السيرفر؛ entry غلط بيتمسح.
+3. القايمة: كل مستخدم صفه على id غير `<file-id>`، النشطين الأول، ومرتبين بالشركة وصاحب الشركة أول واحد فيها، وبعدهم المتوقفين:
 
 ```bash
-docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> --profile tools run --rm -T migrate node dist/set-password.mjs <email-or-phone>
+PG=$(docker ps -q --filter label=com.docker.compose.project=<project> --filter label=com.docker.compose.service=pg-db)
+docker exec -i "$PG" sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -v id=<file-id>' <<'SQL'
+select case when u.disabled_at is null then 'active' else 'disabled' end, c.name, u.role, coalesce(u.email, u.phone)
+  from users u
+  join companies c on c.id = u.company_id
+  join user_credentials k on k.user_id = u.id
+ where k.pepper_key_id <> :'id'
+ order by u.disabled_at is not null, c.name, u.role <> 'owner', 4;
+SQL
 ```
 
-   `set-password` بيغيّر صف الباسورد بس (وبيفك القفل لو موجود)، ومابيلمسش الأجهزة ولا الجلسات: كل واحد بيحتاج الباسورد الجديد في أول دخول بالباسورد بعدها (جهاز جديد، أو PIN اتقفل، أو جلسة خلصت، C1: نفس الجهاز بيكمّل وشغله المحلي موجود). مستخدم متوقف بياخد باسورده لما صاحب الشركة يرجّعه. ولو فيه شك في تسريب وعايز تنهي الجلسات كمان: صاحب الشركة يوقف المستخدم ويرجّعه.
+   سطور `disabled` بتتكتب في تقرير الإجراء: كل واحد منهم بياخد باسورد بـ `set-password` لما صاحب الشركة يرجّعه، مش دلوقتي. الرجوع: قراية بس.
+4. باسورد جديد لكل سطر `active` (أحمد بيشغّله بنفسه، والباسورد بيظهر مرة واحدة: يدّيه لصاحبه ومايحتفظش بنسخة):
+
+```bash
+docker compose -p <project> -f infra/server/docker-compose.yaml --env-file <env-file> run --rm -T api node dist/set-password.mjs <email-or-phone>
+```
+
+   `set-password` بيغيّر صف الباسورد بس (بالـ pepper اللي `api` ماسكه، وبيفك القفل لو موجود)، ومابيلمسش الأجهزة ولا الجلسات: كل واحد بيحتاج الباسورد الجديد في أول دخول بالباسورد بعدها (جهاز جديد، أو PIN اتقفل، أو جلسة خلصت، C1: نفس الجهاز بيكمّل وشغله المحلي موجود). ولو فيه شك في تسريب وعايز تنهي الجلسات كمان: صاحب الشركة يوقف المستخدم ويرجّعه. مستخدمين شركة الفحص (`@engaz.test`) باسورداتهم في `e2e/out/staging-owner.local.json` و`e2e/out/staging-users.local.json` على الماك (M1c-2 Tasks 7 و11)، فبيتعملوا من الماك والناتج بيروح للملفين على طول من غير ما يتطبع، وإلا فحص الأدوار الستة يقع:
+
+```bash
+set -a; . .superpowers/deploy.env; set +a
+(umask 077; bash infra/server/deploy/run.sh "cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.env bash infra/server/stack.sh run --rm -T api node dist/set-password.mjs <email>" > e2e/out/set-password.local.json)
+node -e '
+const fs = require("node:fs");
+const next = JSON.parse(fs.readFileSync("e2e/out/set-password.local.json", "utf8"));
+for (const file of ["e2e/out/staging-owner.local.json", "e2e/out/staging-users.local.json"]) {
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
+  for (const entry of file.endsWith("-owner.local.json") ? [data] : data.users) {
+    if (entry.email.toLowerCase() === next.identifier.toLowerCase()) entry.password = next.password;
+  }
+  fs.writeFileSync(file, `${JSON.stringify(data)}\n`);
+}
+fs.rmSync("e2e/out/set-password.local.json");
+console.log(`stored the new password of ${next.identifier}`);
+'
+```
+
+   الرجوع: الباسورد القديم مابيرجعش (محدش يعرفه)؛ باسورد ضاع أو اتبعت غلط: `set-password` تاني لنفس المستخدم.
+5. التحقق: فحص الـ ids بيطلّع `<file-id>` بس (ومعاه الصفوف الفاضية على dev)، والقايمة مافيهاش غير سطور `disabled`، وكل مستخدم بيدخل بباسورده الجديد.
 ````
 
 - [ ] **Step 7: dev: المفتاح في `.env.example`، وقيمة في `infra/dev/.env` المحلي، والـ migration والـ seed**
@@ -10593,7 +11407,7 @@ PASSWORD_PEPPER_HEX=generate-me
 # API (binds 127.0.0.1; a phone on the LAN needs API_HOST=0.0.0.0)
 ```
 
-`infra/dev/.env` المحلي (متجاهل في git) بياخد قيمة لو المفتاح مش فيه بس، ومفيش حاجة بتتطبع (القيمة بتروح من `openssl` للملف على طول، و`printf` جوه الـ shell)؛ بعدها الـ migration والـ seed (كل مستخدمين dev بيرجعوا على الـ pepper، ومن غيره المستخدم القديم بيترقّى في أول دخول):
+`infra/dev/.env` المحلي (متجاهل في git) بياخد قيمة لو المفتاح مش فيه بس، ومفيش حاجة بتتطبع (القيمة بتروح من `openssl` للملف على طول، و`printf` جوه الـ shell)؛ بعدها الـ migration والـ seed (كل مستخدمين dev بيرجعوا على الـ pepper، وأي مستخدم تاني على صف من غير id بيترقّى في أول دخول صح):
 
 Run:
 ```bash
@@ -10604,7 +11418,7 @@ pnpm stack:up
 pnpm --filter @engaz/db db:migrate && pnpm --filter @engaz/api seed:dev
 git status --short infra/dev
 ```
-Expected: أول سطرين مابيطبعوش حاجة؛ `1`؛ `migrations applied` (`0013` على `engaz-dev`)؛ `dev company seeded: 7 users, ...`؛ و`git status` مابيطلّعش `infra/dev/.env` (متجاهل) بس بيطلّع ` M infra/dev/.env.example`.
+Expected: أول سطرين مابيطبعوش حاجة؛ `1`؛ `migrations applied` (`0014` على `engaz-dev`)؛ `dev company seeded: 7 users, ...`؛ و`git status` مابيطلّعش `infra/dev/.env` (متجاهل) بس بيطلّع ` M infra/dev/.env.example`.
 
 - [ ] **Step 8: شغّل كله**
 
@@ -10625,10 +11439,10 @@ rm -rf "$CHECK"
 bash infra/server/smoke.sh local
 ```
 Expected:
-- db `25 passed`، api `297 passed` (288 + 3 في `passwords.test.ts` + 5 في `pepper.test.ts` + 1 في `config.test.ts`)، ops `12 passed` (10 + 1 في `make-env.test.ts` + 1 في `compose.test.ts`). turbo: 11 task `successful` (domain 117، i18n 87، ui 15، db 25، sync 12، api 297، data 119، desktop 43، app 122، admin 4، ops 12 = 853). الـ typecheck بيمسك أي `hashPassword(x)` أو `verifyPassword(hash, x)` بالشكل القديم (مفيش غير اللي اتغيّر فوق)، والـ lint نضيف، وshellcheck من غير ملاحظات.
-- `compose-ok`، وبعده `api migrate` بالظبط.
-- `smoke.sh local`: الـ migrations `0000..0013`، و`PASS no test_decoding for the sync role`، و`36/36 PASS` من converge (الـ seed على الجهاز والـ API في الكونتينر بنفس الـ pepper اللي `make-env.sh new` عمله)، وسطور فحص المفتاح الرئيسي زي Task 15، وسطر `Error: No user with nobody@engaz.test` من `set-password.mjs` الحقيقي، وكل سطور الويب والديسكتوب زي Task 16، و`PASS restore drill repo1` و`PASS restore drill repo2`، و`PASS smoke (local)`. الـ logs اللي في `$OUT` مافيهاش قيمة الـ pepper: مفيش خطوة في الـ smoke بتطبعها، والـ API مابيكتبش الـ config في أي log.
-- لو converge وقع في الدخول (`invalid_credentials`): الـ seed والـ API مش شايفين نفس `PASSWORD_PEPPER_HEX`؛ شوف إن `set -a; . "$ENV_FILE"; set +a` لسه قبل الـ seed في `smoke.sh`، وإن الـ compose بيدّي `api` القيمة.
+- db `25 passed`، api `309 passed` (296 + 4 في `passwords.test.ts` + 8 في `pepper.test.ts` + 1 في `config.test.ts`)، ops `13 passed` (10 + 2 في `make-env.test.ts` + 1 في `compose.test.ts`). turbo: 11 task `successful` (domain 117، i18n 87، ui 15، db 25، sync 12، api 309، data 119، desktop 43، app 122، admin 4، ops 13 = 866). الـ typecheck بيمسك أي `hashPassword(x)` أو `verifyPassword(hash, x)` بالشكل القديم (مفيش غير اللي اتغيّر فوق)، والـ lint نضيف، وshellcheck من غير ملاحظات.
+- `compose-ok`، وبعده `api` بس.
+- `smoke.sh local`: الـ migrations `0000..0014`، و`PASS no test_decoding for the sync role`، و`36/36 PASS` من converge (الـ seed على الجهاز والـ API في الكونتينر بنفس الـ pepper اللي `make-env.sh new` عمله)، وسطور فحص المفتاح الرئيسي زي Task 15، وسطر `Error: No user with nobody@engaz.test` من `set-password.mjs` الحقيقي في خدمة `api`، وسطر `pepper <16 hex>`، وكل سطور الويب والديسكتوب زي Task 16، و`PASS restore drill repo1` و`PASS restore drill repo2`، و`PASS smoke (local)`. الـ logs اللي في `$OUT` مافيهاش قيمة الـ pepper: مفيش خطوة في الـ smoke بتطبعها، والـ API مابيكتبش الـ config في أي log.
+- لو converge وقع في الدخول بـ `server_misconfigured`: الـ seed والـ API مش شايفين نفس `PASSWORD_PEPPER_HEX` (الصفوف عليها id الـ seed)؛ شوف إن `set -a; . "$ENV_FILE"; set +a` لسه قبل الـ seed في `smoke.sh`، وإن الـ compose بيدّي `api` القيمة.
 
 - [ ] **Step 9: فحص الريبو public، وCommit، والـ CI**
 
@@ -10644,7 +11458,7 @@ Expected: الأول فاضي، والتاني `0.0.0.0` و`10.0.2.2` و`127.0.0
 
 ```bash
 git add packages/db apps/api tools/ops infra/server infra/dev/.env.example
-git commit -m "feat: password pepper (D-T3): argon2 secret only the API holds, old hashes upgrade at login, set-password, the pepper reaches api and migrate only"
+git commit -m "feat: password pepper (D-T3): argon2 secret only the API holds, named by an id per row, a wrong pepper answers server_misconfigured, old hashes upgrade at login, set-password, make-env never makes a pepper silently"
 git push
 REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 SHA=$(git rev-parse HEAD)
@@ -10664,13 +11478,13 @@ Expected: `gh run watch` بيخلص بـ exit 0، والـ job التنين `suc
 
 مشتقة من صف M1c في خريطة الطريق ("الـ CI أخضر ...") ومن مهام M1 رقم 1 و10، ومن كل مؤجل اتعلّم M1c في مراجعات M1a وM1b، ومن مراجعة الخطة دي (`.superpowers/sdd/m1c1-plan-review.md`، وقرارات D1 وD2 وD3). الجزء اللي على السيرفر والحسابات (staging بباك أب وعليه M1a وM1b، وملف التسطيب، وEAS) شروطه في M1c-2.
 
-1. **الاختبارات:** `pnpm test` أخضر، 11 task و853 اختبار: domain 117، i18n 87، ui 15، db 25، sync 12، api 297، data 119، desktop 43، app 122، admin 4، ops 12. و`pnpm lint` من غير ولا تحذير، و`pnpm typecheck` نضيف.
+1. **الاختبارات:** `pnpm test` أخضر، 11 task و866 اختبار: domain 117، i18n 87، ui 15، db 25، sync 12، api 309، data 119، desktop 43، app 122، admin 4، ops 13. و`pnpm lint` من غير ولا تحذير، و`pnpm typecheck` نضيف.
 2. **الأدوات (مهمة 1، تقرير M0):** `nodeLinker: isolated` صريح ومفيش `.npmrc`، و`engines`، ومفيش تبعيات native من القالب مش مستخدمة، و`noUncheckedIndexedAccess` في التطبيق، وESLint للريبو كله.
-3. **Postgres:** `engaz_app` مثبّت (NOLOGIN NOBYPASSRLS ومابيملكش حاجة)، و`engaz_api` مابيملكش ولا جدول وتحت RLS دايماً، و`engaz_powersync` (REPLICATION BYPASSRLS، وSELECT على جداول الـ publication بس: مفيش أي صلاحية على `user_credentials` ولا `refresh_sessions`)، واختبارات T4 كلها (`roles.test.ts`، و`migrations.test.ts`)، و`withAppRole` بينضّف الشركة. و`REPLICATION` بتاع `engaz_powersync` بيسمح بـ `BASE_BACKUP`، فباسورده حساس زي باسورد صاحب الداتابيز، وhashes الباسوردات في أي نسخة محمية بالـ pepper (D-T3، Task 19).
-4. **الـ API:** CORS بقايمة، وأكواد خطأ عامة، و`__proto__` بيتشال (C9)، وlogs من غير parameters ولا قيم صفوف، و`/api/ready`، وتنضيف جلسات الـ refresh كل ساعة من غير صفوف جهاز ملغي ولا آخر توكن مع أي جهاز (موبايل مسروق راجع بعد شهور لسه بيتمسح)، وقايمة المفاتيح القديمة للاستيراد والـ escrow (R-M6، D1) والـ refresh بيدي مفتاح الملف الحالي وكل جهاز متسجّل عليه مفاتيحه وشيل مفتاح قديم خطوة متفحوصة، وملف جهاز السيرفر مابقاش يعرفه بيتحجز `device_unknown`، وأداة أول شركة وأداة بيانات الديمو، وكل hash باسورد بالـ pepper (`pepper_id` لكل صف، والـ hashes القديمة بتترقّى في أول دخول صح، و`set-password` للرجوع لو ضاع، D-T3).
+3. **Postgres:** `engaz_app` مثبّت (NOLOGIN NOBYPASSRLS ومابيملكش حاجة)، و`engaz_api` مابيملكش ولا جدول وتحت RLS دايماً، و`engaz_powersync` (REPLICATION BYPASSRLS، وSELECT على جداول الـ publication بس: مفيش أي صلاحية على `user_credentials` ولا `refresh_sessions`)، واختبارات T4 كلها (`roles.test.ts`، و`migrations.test.ts`)، و`withAppRole` بينضّف الشركة. و`REPLICATION` بتاع `engaz_powersync` بيسمح بـ `BASE_BACKUP`، فباسورده حساس زي باسورد صاحب الداتابيز، وكل hash باسورد اتعمل بالـ pepper (على السيرفر: كلهم) محمي في أي نسخة (D-T3، Task 19).
+4. **الـ API:** CORS بقايمة، وأكواد خطأ عامة، و`__proto__` بيتشال (C9)، وlogs من غير parameters ولا قيم صفوف، و`/api/ready`، وتنضيف جلسات الـ refresh كل ساعة من غير صفوف جهاز ملغي ولا آخر توكن مع أي جهاز (موبايل مسروق راجع بعد شهور لسه بيتمسح)، وقايمة المفاتيح القديمة للاستيراد والـ escrow (R-M6، D1) والـ refresh بيدي مفتاح الملف الحالي وكل جهاز متسجّل عليه مفاتيحه وشيل مفتاح قديم خطوة متفحوصة، وملف جهاز السيرفر مابقاش يعرفه بيتحجز `device_unknown`، وأداة أول شركة وأداة بيانات الديمو، وكل hash باسورد بالـ pepper (`pepper_key_id` لكل صف هو id الـ pepper، وpepper غلط بيرد `500 server_misconfigured` من غير محاولة فاشلة ولا قفل، والـ trigger بيرفض hash من غير id، والـ hashes القديمة بتترقّى في أول دخول صح ومن غير ما تكتب فوق باسورد اتغيّر، و`set-password` في خدمة `api` للرجوع لو ضاع، D-T3).
 5. **التطبيق:** raw key للداتابيز الجديدة والقديمة بتفتح زي ما هي (C3)، و`allowBackup: false` وقواعد الباك أب بتاعة `expo-secure-store` زي ما هي (C14)، وkeychain للجهاز ده بس (C13)، والملف القديم بيتمسح (R-M10)، و`t()` مابيقعش، وألوان الحالة مقروءة، وشريط الحجب حسب نوعه (والمستخدم المتوقف معاه الدخول بالباسورد، D3)، ومفيش تنبيه 7 أيام مع الحجب، وقرارات المسح في ملف مختبَر (I2، وT11-m6)، وسبب فشل ملف المزامنة بيتسجل، وقاعدة الفترة المقفولة في مكان واحد.
 6. **الديسكتوب:** TypeScript، وCSP وتنقل ونوافذ وصلاحيات متقفلة، وrealpath وCache-Control، والـ seams مقفولة في التطبيق المتسطب، والمفتاح في `safeStorage` ومعاه نسخة escrow: لو الـ keychain وقع الدخول بالباسورد بيرجّع نفس الداتابيز (D2)، والـ vault بيتختار تاني بعد كل مسح (m10)، ونسخة التصدير ملف حقيقي.
-7. **stack السيرفر:** `bash infra/server/smoke.sh local` بيطلّع `36/36 PASS` من converge قصاد الكونتينرات بالأدوار الجديدة، وباك أب على repo1 وrepo2 (MinIO محلي)، و`PASS restore drill repo1` و`PASS restore drill repo2`، و`PASS smoke (local)`، ومابيسيبش حاجة شغالة، وبيتشغّل تاني. `make-env.sh upgrade` مابيضيّعش قيمة (I3) وبيعمل `PASSWORD_PEPPER_HEX` من غير فلاج تدوير، والـ compose بيديه لـ `api` و`migrate` بس، و`master-key.sh` و`RUNBOOK.md` (ومعاه قسم الـ pepper) موجودين.
+7. **stack السيرفر:** `bash infra/server/smoke.sh local` بيطلّع `36/36 PASS` من converge قصاد الكونتينرات بالأدوار الجديدة، وباك أب على repo1 وrepo2 (MinIO محلي)، و`PASS restore drill repo1` و`PASS restore drill repo2`، و`PASS smoke (local)`، ومابيسيبش حاجة شغالة، وبيتشغّل تاني. `make-env.sh upgrade` مابيضيّعش قيمة (I3)، ومابيعملش `PASSWORD_PEPPER_HEX` جديد من غير قصد (ملف M0 أو `--new-pepper` بس، وملف M1c من غيره بيترفض)، ومن غير فلاج تدوير، و`make-env.sh pepper-id` بيطبع الـ id بس، والـ compose بيديه لـ `api` بس، و`master-key.sh` و`RUNBOOK.md` (ومعاه قسم الـ pepper: فحص الـ ids، والنسخ اللي لسه موجودة بتتقارن بالـ id قبل أي pepper جديد، ورجوع لكل خطوة) موجودين.
 8. **فحوصات التسليم في الريبو:** الويب (الأدوار الستة بالعربي والإنجليزي ومعاهم عرض موبايل، وC1 باسمه، والخروج بشغل معلّق والملف بيرحّل السند بنفس الجهاز، والضغطة المزدوجة بترحّل سند واحد)، والديسكتوب المستخبي (الأدوار الستة، والمفتاح في مخزن الديسكتوب، ونسخة escrow من غير نسخة PIN، ومفيش CSP error، والنسخة في `Documents/ENGAZ/backups`، والـ keychain اللي وقع بيرجع بالباسورد)، وAndroid على `emulator-5556` (الأدوار الستة، والاستيراد وبوابته، وC1، والداتابيز القديمة بتفتح، ومفيش backup، والملف القديم بيتمسح) مع cold start للـ dev client. من غير أي نافذة، ومن غير موبايل أحمد، ومن غير لمس `emulator-5554`، ومن غير باسورد على سطر أمر.
 9. **الـ CI:** run أخضر على GitHub للـ job التنين بعد متغير `ENGAZ_LINUX_RUNNER` (Task 18 Step 4)، والـ artifact بتاع الفشل مافيهوش ملفات `server.env*`.
 10. **الريبو public:** فحص الكلمات وفحص الـ IPs نضاف في كل commit، ومفيش قيمة سيرفر ولا سر.
@@ -10704,7 +11518,7 @@ Expected: `gh run watch` بيخلص بـ exit 0، والـ job التنين `suc
 | تقوية الـ staging: `mem_limit` و`cpus`، وhealthchecks، والصور بالـ digest، وصورة multi-stage، و`.dockerignore` للأسرار، وaudience مختلف للسيرفر | تقرير M0 (مهمة 10 رقم 1)، خطة M1a | Task 14 (الملفات)؛ الرؤوس وnginx في M1c-2 |
 | pgBackRest وUptime Kuma | خريطة الطريق M1 مهمة 10، المخطط 11 | Task 14 (Uptime Kuma والـ compose)، Task 15 (pgBackRest، والاسترجاع من repo1 وrepo2، والتجربة)، M1c-2 (التشغيل) |
 | CI: test وtypecheck وconverge على Docker وSIGKILL، وتذبذب الـ Testcontainers | تقرير M0 (مهمة 10 رقم 3 و4)، triage T4 flake | Tasks 15 و18 |
-| باسورد PowerSync (`REPLICATION`) بيفتح `BASE_BACKUP`: نسخة كاملة ومعاها hashes الباسوردات | مراجعة M1c-1 Task 3 (قرار D-T3) | Task 19 (pepper، وترقية الـ hashes القديمة، و`set-password`، والسر للـ `api` و`migrate` بس، وقسم في `RUNBOOK.md`)، وTask 15 (التعليقات بتقول إن شيل `test_decoding` بيقفل طريق واحد بس)، وM1c-2 Task 9 (نسخة أحمد) |
+| باسورد PowerSync (`REPLICATION`) بيفتح `BASE_BACKUP`: نسخة كاملة ومعاها hashes الباسوردات | مراجعة M1c-1 Task 3 (قرار D-T3)، ومراجعة Task 19 (`.superpowers/sdd/m1c1-plan-pepper-review.md`: I1 لـ I3 وm1 لـ m8) | Task 19 (pepper باسمه id لكل صف، وpepper غلط بيرد `server_misconfigured` من غير قفل، ومفيش pepper جديد من غير قصد، وترقية الـ hashes القديمة، و`set-password`، والسر للـ `api` بس، وقسم في `RUNBOOK.md` بيدوّر على كل نسخة بالـ id قبل أي pepper جديد)، وTask 15 (التعليقات بتقول إن شيل `test_decoding` بيقفل طريق واحد بس)، وM1c-2 Task 9 (نسخة أحمد باسم فيه الـ id) |
 
 **اللي اتساب بقصد، وسببه:**
 
@@ -10722,7 +11536,7 @@ Expected: `gh run watch` بيخلص بـ exit 0، والـ job التنين `suc
 | EAS Update (المخطط 5.13) | M2 | محتاج سياسة channels وruntime version وقرار توقيع التحديثات؛ تجربة الديمو بتاخد التحديث بـ build جديد (TestFlight وAPK) |
 | باك أب المرفقات وMinIO على السيرفر | M2 | المرفقات أول مرة في M2 (MinIO في M1c-1 للـ smoke بس، كـ repo2 محلي) |
 | T12: subtransactions فوق 64 savepoint | M2 | كان متصنّف M2 في مراجعة M1a النهائية (مع حد عدد العمليات في الرفع) |
-| تدوير الـ pepper | بخطة مكتوبة لما يتطلب (قرار D-T3) | `pepper_id` لكل صف بيخلّيه ممكن (القديم والجديد مع بعض لحد ما كل صف يتنقل في الدخول)، بس مفيش فلاج ولا خطوة: تدوير غلط بيقفل الدخول بالباسورد على كل المستخدمين |
+| تدوير الـ pepper | بخطة مكتوبة لما يتطلب (قرار D-T3) | `pepper_key_id` لكل صف (id مشتق من الـ pepper) بيخلّيه ممكن من غير ترقيم: `PASSWORD_PEPPER_PREVIOUS_HEX` بيختار بالـ id زي `SYNC_FILE_KEY_PREVIOUS_HEX`، والقديم والجديد مع بعض لحد ما كل صف يتنقل في الدخول؛ بس مفيش فلاج ولا خطوة دلوقتي: تدوير غلط بيوقّف الدخول بالباسورد لكل المستخدمين (ولو حصل، بيبان كـ `server_misconfigured` بالـ id التنين) |
 
 ## Self-Review
 
@@ -10741,12 +11555,14 @@ Expected: `gh run watch` بيخلص بـ exit 0، والـ job التنين `suc
 | مراجعة الخطة: C1 وI1 لـ I5 وm1 لـ m17، وقرارات D1 وD2 وD3، وI9 من مراجعة M1c-2 | C1: 5؛ I1: 17؛ I2/D1: 6 و14؛ I3: 14؛ I4: 3؛ I5/D2: 13 و16؛ m16/D3: 9؛ I9: 15 |
 | المراجعة التانية: N1 (قرار D-R1) لـ N8 | N1: 6 و14 (`end-sessions`، خطوة 3a)؛ N2: 14؛ N3: 6 و14 و15؛ N4: 6 و14؛ N5: 5؛ N6: 14؛ N7: 6؛ N8: 14 و15 و17 |
 | قرار D-T3 (مراجعة Task 3: `BASE_BACKUP` بباسورد PowerSync) | 19 (والتعليقات الصادقة في Task 15)، M1c-2 Task 9 |
+| مراجعة Task 19 (`.superpowers/sdd/m1c1-plan-pepper-review.md`): I1 لـ I3 وm1 لـ m8 | I1 (id لكل pepper، و`server_misconfigured` من غير قفل): 19 وM1c-2 Task 9 Step 2 و2b؛ I2 (مفيش pepper جديد من غير قصد): 19 (`make-env.sh`)؛ I3 وm5 (النسخ اللي لسه موجودة الأول، ورجوع لكل خطوة، والقايمة بالدور والشركة): 19 (`RUNBOOK.md`)؛ m1 وm7 (`api` بس، ومفيش `env_file` غير pgBackRest): 19؛ m2 وm3 وm4 وm8: 19؛ m6 (كل hash اتعمل بالـ pepper): 19 و15 والقيود |
+| Task 6 fix round 1 (`daf63ea`، "D1 as built"): الـ ids بتتسجل لما الجهاز يثبت إنه خزّن المفاتيح | 6 (النص والـ Interfaces والكود)، 14 (`RUNBOOK.md` خطوات 3 و3a)، والأعداد |
 | قرار M1c (iPhone بحساب أحمد) | M1c-2 |
 
-**2. فحص الـ placeholders:** مفيش "TBD" ولا "similar to Task N". كل خطوة كود فيها الكود كامل أو النص القديم والجديد بالحرف. القيم اللي من بره الريبو: `.superpowers/public-scan-words.txt` (محلية)، و`DEV_SEED_PASSWORD` و`PG_USER`/`PG_DB` (من `infra/dev/.env` أو من `.env` بتاع التشغيلة)، واسم الـ runner (أحمد بيكتبه في متغير الريبو بس، Task 18 Step 4)، و`ENGAZ_EMULATOR_PORT` (الافتراضي 5556)، وdigest صورة MinIO (بيتقرا بأمر في Task 15 Step 3 لأن الخطة اتكتبت من غير نت، وبيتكتب مكان `__MINIO_IMAGE__`)، وقيمة `PASSWORD_PEPPER_HEX` (بيعملها `make-env.sh` على السيرفر وفي كل smoke، وسطر Task 19 Step 7 في `infra/dev/.env` المحلي، و`TEST_PEPPER_HEX` ثابت في الاختبارات؛ عمرها ما بتتطبع). مفيش أي قيمة سيرفر في M1c-1.
+**2. فحص الـ placeholders:** مفيش "TBD" ولا "similar to Task N". كل خطوة كود فيها الكود كامل أو النص القديم والجديد بالحرف. القيم اللي من بره الريبو: `.superpowers/public-scan-words.txt` (محلية)، و`DEV_SEED_PASSWORD` و`PG_USER`/`PG_DB` (من `infra/dev/.env` أو من `.env` بتاع التشغيلة)، واسم الـ runner (أحمد بيكتبه في متغير الريبو بس، Task 18 Step 4)، و`ENGAZ_EMULATOR_PORT` (الافتراضي 5556)، وdigest صورة MinIO (بيتقرا بأمر في Task 15 Step 3 لأن الخطة اتكتبت من غير نت، وبيتكتب مكان `__MINIO_IMAGE__`)، وقيمة `PASSWORD_PEPPER_HEX` (بيعملها `make-env.sh` على السيرفر وفي كل smoke، وسطر Task 19 Step 7 في `infra/dev/.env` المحلي، و`TEST_PEPPER_HEX` ثابت في الاختبارات؛ عمرها ما بتتطبع، والـ id بس اللي بيظهر)، وplaceholders الـ `RUNBOOK.md` (`<env-file>` و`<project>` و`<backup-dir>` و`<rows-id>` و`<file-id>` و`<match>`) اللي المشغّل بيكتبها وقت الإجراء. مفيش أي قيمة سيرفر في M1c-1.
 
-**3. اتساق الأنواع والأسماء:** `server-roles.sql` (Task 3) هو اللي `smoke.sh` بيشغّله على `/engaz/server-roles.sql` (Tasks 14 و15)، والدورين `engaz_api` و`engaz_powersync` هما اللي في `DATABASE_URL` و`PS_DATA_SOURCE_URI` في الـ compose، والباسوردين `ENGAZ_API_DB_PASSWORD`/`ENGAZ_POWERSYNC_DB_PASSWORD` هما اللي `make-env.sh` بيكتبهم. `errorForLog` (Task 4) بيستخدمه `maintenance.ts` (Task 5). `ApiConfig.corsOrigins` (Task 4) و`previousSyncFileKeysHex` (Task 6) في `testConfig` وفي الـ compose (`CORS_ORIGINS`، `SYNC_FILE_KEY_PREVIOUS_HEX` قايمة مفصولة بفاصلة). `masterKeyId` (Task 6) و`key_id` في `master-key.sh` (Task 14) نفس الصيغة ونفس القيمة في اختبارين (`19179fcec722c4db`)، و`devicesNeedingKey`/`endSessionsOnKey` و`dist/master-keys.mjs devices-on|end-sessions` (Task 6، والـ bundle في Task 14) هم اللي `master-key.sh drop` و`master-key.sh end-sessions` بيشغّلوهم في خدمة `migrate`، والسطر `no device needs master key <id>` اللي الـ CLI بيطبعه هو اللي `drop` بيطلبه بالحرف (والـ smoke في Task 15 بيجرّب الاتنين على الـ bundle الحقيقي). `shouldWriteEscrowAfterLogin` (Task 6) هو اللي `AppProvider` بيسأله بعد الدخول بالباسورد. `touchDevice(tx, deviceId, keys?)` بيكتب `devices.file_key_id`/`escrow_key_id` (migration `0012`). `EscrowKeys` على السيرفر (`dbKeyEscrowHex`/`dbKeyEscrowPreviousHex: string[]`) هو شكل `LoginResponse` في `@engaz/data`، و`escrowKeysFrom` في التطبيق بيقرا نفس الأسامي، و`RefreshResponse.syncFileKeyHex` هو اللي `applyRefresh` بيحفظه. `KeyVault` بقى فيه `rewrapEscrow` (Task 6) و`databaseKey` (Task 11) و`resealKey` (Task 13)، والـ 3 vaults (`key.native.ts`، `browserVault`، `createDesktopVault`) بيطبّقوهم، و`keyVault` في `key.web.ts` بيوصّل لواحد منهم. `startupKey` (Task 13) هو اللي `boot` بيستخدمه، و`openKey` (Task 6) هو اللي قاعدة نسخة الـ escrow بعد الدخول بتستخدمه. `HoldAllReason` فيه `device_unknown` (Task 7) زي `QUARANTINE_REASONS`. `SyncBlockKind` و`canPasswordLogin` (Task 9) هما اللي `SyncBlockBanner` و`ApprovalLimitsScreen` بيستخدموهم، و`AppState.syncBlockKind` بيتحط من `syncBlockKindOf`. `asSyncFileError` (Task 9) بيستخدمه `copy.native.ts` و`pick.*.ts` و`backups.native.ts` و`copy.web.ts` (Task 13)، و`isPeriodClosed` (Task 9) بيستخدمه `finalizeVoucher` وشاشة السندات. `clearLocalData`/`decideClearance` (Task 10) هما اللي `runWipe`/`clearForWipe` بيستخدموهم، و`WipeSteps.hasSession` بييجي من `getSession`. `desktopOptions().testKeyStore`/`documents`/`connectOrigins` (Task 12) هما اللي `main.ts` (Task 13) و`e2e/desktop/*.mjs` (Task 16) بيستخدموهم، و`CHANNELS` (Task 13) بين `preload.ts` و`ipc.ts`، و`DesktopBridge` في التطبيق نفس شكل اللي الـ preload بيحطه (`version`، `keyStoreAvailable`، `hasStoredKey`، `loadKey`، `saveKey`، `clearKey`، `saveBackup`). `engaz.desktop.key.escrow` هو اسم نسخة escrow الديسكتوب في `key.desktop.ts` وفي `e2e/desktop/*.mjs`، و`state.keychainLost` في القاموسين وفي `keychain-lost.mjs`. أسامي ملفات الاستيراد `import-ok.ezsync`/`import-bad.ezsync` (Task 16) هي اللي `run.sh` بيستناها (Task 17). testIDs `voucher-amount` و`voucher-post` (Task 17) هما اللي `c1-post.yaml` بيدوس عليهم. `cold-start.yaml` بياخد `SCREEN` من `runFlow env`، و`MAESTRO_PASSWORD` اللي `run.sh` بيصدّره هو اللي `signin.yaml` و`c1-resume.yaml` بيقروه. السطر `node e2e/web/sign-out-export-wipe.mjs` في `smoke.sh` زي ما هو (M1c-2 بيضيف بعده). `PASSWORD_PEPPER_HEX` (Task 19) نفس الاسم في `make-env.sh` (`KEYS` و`fresh`)، و`infra/server/.env.example` و`infra/dev/.env.example`، والـ compose (`api` و`migrate` بس، و`compose.test.ts` بيفحصهم بالاسم)، و`passwordPepperFromEnv` في `config.ts` (اللي `loadConfig` و`seed-dev.ts` و`bootstrap-company.ts` و`set-password.ts` بيستخدموها)، وM1c-2 Task 9 Step 2 و2b. `pepper_id` (migration `0013`) هو `userCredentials.pepperId`، و`PEPPER_ID_NONE`/`PEPPER_ID_CURRENT` (0 و1) في `passwords.ts`، و`PasswordHashRow` اللي `hashPassword` بيرجّعه هو اللي كل كتابة بتعمله spread. `dist/set-password.mjs` (الـ bundle في `bundle.mjs`) هو اللي `RUNBOOK.md` و`smoke.sh` بيشغّلوه في خدمة `migrate`، و`randomPassword` بييجي من `passwords.ts` مش من سكريبت تاني (bundle واحد ليه `import.meta.url` واحد).
+**3. اتساق الأنواع والأسماء:** `server-roles.sql` (Task 3) هو اللي `smoke.sh` بيشغّله على `/engaz/server-roles.sql` (Tasks 14 و15)، والدورين `engaz_api` و`engaz_powersync` هما اللي في `DATABASE_URL` و`PS_DATA_SOURCE_URI` في الـ compose، والباسوردين `ENGAZ_API_DB_PASSWORD`/`ENGAZ_POWERSYNC_DB_PASSWORD` هما اللي `make-env.sh` بيكتبهم. `errorForLog` (Task 4) بيستخدمه `maintenance.ts` (Task 5). `ApiConfig.corsOrigins` (Task 4) و`previousSyncFileKeysHex` (Task 6) في `testConfig` وفي الـ compose (`CORS_ORIGINS`، `SYNC_FILE_KEY_PREVIOUS_HEX` قايمة مفصولة بفاصلة). `masterKeyId` (Task 6) و`key_id` في `master-key.sh` (Task 14) نفس الصيغة ونفس القيمة في اختبارين (`19179fcec722c4db`)، و`devicesNeedingKey`/`endSessionsOnKey` و`dist/master-keys.mjs devices-on|end-sessions` (Task 6، والـ bundle في Task 14) هم اللي `master-key.sh drop` و`master-key.sh end-sessions` بيشغّلوهم في خدمة `migrate`، والسطر `no device needs master key <id>` اللي الـ CLI بيطبعه هو اللي `drop` بيطلبه بالحرف (والـ smoke في Task 15 بيجرّب الاتنين على الـ bundle الحقيقي). `shouldWriteEscrowAfterLogin` (Task 6) هو اللي `AppProvider` بيسأله بعد الدخول بالباسورد. `touchDevice(tx, deviceId, keys?)` بيكتب `devices.file_key_id`/`escrow_key_id` (migration `0012`) من `refresh_sessions.file_key_id`/`escrow_key_id` (migration `0013`) بتاعة الجلسة اللي الجهاز قدّم توكنها، و`startSession` بيكتبهم على الجلسة الجديدة بس، و`registerDevice(tx, { ..., keyId })` بيبدأ الجهاز الجديد على مفتاح دخوله (Task 6 fix round 1). `EscrowKeys` على السيرفر (`dbKeyEscrowHex`/`dbKeyEscrowPreviousHex: string[]`) هو شكل `LoginResponse` في `@engaz/data`، و`escrowKeysFrom` في التطبيق بيقرا نفس الأسامي، و`RefreshResponse.syncFileKeyHex` هو اللي `applyRefresh` بيحفظه. `KeyVault` بقى فيه `rewrapEscrow` (Task 6) و`databaseKey` (Task 11) و`resealKey` (Task 13)، والـ 3 vaults (`key.native.ts`، `browserVault`، `createDesktopVault`) بيطبّقوهم، و`keyVault` في `key.web.ts` بيوصّل لواحد منهم. `startupKey` (Task 13) هو اللي `boot` بيستخدمه، و`openKey` (Task 6) هو اللي قاعدة نسخة الـ escrow بعد الدخول بتستخدمه. `HoldAllReason` فيه `device_unknown` (Task 7) زي `QUARANTINE_REASONS`. `SyncBlockKind` و`canPasswordLogin` (Task 9) هما اللي `SyncBlockBanner` و`ApprovalLimitsScreen` بيستخدموهم، و`AppState.syncBlockKind` بيتحط من `syncBlockKindOf`. `asSyncFileError` (Task 9) بيستخدمه `copy.native.ts` و`pick.*.ts` و`backups.native.ts` و`copy.web.ts` (Task 13)، و`isPeriodClosed` (Task 9) بيستخدمه `finalizeVoucher` وشاشة السندات. `clearLocalData`/`decideClearance` (Task 10) هما اللي `runWipe`/`clearForWipe` بيستخدموهم، و`WipeSteps.hasSession` بييجي من `getSession`. `desktopOptions().testKeyStore`/`documents`/`connectOrigins` (Task 12) هما اللي `main.ts` (Task 13) و`e2e/desktop/*.mjs` (Task 16) بيستخدموهم، و`CHANNELS` (Task 13) بين `preload.ts` و`ipc.ts`، و`DesktopBridge` في التطبيق نفس شكل اللي الـ preload بيحطه (`version`، `keyStoreAvailable`، `hasStoredKey`، `loadKey`، `saveKey`، `clearKey`، `saveBackup`). `engaz.desktop.key.escrow` هو اسم نسخة escrow الديسكتوب في `key.desktop.ts` وفي `e2e/desktop/*.mjs`، و`state.keychainLost` في القاموسين وفي `keychain-lost.mjs`. أسامي ملفات الاستيراد `import-ok.ezsync`/`import-bad.ezsync` (Task 16) هي اللي `run.sh` بيستناها (Task 17). testIDs `voucher-amount` و`voucher-post` (Task 17) هما اللي `c1-post.yaml` بيدوس عليهم. `cold-start.yaml` بياخد `SCREEN` من `runFlow env`، و`MAESTRO_PASSWORD` اللي `run.sh` بيصدّره هو اللي `signin.yaml` و`c1-resume.yaml` بيقروه. السطر `node e2e/web/sign-out-export-wipe.mjs` في `smoke.sh` زي ما هو (M1c-2 بيضيف بعده). `PASSWORD_PEPPER_HEX` (Task 19) نفس الاسم في `make-env.sh` (`KEYS` و`fresh` و`has_pepper`)، و`infra/server/.env.example` و`infra/dev/.env.example`، والـ compose (`api` بس، و`compose.test.ts` بيفحصه بالاسم ومعاه إن الـ `env_file` الوحيد هو ملف pgBackRest)، و`passwordPepperFromEnv` في `config.ts` (اللي `loadConfig` و`seed-dev.ts` و`bootstrap-company.ts` و`set-password.ts` بيستخدموها)، وM1c-2 Task 9 Step 2 و2b. `pepper_key_id` (migration `0014`، ومعاه الـ trigger `user_credentials_pepper_named` اللي بيرفض بـ `23502`) هو `userCredentials.pepperKeyId`، و`pepperKeyId` في `passwords.ts` و`pepper_id` في `make-env.sh` نفس الصيغة (`engaz-password-pepper-id-v1:`) ونفس القيمة في اختبارين (`d62f96d961f588c1`)، و`make-env.sh pepper-id` هو اللي `smoke.sh` و`RUNBOOK.md` وM1c-2 Task 9 Step 2 و2b بيقارنوا بيه، والسطر `PASSWORD_PEPPER_HEX is new, id <id>` هو اللي `make-env.test.ts` والـ RUNBOOK بيدوّروا عليه. `PasswordHashRow` اللي `hashPassword` بيرجّعه هو اللي كل كتابة بتعمله spread، و`PepperMismatchError` هو اللي `verifyPassword` بيرميه، و`login` بيمنعه قبل argon2 بالـ outcome `pepper_mismatch` اللي `routes/auth.ts` بيحوّله لـ `500 server_misconfigured` وسطر log `password_pepper_mismatch`. `dist/set-password.mjs` (الـ bundle في `bundle.mjs`) هو اللي `RUNBOOK.md` و`smoke.sh` بيشغّلوه في خدمة `api` (زي `bootstrap-company.mjs`)، و`randomPassword` بييجي من `passwords.ts` مش من سكريبت تاني (bundle واحد ليه `import.meta.url` واحد)، و`bootstrap-company.ts` بيستعمله هو كمان.
 
-**4. أعداد الاختبارات:** domain 117 (زي ما هو). i18n 86 → 87 (Task 9). ui 12 → 15 (Task 9). db 11 → 25 (Task 3: 23 في الخطة، و2 من مراجعته: `server-roles.sql` بيقف من غير ما يطبع باسورد، وحد موافقة `0.00` مقبول). sync 12. api 259 → 268 (Task 4) → 274 (Task 5) → 285 (Task 6) → 285 (Task 7، اختبار اتبدّل) → 288 (Task 8) → 297 (Task 19). data 117 → 118 (Task 6) → 119 (Task 9). desktop 17 → 33 (Task 12) → 43 (Task 13). app 89 → 93 (Task 6) → 99 (Task 9) → 110 (Task 10) → 114 (Task 11) → 122 (Task 13). admin 4 (Task 8). ops 10 (Task 14) → 12 (Task 19). الإجمالي 853 (842 لحد Task 18).
+**4. أعداد الاختبارات:** domain 117 (زي ما هو). i18n 86 → 87 (Task 9). ui 12 → 15 (Task 9). db 11 → 25 (Task 3: 23 في الخطة، و2 من مراجعته: `server-roles.sql` بيقف من غير ما يطبع باسورد، وحد موافقة `0.00` مقبول). sync 12. api 259 → 268 (Task 4) → 274 (Task 5) → 293 (Task 6: 11 في الخطة الأولانية و8 من fix round 1) → 293 (Task 7، اختبار اتبدّل) → 296 (Task 8) → 309 (Task 19: 4 في `passwords.test.ts` و8 في `pepper.test.ts` و1 في `config.test.ts`). data 117 → 118 (Task 6) → 119 (Task 9). desktop 17 → 33 (Task 12) → 43 (Task 13). app 89 → 93 (Task 6) → 99 (Task 9) → 110 (Task 10) → 114 (Task 11) → 122 (Task 13). admin 4 (Task 8). ops 10 (Task 14) → 13 (Task 19: 2 في `make-env.test.ts` و1 في `compose.test.ts`). الإجمالي 866 (850 لحد Task 18).
 
 **5. حجم الخطة:** M1c كله كان أكبر من 22 task، فاتقسم: الخطة دي 19 task كلها في الريبو (ونقطة توقف واحدة: متغير GitHub؛ Task 19 اتضاف بعد مراجعة Task 3، قرار D-T3)؛ stack السيرفر اتقسم على Task 14 (الصور والـ compose و`make-env.sh`) وTask 15 (pgBackRest والاسترجاع و`smoke.sh`) عشان كل task يتراجع لوحده (مراجعة الخطة m15). M1c-2 فيه 17 task: من 1 لـ 7 في الريبو (أدوات النشر، وnginx، وتغليف Electron والتحديث، وEAS، وفحص سيرفر منشور)، ومن 8 لـ 17 كل خطوة فيهم بره الريبو نقطة توقف للمالك (نشر staging هو Task 9).

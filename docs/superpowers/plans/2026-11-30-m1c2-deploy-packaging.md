@@ -30,7 +30,7 @@
 - **مسارات الباك أب في الناتج:** `backup.sh` وسطر FAIL بتاع `hosts.sh` وسطر PASS بتاع `nginx-apply.sh` بيطبعوا مسارات تحت `<backup-dir>`. ده مقبول في التيرمينال وفي تقارير الـ tasks (محلية تحت `.superpowers/`، متجاهلة في git)، وممنوع يتنسخ في commit أو PR أو أي ملف في الريبو.
 - **نقطة توقف للمالك:** أي خطوة بره الريبو (أي أمر على السيرفر، تغيير مفاتيح، DNS أو Cloudflare، متغيرات أو أسرار GitHub، تشغيل workflow بيطلّع ملف تسطيب، حسابات Expo/EAS أو Apple أو Gmail، رفع لـ TestFlight، نشر ملف تسطيب أو APK أو ملف تحديث) خطوة لوحدها متعلّمة **[نقطة توقف للمالك]**: الـ agent بيقف ويسأل أحمد، ومايكمّلش غير بموافقته. كل خطوة منهم فيها: **قبل (الباك أب)**، **التنفيذ**، **التحقق**، **الرجوع**.
 - **حسابات أحمد:** الدخول لـ Apple وExpo وCloudflare وGmail (حساب التنبيهات) وApp Store Connect و2FA خطوات أحمد بنفسه في التيرمينال أو المتصفح بتاعه. الـ agent عمره ما يكتب باسورد أو كود 2FA، ومايطلبهمش في الشات. الـ App Password بتاع Gmail أحمد بيكتبه في صفحة Uptime Kuma بنفسه، ومابيدخلش الريبو ولا الشات ولا سطر أمر. التوكنات والمفاتيح اللي لازم توصل للسيرفر (R2، Uptime Kuma push، وكلمة سر تشفير repo2) في ملفات محلية تحت `.superpowers/` (600)، والأوامر بتبعتها للسيرفر على stdin بتاع SSH بـ `printf` و`read` (أوامر جوه الـ shell، فمابتظهرش في `ps`)، مش على سطر أمر، ومابتتطبعش.
-- **الأسرار:** بتتولد على السيرفر (`make-env.sh`) ومابتتنقلش ومابتتطبعش، ما عدا كلمة سر تشفير repo2: بتتولد على ماك أحمد في `.superpowers/r2.env`، وأحمد بياخد نسخة منها في مدير الباسوردات بتاعه، عشان سيرفر ضايع مايخليش نسخة R2 مستحيل تتفك (قرار D1). باسوردات المستخدمين بتظهر مرة واحدة: لشركة الفحص بتتحفظ في `e2e/out/*.local.json` (صلاحية 600، متجاهلة في git) عشان الفحوصات وأحمد بياخد منها نسخة في مدير الباسوردات، ولشركة الديمو أحمد بيشغّل الأمر بنفسه وبيشوفها هو بس (Task 17). والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، قرار D-T3، M1c-1 Task 19) بيتولد على السيرفر زي باقي الأسرار، بس أحمد بياخد نسخة منه في مدير الباسوردات بأمر بيشغّله بنفسه من التيرمينال بتاعه وبيوديه للـ clipboard على طول (Task 9 Step 2b؛ الـ agent مابيشغّلوش ومابيشوفش القيمة)، لأنه لو ضاع كل مستخدم بيحتاج باسورد جديد.
+- **الأسرار:** بتتولد على السيرفر (`make-env.sh`) ومابتتنقلش ومابتتطبعش، ما عدا كلمة سر تشفير repo2: بتتولد على ماك أحمد في `.superpowers/r2.env`، وأحمد بياخد نسخة منها في مدير الباسوردات بتاعه، عشان سيرفر ضايع مايخليش نسخة R2 مستحيل تتفك (قرار D1). باسوردات المستخدمين بتظهر مرة واحدة: لشركة الفحص بتتحفظ في `e2e/out/*.local.json` (صلاحية 600، متجاهلة في git) عشان الفحوصات وأحمد بياخد منها نسخة في مدير الباسوردات، ولشركة الديمو أحمد بيشغّل الأمر بنفسه وبيشوفها هو بس (Task 17). والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، قرار D-T3، M1c-1 Task 19) بيتولد على السيرفر زي باقي الأسرار، بس أحمد بياخد نسخة منه في مدير الباسوردات بأمر بيشغّله بنفسه من التيرمينال بتاعه وبيوديه للـ clipboard على طول (Task 9 Step 2b؛ الـ agent مابيشغّلوش ومابيشوفش القيمة)، لأنه لو ضاع كل مستخدم بيحتاج باسورد جديد. الـ entry اسمه فيه الـ id بتاع الـ pepper (`make-env.sh pepper-id`، مش سر)، فنسخة أحمد وأي سيرفر راجع من باك أب بيتقارنوا بالـ id من غير ما القيمة تظهر.
 - **فحص الريبو public** قبل كل commit (زي M1c-1 Task 18، بيقرا قايمة الكلمات المحلية ومابيكتبش أي كلمة منها، والـ IPs في كل فولدر الخطة دي بتكتب فيه):
   ```bash
   WORDS=.superpowers/public-scan-words.txt
@@ -130,7 +130,7 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
   - `nginx-apply.sh [--first-install] <site.conf>`: بيرفض فولدر إعدادات مش بتاع الدومين، وفولدر مافيهوش `nginx.ssl.conf_engaz` (اللي M0 عمله) إلا بـ `--first-install`؛ وبعدين snapshot (`before-nginx`)، باك أب، الملفين `nginx.ssl.conf_engaz` و`nginx.conf_engaz` في `<domain-conf-dir>` و`engaz-upgrade-map.conf`، `nginx -t`، reload، فحص `/api/health` و`/powersync/probes/liveness` والمواقع التانية. باك أب بيفشل بيوقف السكريبت قبل أي نسخ أو reload (من غير ما حاجة تتغيّر). أي طريق خروج بعد الباك أب غير سطر `PASS` بيرجّع الباك أب: `nginx -t` فشل (من غير reload)، أو فحص بعد الـ reload فشل (وreload تاني)، أو أي أمر في النص فشل.
   - `nginx-apply.sh --restore <tgz>`: بياخد بس `*-nginx*.tgz` تحت فولدر الباك أب وكل ملفاته في فولدر الدومين أو الـ map، وبياخد باك أب للي موجود قبل ما يرجّع (ولو الباك أب فشل: بيقف من غير ما يرجّع حاجة)، وبعدين `nginx -t` وreload؛ ولو `nginx -t` فشل على الملفات المرجّعة: بيرجّع الحالة اللي كانت قبل الـ restore، من غير reload، ويطبع "stop and ask the owner" ويخرج بـ 1.
   - `tools/ops/test/fake-server.ts`: السيرفر المزيف للاختبارات (`fakeServer()`، `run()`، `write()`، `cleanupServers()`، `REPO`، `DEPLOY`)، وTask 2 بيستخدمه.
-  - ops: 12 → 22 اختبار (الـ 12 بتوع M1c-1: `make-env.sh` و`master-key.sh` من Task 14 ومعاهم Task 19، وخدمات الـ compose من Task 19).
+  - ops: 13 → 23 اختبار (الـ 13 بتوع M1c-1: `make-env.sh` و`master-key.sh` من Task 14 ومعاهم اختبارين الـ pepper من Task 19، وخدمات الـ compose من Task 19).
 
 - [ ] **Step 1: اعمل الفرع**
 
@@ -849,7 +849,7 @@ Run:
 pnpm --filter @engaz/ops test && pnpm lint && pnpm typecheck
 for f in infra/server/deploy/*.sh; do bash -n "$f" || echo "SYNTAX $f"; done
 ```
-Expected: ops `22 passed` (12 من M1c-1 + 10)؛ الـ lint والـ typecheck نضاف؛ ومفيش سطر `SYNTAX`.
+Expected: ops `23 passed` (13 من M1c-1 + 10)؛ الـ lint والـ typecheck نضاف؛ ومفيش سطر `SYNTAX`.
 
 - [ ] **Step 5: فحص الريبو public وCommit**
 
@@ -880,7 +880,7 @@ git push -u origin m1c2-deploy-packaging
   - `infra/server/stack.sh` (على السيرفر): `docker compose -p "${ENGAZ_PROJECT:-engaz-staging}" -f infra/server/docker-compose.yaml --env-file "$ENGAZ_ENV_FILE" ...`، و`psql '<sql>'` بصاحب الداتابيز، و`roles`.
   - `infra/server/cron/engaz-restore-drill`: سطر cron لتجربة الاسترجاع الشهرية (Task 12 بيركّبه): repo1، وrepo2 كمان من ساعة ما يتعرّف (`PGBACKREST_REPO2_TYPE`)، وبعد ما الاتنين يعدّوا نبضة واحدة بـ `curl -K /opt/engaz-staging/drill-push.curlrc` (ملف 600). الملف ده نفسه مافيهوش توكن.
   - `infra/server/web.htaccess`: أول سطر العلامة `# ENGAZ web root: ...` (Task 3 بيكمّل الملف ويسيب السطر ده أول سطر)؛ و`infra/server/web-files.htaccess` لفولدرات `desktop/` و`android/`: ملف مش موجود = 404، مش `index.html`.
-  - ops: 22 → 33.
+  - ops: 23 → 34.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -1544,7 +1544,7 @@ docker run --rm -v engaz-voltest_pg_data:/v --entrypoint sh "$IMG" -c 'cat /v/PG
 for v in pg_data pg_storage_data; do docker volume rm "engaz-voltest_$v" >/dev/null; done
 rm -rf "$TMP"
 ```
-Expected: ops `33 passed` (22 + 11)؛ الـ lint والـ typecheck نضاف؛ مفيش سطر `SYNTAX`؛ الـ save والـ restore بيطبعوا سطر لكل volume؛ وآخر `docker run` بيطبع `before` ثم `PG_VERSION` بس (من غير `extra`). مفيش volume `engaz-voltest_*` فاضل (`docker volume ls -q --filter name=engaz-voltest` فاضي).
+Expected: ops `34 passed` (23 + 11)؛ الـ lint والـ typecheck نضاف؛ مفيش سطر `SYNTAX`؛ الـ save والـ restore بيطبعوا سطر لكل volume؛ وآخر `docker run` بيطبع `before` ثم `PG_VERSION` بس (من غير `extra`). مفيش volume `engaz-voltest_*` فاضل (`docker volume ls -q --filter name=engaz-voltest` فاضي).
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -1570,7 +1570,7 @@ git push
   - `pnpm --filter @engaz/ops exec tsx src/realip-cli.ts <out>`: بيجيب القايمتين من Cloudflare وقت التشغيل ويكتب الملف (العناوين عمرها ما بتتكتب في الريبو).
   - `engaz-locations.conf` الجديد: `X-Forwarded-For` و`X-Real-IP` = الزائر (مش قيمة جاية من العميل)، و`X-Forwarded-Proto` على `/powersync/` كمان (مراجعة M0)، و`X-Robots-Tag` على `/api/` و`/powersync/`.
   - `web.htaccess`: أول سطر لسه العلامة بتاعة Task 2، وبعده wasm وapk، والـ fallback، و`X-Robots-Tag` و`nosniff`، و`no-cache` لـ `index.html` و`latest.yml`. (`web-files.htaccess` بتاع `desktop/` و`android/` اتعمل في Task 2.)
-  - ops: 33 → 36.
+  - ops: 34 → 37.
 
 - [ ] **Step 1: اكتب الاختبار الفاشل**
 
@@ -1770,7 +1770,7 @@ docker run --rm --network none -v "$TMP:/check:ro" -v "$TMP/default.conf:/etc/ng
   nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 nginx -t
 rm -rf "$TMP"
 ```
-Expected: ops `36 passed` (ومنهم اختبار Task 2 اللي بيقارن `.htaccess` المنشور بالملف ده، وأول سطره لسه العلامة)؛ الـ lint والـ typecheck نضاف؛ `wrote .../engaz-realip.conf (N ranges)` وN أكبر من 15؛ و`nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` و`test is successful` (صورة nginx الرسمية فيها `http_realip_module` زي nginx السيرفر، واتأكد منه في Task 8).
+Expected: ops `37 passed` (ومنهم اختبار Task 2 اللي بيقارن `.htaccess` المنشور بالملف ده، وأول سطره لسه العلامة)؛ الـ lint والـ typecheck نضاف؛ `wrote .../engaz-realip.conf (N ranges)` وN أكبر من 15؛ و`nginx: the configuration file /etc/nginx/nginx.conf syntax is ok` و`test is successful` (صورة nginx الرسمية فيها `http_realip_module` زي nginx السيرفر، واتأكد منه في Task 8).
 
 - [ ] **Step 4: فحص الريبو public وCommit**
 
@@ -2947,8 +2947,8 @@ Expected: `ignored`، و`0` (مفيش مكان فاضي)، و`600`، و`deploy.e
 **Files:** مفيش ملف جديد. لو احتجت تعدّل حاجة في الريبو وقت النشر: commit وpush، وبعدين Step 1 تاني (`push-code.sh` بيبعت commit بس)، و`ENGAZ_RELEASE` بيتحدّث بنفس أمر Step 2 قبل أي build.
 
 **Interfaces:**
-- Consumes: `push-code.sh` و`volumes-remote.sh` و`infra/server/stack.sh` (Task 2)؛ `make-env.sh upgrade <old> <new> --backup-dir <dir> --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` و`RUNBOOK.md` (M1c-1 Task 14)؛ `docker-compose.yaml` و`server-roles.sql` (دور PowerSync بيقرا جداول الـ publication بس، M1c-1 Task 3) وpgBackRest و`backup-loop.sh` (M1c-1 Task 15)؛ و`PASSWORD_PEPPER_HEX` (M1c-1 Task 19: `make-env.sh` بيعمله، والـ compose بيديه لـ `api` و`migrate` بس، وقسمه في `RUNBOOK.md`)؛ باك أبات Task 8.
-- Produces: على السيرفر: `/opt/engaz-staging/repo` على commit الفرع بالظبط، و`/opt/engaz-staging/server.env` و`server.env.pgbackrest` (600): مفتاح رئيسي جديد ومفتاح M0 اتشال بالخطوة المتفحّصة (قرار C17)، وسر JWT جديد، وباسوردات الأدوار وكلمة سر تشفير repo1 والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، قرار D-T3) جداد، وباسوردات صاحب الداتابيز والتخزين زي ما هي، و`ENGAZ_RELEASE`؛ ونسخة من الـ pepper في مدير الباسوردات بتاع أحمد (Step 2b)؛ و`<backup-dir>/engaz/pgbackrest` (repo1، `999:999`، 700)؛ والصور `engaz-api:<REL>` و`engaz-postgres:18`؛ والـ stack `engaz-staging` الجديد على نفس الـ volumes؛ وأول backup (full واحد على repo1، و`pgbackrest info` بيقول `status: ok`)؛ ونسخة باردة من الـ volumes قبل الـ migrations (`*-volumes-m0/`). أول تجربة استرجاع في Task 11 Step 3 بعد ما شركة الفحص تتعمل: قبلها الداتابيز مافيهاش ولا شركة، و`restore-drill.sh` بيرفض استرجاع من غير شركة.
+- Consumes: `push-code.sh` و`volumes-remote.sh` و`infra/server/stack.sh` (Task 2)؛ `make-env.sh upgrade <old> <new> --backup-dir <dir> --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` و`RUNBOOK.md` (M1c-1 Task 14)؛ `docker-compose.yaml` و`server-roles.sql` (دور PowerSync بيقرا جداول الـ publication بس، M1c-1 Task 3) وpgBackRest و`backup-loop.sh` (M1c-1 Task 15)؛ و`PASSWORD_PEPPER_HEX` (M1c-1 Task 19: `make-env.sh upgrade` بيعمله لملف M0 بس ومعاه سطر `PASSWORD_PEPPER_HEX is new, id <id>`، و`make-env.sh pepper-id` بيطبع الـ id بس، والـ compose بيديه لـ `api` بس، وقسمه في `RUNBOOK.md`)؛ باك أبات Task 8.
+- Produces: على السيرفر: `/opt/engaz-staging/repo` على commit الفرع بالظبط، و`/opt/engaz-staging/server.env` و`server.env.pgbackrest` (600): مفتاح رئيسي جديد ومفتاح M0 اتشال بالخطوة المتفحّصة (قرار C17)، وسر JWT جديد، وباسوردات الأدوار وكلمة سر تشفير repo1 والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، قرار D-T3) جداد، وباسوردات صاحب الداتابيز والتخزين زي ما هي، و`ENGAZ_RELEASE`؛ والـ id بتاع الـ pepper في تقرير الـ task (مش سر)؛ ونسخة من الـ pepper في مدير الباسوردات بتاع أحمد، والـ entry اسمه فيه نفس الـ id (Step 2b)؛ و`<backup-dir>/engaz/pgbackrest` (repo1، `999:999`، 700)؛ والصور `engaz-api:<REL>` و`engaz-postgres:18`؛ والـ stack `engaz-staging` الجديد على نفس الـ volumes؛ وأول backup (full واحد على repo1، و`pgbackrest info` بيقول `status: ok`)؛ ونسخة باردة من الـ volumes قبل الـ migrations (`*-volumes-m0/`). أول تجربة استرجاع في Task 11 Step 3 بعد ما شركة الفحص تتعمل: قبلها الداتابيز مافيهاش ولا شركة، و`restore-drill.sh` بيرفض استرجاع من غير شركة.
 
 قبل كل خطوة في الـ task ده:
 ```bash
@@ -2978,7 +2978,7 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 - [ ] **Step 2: [نقطة توقف للمالك] الأسرار الجديدة (تغيير المفتاح الرئيسي وسر الـ JWT، قرار C17)**
 
-> **قف هنا واسأل أحمد قبل ما تنفّذ.** بيتعمل ملف أسرار جديد على السيرفر من `.env` بتاع M0: `make-env.sh upgrade` بيحافظ على كل قيمة موجودة، وبالفلاجات الصريحة المفتاح الرئيسي (`SYNC_FILE_KEY_HEX`) وسر الـ JWT بيتغيّروا (مفتاح M0 بيروح لـ `SYNC_FILE_KEY_PREVIOUS_HEX` لحد Step 5)، وباسوردات الأدوار الجديدة وكلمة سر تشفير repo1 والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، M1c-1 Task 19) بتتولد لأنها مش في ملف M0؛ باسوردات صاحب الداتابيز وتخزين PowerSync زي ما هي. كل التوكنات القديمة هتقع لما الـ stack الجديد يقوم (Step 4)، وأجهزة M0 أصلاً بتتمسح بـ `0004`.
+> **قف هنا واسأل أحمد قبل ما تنفّذ.** بيتعمل ملف أسرار جديد على السيرفر من `.env` بتاع M0: `make-env.sh upgrade` بيحافظ على كل قيمة موجودة، وبالفلاجات الصريحة المفتاح الرئيسي (`SYNC_FILE_KEY_HEX`) وسر الـ JWT بيتغيّروا (مفتاح M0 بيروح لـ `SYNC_FILE_KEY_PREVIOUS_HEX` لحد Step 5)، وباسوردات الأدوار الجديدة وكلمة سر تشفير repo1 والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، M1c-1 Task 19) بتتولد لأنها مش في ملف M0 (ملف M0 مابيسمّيش ملف pgBackRest، فده الحالة الوحيدة اللي `upgrade` بيعمل فيها pepper من غير `--new-pepper`، وبيطبع الـ id بتاعه)؛ باسوردات صاحب الداتابيز وتخزين PowerSync زي ما هي. كل التوكنات القديمة هتقع لما الـ stack الجديد يقوم (Step 4)، وأجهزة M0 أصلاً بتتمسح بـ `0004`.
 
 - **قبل (الباك أب):** `*-staging-app.tgz` من Task 8 (فيه الـ `.env` القديم). الملف القديم نفسه مابيتغيّرش.
 - **التنفيذ:**
@@ -2993,30 +2993,33 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
   R "stat -c '%a %u:%g %n' /opt/engaz-staging/server.env /opt/engaz-staging/server.env.pgbackrest '$ENGAZ_REMOTE_BACKUP_DIR/engaz/pgbackrest'"
   R "grep -c generate-me /opt/engaz-staging/server.env; grep -c '^PGBACKREST_REPO1_CIPHER_PASS=' /opt/engaz-staging/server.env.pgbackrest; grep -c '^ENGAZ_RELEASE=' /opt/engaz-staging/server.env"
   R "grep -cE '^PASSWORD_PEPPER_HEX=[0-9a-f]{64}\$' /opt/engaz-staging/server.env; grep -c PASSWORD_PEPPER_HEX /opt/engaz-staging/server.env.pgbackrest || true"
+  R "cd /opt/engaz-staging/repo && bash infra/server/make-env.sh pepper-id /opt/engaz-staging/server.env"
   R "$S config -q && echo compose-ok"
   R "cd /opt/engaz-staging/repo && bash infra/server/master-key.sh ids /opt/engaz-staging/server.env"
   R "old=/opt/engaz-staging/repo/infra/staging/.env new=/opt/engaz-staging/server.env; v() { grep \"^\$1=\" \"\$2\" | tail -n 1 | cut -d= -f2-; }; [ \"\$(v SYNC_FILE_KEY_HEX \$new)\" != \"\$(v SYNC_FILE_KEY_HEX \$old)\" ] && [ \"\$(v SYNC_FILE_KEY_PREVIOUS_HEX \$new)\" = \"\$(v SYNC_FILE_KEY_HEX \$old)\" ] && echo 'master key rotated, the M0 key is the only previous one'; [ \"\$(v PS_JWT_SECRET_B64URL \$new)\" != \"\$(v PS_JWT_SECRET_B64URL \$old)\" ] && echo 'JWT secret rotated'; for k in PG_PASSWORD PG_STORAGE_PASSWORD; do [ \"\$(v \$k \$new)\" = \"\$(v \$k \$old)\" ] && echo \"\$k kept\"; done"
   ```
-  المتوقع: `make-env.sh` بيطبع أسامي المفاتيح بس (من غير قيم) وسطر `SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX`؛ `600` للملفين و`700 999:999` لفولدر repo1؛ `0` ثم `1` ثم `1`؛ و`1` ثم `0` (الـ pepper موجود في `server.env` بالاسم بقيمة 64 hex مابتتطبعش، ومش في ملف pgBackRest اللي `pg-db` و`backup` بياخدوه)؛ `compose-ok` (الملف فيه كل مفتاح الـ compose بيطلبه)؛ سطر `current <id>` وسطر `previous <id>` واحد (الـ ids مش أسرار: سجّلهم في التقرير، والـ previous هو مفتاح M0 اللي Step 5 بيشيله)؛ و`master key rotated, the M0 key is the only previous one` و`JWT secret rotated` و`PG_PASSWORD kept` و`PG_STORAGE_PASSWORD kept`. مفيش قيمة سر اتطبعت.
+  المتوقع: `make-env.sh` بيطبع أسامي المفاتيح بس (من غير قيم) وسطر `SYNC_FILE_KEY_HEX is new and the old one leads SYNC_FILE_KEY_PREVIOUS_HEX` وسطر `PASSWORD_PEPPER_HEX is new, id <id>: ...`؛ `600` للملفين و`700 999:999` لفولدر repo1؛ `0` ثم `1` ثم `1`؛ و`1` ثم `0` (الـ pepper موجود في `server.env` بالاسم بقيمة 64 hex مابتتطبعش، ومش في ملف pgBackRest اللي `pg-db` و`backup` بياخدوه)؛ `pepper <id>` بنفس الـ id اللي في سطر `is new` (الـ id مش سر: سجّله في التقرير، Step 2b بيقارن بيه)؛ `compose-ok` (الملف فيه كل مفتاح الـ compose بيطلبه)؛ سطر `current <id>` وسطر `previous <id>` واحد (الـ ids مش أسرار: سجّلهم في التقرير، والـ previous هو مفتاح M0 اللي Step 5 بيشيله)؛ و`master key rotated, the M0 key is the only previous one` و`JWT secret rotated` و`PG_PASSWORD kept` و`PG_STORAGE_PASSWORD kept`. مفيش قيمة سر اتطبعت.
 - **الرجوع:** `R 'rm -f /opt/engaz-staging/server.env /opt/engaz-staging/server.env.pgbackrest'` (لسه محدش بيستخدمهم).
 
-- [ ] **Step 2b: [نقطة توقف للمالك] نسخة أحمد من الـ pepper (بأمره هو، قرار D-T3)**
+- [ ] **Step 2b: [نقطة توقف للمالك] نسخة أحمد من الـ pepper، باسمها (الـ id)، بأمره هو (قرار D-T3)**
 
-> **قف هنا واسأل أحمد قبل ما تنفّذ.** مفيش حاجة بتتغيّر على السيرفر (قراية بس). أحمد بياخد نسخة من `PASSWORD_PEPPER_HEX` اللي Step 2 عمله في مدير الباسوردات بتاعه، عشان لو `server.env` ضاع مايبقاش كل مستخدم محتاج باسورد جديد (`RUNBOOK.md`، قسم الـ pepper). الأمر بيشغّله أحمد بنفسه في التيرمينال بتاعه على الماك، والقيمة بتروح من السيرفر للـ clipboard على طول من غير ما تتطبع؛ الـ agent عمره ما بيشغّله ولا بيشوف القيمة.
+> **قف هنا واسأل أحمد قبل ما تنفّذ.** مفيش حاجة بتتغيّر على السيرفر (قراية بس). أحمد بياخد نسخة من `PASSWORD_PEPPER_HEX` اللي Step 2 عمله في مدير الباسوردات بتاعه، ومعاها الـ id بتاعها، عشان لو `server.env` ضاع مايبقاش كل مستخدم محتاج باسورد جديد (`RUNBOOK.md`، قسم الـ pepper). الـ id مش سر (أول 16 hex من SHA-256 على `engaz-password-pepper-id-v1:` والقيمة، زي `make-env.sh pepper-id`)، فنسخة أحمد وأي سيرفر راجع من باك أب بيتقارنوا بيه من غير ما القيمة تظهر (مراجعة M1c-1 Task 19، I1). الأمر بيشغّله أحمد بنفسه في التيرمينال بتاعه على الماك، والقيمة بتروح من السيرفر للـ clipboard على طول من غير ما تتطبع، والأمر بيحسب الـ id بتاع اللي في الـ clipboard ويقارنه بالـ id اللي السيرفر بيطبعه؛ الـ agent عمره ما بيشغّله ولا بيشوف القيمة.
 
-- **قبل (الباك أب):** مفيش حاجة بتتغيّر. اتأكد إن تحقق Step 2 طبع `1` ثم `0` لسطر الـ pepper (موجود بالاسم في `server.env` بس).
+- **قبل (الباك أب):** مفيش حاجة بتتغيّر. اتأكد إن تحقق Step 2 طبع `1` ثم `0` لسطر الـ pepper (موجود بالاسم في `server.env` بس)، وإن الـ id بتاعه متسجّل في التقرير (`pepper <id>`).
 - **التنفيذ (أحمد بنفسه، من جذر الريبو على الماك):**
   ```bash
   set -a; . .superpowers/deploy.env; set +a
   bash infra/server/deploy/run.sh 'sed -n "s/^PASSWORD_PEPPER_HEX=//p" /opt/engaz-staging/server.env | tr -d "\n"' | pbcopy
-  [ "$(pbpaste | wc -c | tr -d ' ')" = 64 ] && echo 'the pepper is on the clipboard (64 characters)' || echo 'NOT 64 characters: stop and ask'
+  server_id=$(bash infra/server/deploy/run.sh 'cd /opt/engaz-staging/repo && bash infra/server/make-env.sh pepper-id /opt/engaz-staging/server.env' | sed -n 's/^pepper //p')
+  clip_id=$(printf 'engaz-password-pepper-id-v1:%s' "$(pbpaste)" | tr 'A-F' 'a-f' | openssl dgst -sha256 -r | cut -c1-16)
+  if [ -n "$server_id" ] && [ "$clip_id" = "$server_id" ]; then echo "the pepper is on the clipboard: id $server_id"; else echo 'the clipboard does not hold the pepper of server.env: stop and ask'; fi
   ```
-  لو السطر قال `on the clipboard`: أحمد بيلصق القيمة في entry جديد في مدير الباسوردات باسم "ENGAZ staging password pepper"، وبعدين بيفضّي الـ clipboard:
+  (`printf` builtin في zsh وbash، فالقيمة بتروح لـ `openssl` على stdin ومابتظهرش على سطر أمر.) لو السطر قال `on the clipboard`: أحمد بيلصق القيمة في entry جديد في مدير الباسوردات اسمه `ENGAZ staging password pepper <id>` (الـ id اللي السطر طبعه)، وبعدين بيفضّي الـ clipboard:
   ```bash
   pbcopy < /dev/null
   ```
-- **التحقق:** أحمد بيقول إن الأمر طبع `the pepper is on the clipboard (64 characters)` بس، وإن الـ entry اتحفظ، وإن الـ clipboard اتفضّى. الـ agent بيكتب في التقرير "الـ pepper في مدير الباسوردات (أحمد)" من غير أي قيمة.
-- **الرجوع:** مفيش حاجة اتغيّرت على السيرفر. لو الأمر طبع `NOT 64 characters`: `pbcopy < /dev/null`، ووقف واسأل (الـ agent بيعيد فحص Step 2 بالاسم). ولو Step 2 اترجع بعد كده (`server.env` اتمسح): أحمد يمسح الـ entry، لأن الـ pepper ده مابقاش موجود، والـ upgrade الجاي بيعمل واحد جديد وStep 2b بيتعاد.
+- **التحقق:** أحمد بيقول إن الأمر طبع `the pepper is on the clipboard: id <id>` بس، وإن الـ entry اتحفظ بالاسم ده، وإن الـ clipboard اتفضّى. الـ agent بيقارن الـ id اللي أحمد قاله بالـ id اللي في التقرير من Step 2 (لازم يبقوا واحد)، وبيكتب في التقرير "الـ pepper في مدير الباسوردات (أحمد)، id `<id>`" من غير أي قيمة.
+- **الرجوع:** مفيش حاجة اتغيّرت على السيرفر. لو الأمر طبع `does not hold the pepper`: `pbcopy < /dev/null`، ووقف واسأل (الـ agent بيعيد فحص Step 2 بالاسم وبـ `make-env.sh pepper-id`). ولو Step 2 اترجع بعد كده (`server.env` اتمسح): الـ pepper ده مابقاش موجود، فأحمد يمسح الـ entry اللي في اسمه الـ id ده؛ الـ upgrade الجاي بيعمل pepper تاني بـ id تاني، وStep 2b بيتعاد. entry قديم مابيتلخبطش مع الجديد لأن الـ id في الاسم.
 
 - [ ] **Step 3: [نقطة توقف للمالك] بناء الصور على السيرفر (من غير توقف)**
 
@@ -3826,7 +3829,7 @@ git grep -hoE '([0-9]{1,3}\.){3}[0-9]{1,3}' -- docs .github infra e2e tools apps
 REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 gh run list --repo "$REPO" --workflow ci.yml --branch m1c2-deploy-packaging --limit 1 --json conclusion --jq '.[0].conclusion'
 ```
-Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و891 اختبار (domain 117، i18n 87، ui 15، db 25، sync 12، api 297، data 119، desktop 53، app 126، admin 4، ops 36)؛ فحص الكلمات فاضي، والـ IPs `0.0.0.0` و`10.0.2.2` و`127.0.0.1` بس؛ وآخر CI `success`. بعدين superpowers:finishing-a-development-branch، والدمج في `master` قرار أحمد (زي M0 وM1a وM1b).
+Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و904 اختبار (domain 117، i18n 87، ui 15، db 25، sync 12، api 309، data 119، desktop 53، app 126، admin 4، ops 37)؛ فحص الكلمات فاضي، والـ IPs `0.0.0.0` و`10.0.2.2` و`127.0.0.1` بس؛ وآخر CI `success`. بعدين superpowers:finishing-a-development-branch، والدمج في `master` قرار أحمد (زي M0 وM1a وM1b).
 
 ---
 
@@ -3834,8 +3837,8 @@ Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و891 �
 
 شرط M1c: "الـ CI أخضر، والـ staging شغال بباك أب وعليه M1a [وM1b]، وملف تسطيب Electron وEAS Build جاهزين"، وهدف أحمد بعد M1c: ديمو على السيرفر (ويب + ملف تسطيب ديسكتوب + Android + iPhone عن طريق TestFlight).
 
-1. **الاختبارات والـ CI:** `pnpm test` أخضر بـ 891 اختبار، والـ lint والـ typecheck نضاف، وآخر CI على الفرع وعلى `master` بعد الدمج `success`.
-2. **staging عليه M1a وM1b وM1c:** الأدوار الستة لشركة الفحص بتدخل وتشوف رئيسيتها بالعربي والإنجليزي على `https://fin.ahmedhelal.dev` (Task 11)؛ `engaz_api` و`engaz_powersync` شغالين ومابيملكوش ولا جدول، و`engaz_api` تحت RLS، و`engaz_powersync` بيقرا جداول الـ publication بس؛ المفتاح الرئيسي وسر الـ JWT اتغيّروا ومفتاح M0 اتشال بالخطوة المتفحّصة (C17)؛ والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، D-T3) في `server.env` بس، للـ `api` و`migrate`، ونسخة منه في مدير الباسوردات بتاع أحمد (Task 9 Step 2b)؛ الـ API بيشوف عنوان الزائر الحقيقي.
+1. **الاختبارات والـ CI:** `pnpm test` أخضر بـ 904 اختبار، والـ lint والـ typecheck نضاف، وآخر CI على الفرع وعلى `master` بعد الدمج `success`.
+2. **staging عليه M1a وM1b وM1c:** الأدوار الستة لشركة الفحص بتدخل وتشوف رئيسيتها بالعربي والإنجليزي على `https://fin.ahmedhelal.dev` (Task 11)؛ `engaz_api` و`engaz_powersync` شغالين ومابيملكوش ولا جدول، و`engaz_api` تحت RLS، و`engaz_powersync` بيقرا جداول الـ publication بس؛ المفتاح الرئيسي وسر الـ JWT اتغيّروا ومفتاح M0 اتشال بالخطوة المتفحّصة (C17)؛ والـ pepper بتاع الباسوردات (`PASSWORD_PEPPER_HEX`، D-T3) في `server.env` بس، لخدمة `api` بس، ونسخة منه في مدير الباسوردات بتاع أحمد باسم فيه الـ id بتاعه، والـ id ده متسجّل في تقرير Task 9 وبيطابق `make-env.sh pepper-id` على السيرفر (Task 9 Step 2 و2b)؛ الـ API بيشوف عنوان الزائر الحقيقي.
 3. **الباك أب:** pgBackRest يومي + WAL على repo1 (وrepo2 على R2 لو أحمد ماأجّلش، C8، وكلمة سر تشفيره في مدير الباسوردات بتاع أحمد، D1)؛ دليل تجربة الاسترجاع بتاع M1c هو `PASS restore drill repo1` في Task 11 Step 3، من باك أب فيه شركة الفحص (و`PASS restore drill repo2` في Task 13)؛ التجربة الشهرية في cron (repo1، وrepo2 من ساعة ما يتعرّف)؛ نبضة الباك أب والتجربة في Uptime Kuma؛ وتنبيهات الإيميل شغالة (رسالة الـ Test وصلت إيميل أحمد الأساسي)، أو، لو مزود الاستضافة لسه مافتحش SMTP، الطلب اتبعت والتنبيهات مستنياه (D4).
 4. **المواقع التانية:** `N/N other sites unchanged` بعد كل تغيير على السيرفر، قصاد snapshot الخطوة نفسها، وكل تعديل nginx عدّى `nginx -t` قبل الـ reload.
 5. **الديسكتوب:** ملف التسطيب اتبنى واتسطب واتفحص على runner ويندوز (5 سطور PASS، ومنهم فولدر الداتا `%APPDATA%\ENGAZ`)، ومنشور مع الـ feed، و0.1.0 اتحدّثت لوحدها لـ 0.1.1 على جهاز ويندوز حقيقي من غير ما بيانات تضيع. من غير توقيع: ديمو بس؛ التوقيع (C4) شرط قبل شغل حقيقي لناس الشركة.
@@ -3882,7 +3885,7 @@ Expected: الـ lint والـ typecheck نضاف؛ `pnpm test`: 11 task و891 �
 
 ## Runbook بعد M1c-2 (M2 بيحتاجه)
 
-`infra/server/RUNBOOK.md` (M1c-1) فيه `make-env.sh upgrade` من غير ما قيمة تضيع، وتغيير المفتاح الرئيسي وشيل القديم بـ `master-key.sh`، وقسم الـ pepper (نسخة أحمد، والرجوع لو ضاع بـ `set-password`). الأربع إجراءات دي بتكمّله على staging، وكل واحد نقطة توقف للمالك بنفس الشكل. قبل أي واحد:
+`infra/server/RUNBOOK.md` (M1c-1) فيه `make-env.sh upgrade` من غير ما قيمة تضيع، وتغيير المفتاح الرئيسي وشيل القديم بـ `master-key.sh`، وقسم الـ pepper (فحص الـ ids، ونسخة أحمد باسمها، والرجوع لو الدخول ردّ `server_misconfigured`: كل نسخة لسه موجودة بتتقارن بالـ id الأول، و`set-password` لو مفيش ولا واحدة). الأربع إجراءات دي بتكمّله على staging، وكل واحد نقطة توقف للمالك بنفس الشكل. قبل أي واحد:
 ```bash
 set -a; . .superpowers/deploy.env; set +a
 R() { bash infra/server/deploy/run.sh "$@"; }
@@ -3953,7 +3956,7 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 | قرار M1c: iPhone بحساب أحمد الفردي عن طريق TestFlight، وAd Hoc بديل، وخطوات Apple بتاعته (ومن غير App Transfer، D3) | 16 |
 | هدف الديمو (ويب + ديسكتوب + Android + iPhone) | 11، 14، 15، 16، 17 |
 | تغيير `SYNC_FILE_KEY_HEX` على staging وشيل القديم بخطوة متفحّصة | 9 |
-| قرار D-T3: الـ pepper موجود بالاسم بعد الـ upgrade، ونسخة أحمد منه بأمره هو | 9 (Step 2 و2b) |
+| قرار D-T3: الـ pepper موجود بالاسم بعد الـ upgrade والـ id بتاعه متسجّل، ونسخة أحمد منه بأمره هو باسم فيه نفس الـ id (مراجعة M1c-1 Task 19، I1) | 9 (Step 2 و2b) |
 | أدوار السيرفر (دور الـ API مابيملكش، PowerSync بـ BYPASSRLS والـ publication بس) | 9 |
 | nginx real_ip لحد الدخول لكل IP | 3، 10 |
 | pgBackRest وUptime Kuma والتنبيهات بالإيميل (المخطط 11، C11) | 9، 11، 12، 13 |
@@ -3963,8 +3966,8 @@ S="cd $ENGAZ_REMOTE_APP_DIR/repo && ENGAZ_ENV_FILE=$ENGAZ_REMOTE_APP_DIR/server.
 
 **2. فحص الـ placeholders:** مفيش "TBD". القيم اللي بين `< >` نوعين بس: قيم السيرفر من `SERVER.md` وتقرير M0 (`<ssh-user>@<server>`، `<panel-user>`، `<domain-conf-dir>`، `<web-root>` ومصدره تقرير M0 Step 7، `<backup-dir>`، `<other-site-N>`)، والحاجات اللي بتطلع وقت التنفيذ وبتتسجل في تقرير الـ task (مسار باك أب طبعه السكريبت، `VOL`، id المفتاح القديم من `master-key.sh ids`، كود جهاز، الـ id اللي `eas init` طبعه، اسم شركة الديمو اللي أحمد بيختاره، و`<server>` في نص طلب مزود الاستضافة). كل خطوة كود فيها الكود كامل، وكود Tasks 1 و2 اتجرّب على سيرفر مزيف قبل ما يتكتب هنا.
 
-**3. اتساق الأسماء:** `ENGAZ_SERVER`/`ENGAZ_SSH_KEY`/`ENGAZ_REMOTE_*`/`ENGAZ_PUBLIC_URL` نفس الأسامي في `lib.sh` و`deploy.env` و`fake-server.ts`. `need_site_dir` بيستخدمه `nginx-apply.sh` (`ENGAZ_REMOTE_CONF_DIR`) و`publish.sh` (`ENGAZ_REMOTE_WEB_ROOT`)، وTask 8 Step 1 بيشغّله على `deploy.env` قبل أي اتصال. علامة `# ENGAZ web root` هي أول سطر في `web.htaccess` (Tasks 2 و3) و`MARK` في `publish.sh`. `stack.sh` بياخد `ENGAZ_ENV_FILE` و`ENGAZ_PROJECT` (الافتراضي `engaz-staging` = اسم المشروع في `docker-compose.yaml` بتاع M1c-1)، و`psql`/`roles`/`config` هما اللي Tasks 9 و11 و17 والـ Runbook بيستخدموهم. `make-env.sh upgrade ... --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` هما أسامي M1c-1 Task 14. `PASSWORD_PEPPER_HEX` هو اسم M1c-1 Task 19 في `make-env.sh` والـ compose و`RUNBOOK.md`، وهو اللي Task 9 Step 2 بيفحصه بالاسم وStep 2b بينسخه من `server.env`. `ENGAZ_BACKUP_PUSH_URL` هو اللي `backup-loop.sh` بيقراه، و`PGBACKREST_REPO2_*` هو اللي `repos()` فيه وسطر الـ cron بيدوّروا عليه و`restore-drill.sh` بيمرّره. `drill-push.curlrc` هو اللي سطر الـ cron وTask 12 Step 4 بيستخدموه. `builderConfig().extraResources` (`web`، `endpoints.json`) هما اللي `main.ts` بيقراهم من `process.resourcesPath`، و`extraMetadata.productName` (`ENGAZ`) هو اللي `installed.mjs` بيتأكد منه في `app.getPath('userData')`، و`publish` (`/desktop/`) هو اللي `publish.sh desktop` بينشر فيه و`NsisUpdater` بيقراه من `app-update.yml`. `desktop.updateReady`/`updateRestart`/`updateLater` في القاموسين و`updates.ts`. `RELEASE_ID` (`com.engaz.erp`) هو `appId` في `release-home.yaml` و`RELEASE_ID` في `release.sh` و`appId` في `builderConfig`. `MAESTRO_PASSWORD` بين `release.sh` و`release-home.yaml`. إيميلات `staging-check-plan.json` هي إيميلات `ROLES`، وملفات `e2e/out/staging-*.local.json` هي اللي `remote-roles.mjs` و`release.sh` وTasks 14 و16 بيقروها، و`companyId` منها هو `CID` في تنضيف Task 11.
+**3. اتساق الأسماء:** `ENGAZ_SERVER`/`ENGAZ_SSH_KEY`/`ENGAZ_REMOTE_*`/`ENGAZ_PUBLIC_URL` نفس الأسامي في `lib.sh` و`deploy.env` و`fake-server.ts`. `need_site_dir` بيستخدمه `nginx-apply.sh` (`ENGAZ_REMOTE_CONF_DIR`) و`publish.sh` (`ENGAZ_REMOTE_WEB_ROOT`)، وTask 8 Step 1 بيشغّله على `deploy.env` قبل أي اتصال. علامة `# ENGAZ web root` هي أول سطر في `web.htaccess` (Tasks 2 و3) و`MARK` في `publish.sh`. `stack.sh` بياخد `ENGAZ_ENV_FILE` و`ENGAZ_PROJECT` (الافتراضي `engaz-staging` = اسم المشروع في `docker-compose.yaml` بتاع M1c-1)، و`psql`/`roles`/`config` هما اللي Tasks 9 و11 و17 والـ Runbook بيستخدموهم. `make-env.sh upgrade ... --rotate-master-key --rotate-jwt` و`master-key.sh ids|drop` هما أسامي M1c-1 Task 14. `PASSWORD_PEPPER_HEX` هو اسم M1c-1 Task 19 في `make-env.sh` والـ compose و`RUNBOOK.md`، وهو اللي Task 9 Step 2 بيفحصه بالاسم وStep 2b بينسخه من `server.env`؛ و`make-env.sh pepper-id` (M1c-1 Task 19) هو اللي Step 2 بيسجّل بيه الـ id وStep 2b بيقارن بيه نسخة الـ clipboard، بنفس صيغة الـ id (`engaz-password-pepper-id-v1:`) اللي أمر أحمد بيحسبها بـ openssl، والسطر `PASSWORD_PEPPER_HEX is new, id <id>` هو اللي Step 2 بيستناه من `make-env.sh upgrade`. `ENGAZ_BACKUP_PUSH_URL` هو اللي `backup-loop.sh` بيقراه، و`PGBACKREST_REPO2_*` هو اللي `repos()` فيه وسطر الـ cron بيدوّروا عليه و`restore-drill.sh` بيمرّره. `drill-push.curlrc` هو اللي سطر الـ cron وTask 12 Step 4 بيستخدموه. `builderConfig().extraResources` (`web`، `endpoints.json`) هما اللي `main.ts` بيقراهم من `process.resourcesPath`، و`extraMetadata.productName` (`ENGAZ`) هو اللي `installed.mjs` بيتأكد منه في `app.getPath('userData')`، و`publish` (`/desktop/`) هو اللي `publish.sh desktop` بينشر فيه و`NsisUpdater` بيقراه من `app-update.yml`. `desktop.updateReady`/`updateRestart`/`updateLater` في القاموسين و`updates.ts`. `RELEASE_ID` (`com.engaz.erp`) هو `appId` في `release-home.yaml` و`RELEASE_ID` في `release.sh` و`appId` في `builderConfig`. `MAESTRO_PASSWORD` بين `release.sh` و`release-home.yaml`. إيميلات `staging-check-plan.json` هي إيميلات `ROLES`، وملفات `e2e/out/staging-*.local.json` هي اللي `remote-roles.mjs` و`release.sh` وTasks 14 و16 بيقروها، و`companyId` منها هو `CID` في تنضيف Task 11.
 
-**4. أعداد الاختبارات:** البداية أعداد M1c-1 (853: domain 117، i18n 87، ui 15، db 25، sync 12، api 297، data 119، desktop 43، app 122، admin 4، ops 12؛ ومنهم db 25 من Task 3، وTask 19 بتاع الـ pepper). ops 12 → 22 (Task 1) → 33 (Task 2) → 36 (Task 3). desktop 43 → 48 (Task 4) → 53 (Task 5). app 122 → 126 (Task 6). الباقي زي M1c-1. الإجمالي 853 → 891.
+**4. أعداد الاختبارات:** البداية أعداد M1c-1 (866: domain 117، i18n 87، ui 15، db 25، sync 12، api 309، data 119، desktop 43، app 122، admin 4، ops 13؛ ومنهم db 25 من Task 3، وapi 293 بعد Task 6 ومعاه fix round 1، وTask 19 بتاع الـ pepper بمراجعته). ops 13 → 23 (Task 1) → 34 (Task 2) → 37 (Task 3). desktop 43 → 48 (Task 4) → 53 (Task 5). app 122 → 126 (Task 6). الباقي زي M1c-1. الإجمالي 866 → 904.
 
 **5. حجم الخطة:** 17 task: 7 في الريبو من غير أي وصول برا (ما عدا تشغيل workflow واحد في آخر Task 4 كنقطة توقف)، و10 فيهم نقط التوقف. أدوات النشر اتقسمت على Task 1 (SSH وباك أب ومواقع وnginx) وTask 2 (كود وويب وملفات وtunnel وvolumes وcron) عشان كل implementer وreviewer ياخد حتة معقولة. أوامر السيرفر كلها بتعدّي على سكريبتات مختبَرة في Tasks 1 و2، فالرجوع وفحص المواقع التانية وفولدرات الدومين مش معتمدين على ذاكرة اللي بينفّذ.
