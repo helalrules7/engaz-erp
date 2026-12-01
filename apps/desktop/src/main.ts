@@ -1,11 +1,19 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, session, shell } from 'electron';
-import { desktopOptions, portWarning, resolvePort, windowOptions } from './config';
+import { desktopOptions, isHiddenRun, portWarning, resolvePort, windowOptions } from './config';
 import { DEV_CONNECT_ORIGINS, readEndpoints } from './endpoints';
 import { desktopText } from './messages';
-import { contentSecurityPolicy, denyPermissions, navigationGuard, windowOpenHandler } from './security';
+import { contentSecurityPolicy, denyPermissions, downloadSavePath, externalLinkOpener, navigationGuard, windowOpenHandler } from './security';
 import { createStaticServer } from './static-server';
+
+// Before desktopOptions (which can throw): a hidden check must never meet Electron's native error dialog.
+if (isHiddenRun(process.env, app.isPackaged)) {
+  process.on('uncaughtException', (error) => {
+    console.error(error);
+    app.exit(1);
+  });
+}
 
 const OPTIONS = desktopOptions(process.env, app.isPackaged);
 // Fixed on purpose: browser storage (PowerSync's SQLite) is tied to the origin, port included.
@@ -22,6 +30,8 @@ if (OPTIONS.userData) app.setPath('userData', OPTIONS.userData);
 if (OPTIONS.documents) app.setPath('documents', OPTIONS.documents);
 // Final review T20-m2: hide the Dock icon before ready, so a hidden check does not flash it.
 if (OPTIONS.hidden && process.platform === 'darwin') app.dock?.hide();
+
+const openLink = externalLinkOpener(OPTIONS.hidden, (url) => shell.openExternal(url), (message) => console.log(message));
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -41,13 +51,20 @@ if (!app.requestSingleInstanceLock()) {
 
   // M0 review: every web contents stays on the app's origin, opens no window and attaches no webview.
   app.on('web-contents-created', (_event, contents) => {
-    contents.on('will-navigate', navigationGuard(ORIGIN));
+    const guard = navigationGuard(ORIGIN);
+    contents.on('will-navigate', guard);
+    contents.on('will-redirect', guard);
+    contents.on('will-frame-navigate', guard);
     contents.on('will-attach-webview', (event) => event.preventDefault());
-    contents.setWindowOpenHandler(windowOpenHandler((url) => void shell.openExternal(url)));
+    contents.setWindowOpenHandler(windowOpenHandler(openLink));
   });
 
   void app.whenReady().then(() => {
     denyPermissions(session.defaultSession);
+    // No Save dialog, ever (a hidden check must not open a native window): downloads land in the documents folder.
+    session.defaultSession.on('will-download', (_event, item) => {
+      item.setSavePath(downloadSavePath(OPTIONS.documents ?? app.getPath('userData'), item.getFilename()));
+    });
     const server = createStaticServer(WEB_DIR, { csp: contentSecurityPolicy(CONNECT) });
     server.on('error', (error: NodeJS.ErrnoException) => {
       showError(error.code === 'EADDRINUSE' ? desktopText('desktop.portInUse', { port: PORT }) : desktopText('desktop.loadFailed', { reason: error.message }));

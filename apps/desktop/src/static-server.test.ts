@@ -1,11 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import type http from 'node:http';
+import { chmodSync, existsSync, mkdirSync, readdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStaticServer } from './static-server';
 
+const WINDOWS = process.platform === 'win32';
 const CSP = "default-src 'self'";
 let server: http.Server;
 let base: string;
@@ -28,16 +29,20 @@ beforeAll(async () => {
   mkdirSync(path.join(webDir, '_expo', 'static', 'js'), { recursive: true });
   writeFileSync(path.join(webDir, '_expo', 'static', 'js', 'entry-abc.js'), 'run();');
   writeFileSync(path.join(outsideDir, 'secret.txt'), 'outside the build');
-  symlinkSync(path.join(outsideDir, 'secret.txt'), path.join(webDir, 'leak.txt'));
-  writeFileSync(path.join(webDir, 'locked.js'), 'locked');
-  chmodSync(path.join(webDir, 'locked.js'), 0o000);
+  writeFileSync(path.join(webDir, 'big.bin'), Buffer.alloc(64 * 1024 * 1024));
+  if (!WINDOWS) {
+    symlinkSync(path.join(outsideDir, 'secret.txt'), path.join(webDir, 'leak.txt'));
+    symlinkSync(outsideDir, path.join(webDir, 'linked-dir'));
+    writeFileSync(path.join(webDir, 'locked.js'), 'locked');
+    chmodSync(path.join(webDir, 'locked.js'), 0o000);
+  }
   server = createStaticServer(webDir, { csp: CSP });
   base = await listen(server);
 });
 
 afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
-  chmodSync(path.join(webDir, 'locked.js'), 0o600);
+  if (!WINDOWS) chmodSync(path.join(webDir, 'locked.js'), 0o600);
   for (const dir of [emptyDir, webDir, outsideDir]) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -99,16 +104,61 @@ describe('static server', () => {
     await index.text();
   });
 
-  it('never follows a link out of the build (M0 review: realpath)', async () => {
+  it.skipIf(WINDOWS)('never follows a link out of the build (M0 review: realpath)', async () => {
     const response = await fetch(`${base}/leak.txt`);
     expect(response.status).toBe(404);
     expect(await response.text()).not.toContain('outside the build');
   });
 
-  it.skipIf(process.getuid?.() === 0)('answers 500 for a file it cannot read (M0 review: the 500 branch)', async () => {
+  it.skipIf(WINDOWS || process.getuid?.() === 0)('answers 500 for a file it cannot read (M0 review: the 500 branch)', async () => {
     const response = await fetch(`${base}/locked.js`);
     expect(response.status).toBe(500);
     await response.text();
+  });
+
+  it.skipIf(WINDOWS)('never serves through a symlinked directory that leads out of the build', async () => {
+    const response = await fetch(`${base}/linked-dir/secret.txt`);
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain('outside the build');
+  });
+
+  it('answers 400 for an encoded NUL byte', async () => {
+    const response = await fetch(`${base}/index%00.html`);
+    expect(response.status).toBe(400);
+    await response.text();
+  });
+
+  it('answers 421 when the Host header is not the loopback address and port (DNS rebinding)', async () => {
+    const port = new URL(base).port;
+    const status = (host: string): Promise<number> =>
+      new Promise((resolve, reject) => {
+        http.get({ host: '127.0.0.1', port, path: '/', headers: { host } }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        }).on('error', reject);
+      });
+    expect(await status('evil.example')).toBe(421);
+    expect(await status(`localhost:${port}`)).toBe(421);
+    expect(await status(`127.0.0.1:${port}`)).toBe(200);
+  });
+
+  it.skipIf(WINDOWS)('closes the file when the client aborts a download', async () => {
+    const fdDir = [`/proc/self/fd`, `/dev/fd`].find((dir) => existsSync(dir));
+    if (!fdDir) return;
+    const openFds = (): number => readdirSync(fdDir).length;
+    const settle = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 200));
+    await settle();
+    const baseline = openFds();
+    for (let i = 0; i < 5; i += 1) {
+      const controller = new AbortController();
+      const response = await fetch(`${base}/big.bin`, { signal: controller.signal });
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      await reader.read();
+      controller.abort();
+      await reader.read().catch(() => undefined);
+    }
+    await settle();
+    expect(openFds()).toBeLessThanOrEqual(baseline);
   });
 });
 

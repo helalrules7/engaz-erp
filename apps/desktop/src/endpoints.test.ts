@@ -12,4 +12,11 @@ describe('the origins the web build talks to', () => {
     expect(readEndpoints('{"origins":["https://fin.example.com"]}')).toEqual(['https://fin.example.com']);
     expect(() => readEndpoints('{"origins":"https://fin.example.com"}')).toThrow();
   });
+
+  it('accepts only bare https or wss origins, nothing that could widen the CSP', () => {
+    expect(readEndpoints('{"origins":["https://fin.example.com","wss://fin.example.com:8443"]}')).toHaveLength(2);
+    for (const bad of ['https://a.example; script-src *', '*', 'https://*.example.com', 'http://fin.example.com', 'ws://fin.example.com', 'https://fin.example.com/', 'https://fin.example.com/path', 'https://user@fin.example.com']) {
+      expect(() => readEndpoints(JSON.stringify({ origins: [bad] })), bad).toThrow();
+    }
+  });
 });

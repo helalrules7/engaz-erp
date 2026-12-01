@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -64,12 +65,18 @@ export function createStaticServer(rootDir: string, options: StaticServerOptions
     });
     stream.once('open', () => {
       response.writeHead(200, { ...headers, 'content-type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'cache-control': cacheControl(pathname) });
-      stream.pipe(response);
+      // pipeline, not pipe: a client that goes away destroys the read stream, so the file descriptor is closed.
+      pipeline(stream, response, () => undefined);
     });
   };
 
   return http.createServer((request, response) => {
     void (async () => {
+      // DNS rebinding: only a request addressed to this exact loopback origin is answered.
+      if (request.headers.host !== `127.0.0.1:${request.socket.localPort}`) {
+        reply(response, 421, 'misdirected request');
+        return;
+      }
       let pathname: string;
       try {
         pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://127.0.0.1').pathname);

@@ -1,5 +1,6 @@
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { contentSecurityPolicy, denyPermissions, isAppUrl, navigationGuard, windowOpenHandler } from './security';
+import { contentSecurityPolicy, denyPermissions, downloadSavePath, externalLinkOpener, isAppUrl, navigationGuard, windowOpenHandler } from './security';
 
 const ORIGIN = 'http://127.0.0.1:40031';
 
@@ -22,8 +23,35 @@ describe('desktop hardening (M0 review)', () => {
     let stopped = 0;
     const event = { preventDefault: () => (stopped += 1) };
     const guard = navigationGuard(ORIGIN);
-    for (const url of [`${ORIGIN}/settings`, 'https://example.com/', 'file:///etc/passwd']) guard(event, url);
+    for (const url of [`${ORIGIN}/settings`, 'https://example.com/', 'file:///etc/passwd']) guard({ ...event, url });
     expect(stopped).toBe(2);
+  });
+
+  it('stops data:, about:blank and a userinfo trick that only looks like the app', () => {
+    const blocked: string[] = [];
+    const guard = navigationGuard(ORIGIN);
+    for (const url of ['data:text/html,<h1>x</h1>', 'about:blank', 'http://127.0.0.1:40031@evil.example/']) guard({ url, preventDefault: () => blocked.push(url) });
+    expect(blocked).toHaveLength(3);
+  });
+
+  it('in hidden mode logs an external link instead of opening it; otherwise opens it and logs a failure', async () => {
+    const opened: string[] = [];
+    const logs: string[] = [];
+    externalLinkOpener(true, (url) => Promise.resolve(void opened.push(url)), (message) => logs.push(message))('https://example.com/a');
+    expect([opened, logs.length]).toEqual([[], 1]);
+    externalLinkOpener(false, (url) => Promise.resolve(void opened.push(url)), (message) => logs.push(message))('https://example.com/b');
+    expect(opened).toEqual(['https://example.com/b']);
+    externalLinkOpener(false, () => Promise.reject(new Error('no browser')), (message) => logs.push(message))('https://example.com/c');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(logs.some((line) => line.includes('no browser'))).toBe(true);
+  });
+
+  it('saves a download under a fixed folder with only the file name', () => {
+    expect(downloadSavePath('/docs', 'report.pdf')).toBe(path.join('/docs', 'report.pdf'));
+    expect(downloadSavePath('/docs', '../../etc/passwd')).toBe(path.join('/docs', 'passwd'));
+    expect(downloadSavePath('/docs', '..\\evil.exe')).toBe(path.join('/docs', 'evil.exe'));
+    expect(downloadSavePath('/docs', '..')).toBe(path.join('/docs', 'download'));
+    expect(downloadSavePath('/docs', '')).toBe(path.join('/docs', 'download'));
   });
 
   it('opens no window inside the app, and hands only https links to the system browser', () => {

@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 /** M0 review: the page's Content-Security-Policy. Its own files, wasm for SQLite, and only the given API and sync origins. */
 export function contentSecurityPolicy(connectOrigins: readonly string[]): string {
   return [
@@ -23,11 +25,28 @@ export function isAppUrl(url: string, appOrigin: string): boolean {
   }
 }
 
-/** will-navigate (M0 review): the window never leaves the app's own origin. */
-export function navigationGuard(appOrigin: string): (event: { preventDefault(): void }, url: string) => void {
-  return (event, url) => {
-    if (!isAppUrl(url, appOrigin)) event.preventDefault();
+/** will-navigate, will-redirect and will-frame-navigate (M0 review): never leaves the app's own origin. Reads details.url. */
+export function navigationGuard(appOrigin: string): (details: { url: string; preventDefault(): void }) => void {
+  return (details) => {
+    if (!isAppUrl(details.url, appOrigin)) details.preventDefault();
   };
+}
+
+/** An https link goes to the system browser; in hidden mode it is only logged, so a check never opens a browser. */
+export function externalLinkOpener(hidden: boolean, openExternal: (url: string) => Promise<void>, log: (message: string) => void): (url: string) => void {
+  return (url) => {
+    if (hidden) {
+      log(`external link not opened (hidden mode): ${url}`);
+      return;
+    }
+    openExternal(url).catch((error: unknown) => log(`could not open ${url}: ${error instanceof Error ? error.message : String(error)}`));
+  };
+}
+
+/** Where a download goes: the given folder and the bare file name, so no Save dialog opens and no name escapes the folder. */
+export function downloadSavePath(folder: string, fileName: string): string {
+  const name = path.basename(fileName.replaceAll('\\', '/'));
+  return path.join(folder, name === '' || name === '.' || name === '..' ? 'download' : name);
 }
 
 /** setWindowOpenHandler (M0 review): no new window inside the app; an https link opens in the system browser. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PORT, desktopOptions, portWarning, resolvePort, windowOptions } from './config';
+import { DEFAULT_PORT, desktopOptions, isHiddenRun, parsePort, portWarning, resolvePort, windowOptions } from './config';
 
 describe('resolvePort', () => {
   it.each([
@@ -17,6 +17,20 @@ describe('resolvePort', () => {
     expect([undefined, '', '8080', ' 8080 ', String(DEFAULT_PORT)].map(portWarning)).toEqual([null, null, null, null, null]);
     expect(portWarning('abc')).toContain('ENGAZ_DESKTOP_PORT=abc');
     expect(portWarning('70000')).toContain(String(DEFAULT_PORT));
+  });
+
+  it('uses one parser, so the warning never names a port the app does not use', () => {
+    expect(parsePort('08080')).toBe(8080);
+    expect(parsePort(' 8080 ')).toBe(8080);
+    expect([parsePort('abc'), parsePort('0'), parsePort('70000'), parsePort(undefined)]).toEqual([null, null, null, null]);
+    expect(resolvePort('08080')).toBe(8080);
+    expect(portWarning('08080')).toBeNull();
+  });
+});
+
+describe('isHiddenRun', () => {
+  it('is true only for ENGAZ_DESKTOP_HIDDEN=1 in an unpackaged app', () => {
+    expect([isHiddenRun({ ENGAZ_DESKTOP_HIDDEN: '1' }, false), isHiddenRun({ ENGAZ_DESKTOP_HIDDEN: '1' }, true), isHiddenRun({}, false)]).toEqual([true, false, false]);
   });
 });
 

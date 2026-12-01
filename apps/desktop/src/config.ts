@@ -2,17 +2,26 @@ import path from 'node:path';
 
 export const DEFAULT_PORT = 40031;
 
-/** Integer 1..65535 from an env-style value, else the fixed default. */
-export function resolvePort(value: string | undefined): number {
-  if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return DEFAULT_PORT;
+/** Integer 1..65535 from an env-style value, else null. The one parser behind the port and its warning. */
+export function parsePort(value: string | undefined): number | null {
+  if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return null;
   const port = Number(value);
-  return port >= 1 && port <= 65535 ? port : DEFAULT_PORT;
+  return port >= 1 && port <= 65535 ? port : null;
+}
+
+export function resolvePort(value: string | undefined): number {
+  return parsePort(value) ?? DEFAULT_PORT;
 }
 
 /** M0 review: a port that was set but cannot be used no longer falls back in silence. */
 export function portWarning(value: string | undefined): string | null {
-  if (value === undefined || value.trim() === '' || String(resolvePort(value)) === value.trim()) return null;
+  if (value === undefined || value.trim() === '' || parsePort(value) !== null) return null;
   return `ENGAZ_DESKTOP_PORT=${value} is not a port from 1 to 65535; using ${DEFAULT_PORT}`;
+}
+
+/** Hidden mode: only in an unpackaged app, so an installed app can never be told to hide. */
+export function isHiddenRun(env: Record<string, string | undefined>, isPackaged: boolean): boolean {
+  return !isPackaged && env.ENGAZ_DESKTOP_HIDDEN === '1';
 }
 
 export interface DesktopOptions {
@@ -42,7 +51,7 @@ export function desktopOptions(env: Record<string, string | undefined>, isPackag
   };
   const origins = env.ENGAZ_CONNECT_ORIGINS?.trim();
   return {
-    hidden: env.ENGAZ_DESKTOP_HIDDEN === '1',
+    hidden: isHiddenRun(env, isPackaged),
     userData: absolute('ENGAZ_DESKTOP_USER_DATA'),
     documents: absolute('ENGAZ_DESKTOP_DOCUMENTS'),
     testKeyStore: env.ENGAZ_DESKTOP_KEYSTORE === 'test-file',
